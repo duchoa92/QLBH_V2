@@ -125,3 +125,97 @@ function Ensure-QlbhFirewall {
     }
     return $true
 }
+
+# Cài thư viện PHP (thư mục vendor) bằng Composer chạy trên php.exe của FrankenPHP. Cần Internet.
+function Install-QlbhComposerDeps {
+    param([Parameter(Mandatory)] [string] $ProjectRoot, [Parameter(Mandatory)] [string] $PhpCli, [Parameter(Mandatory)] [string] $PhpIni)
+    $composerHome = 'C:\ProgramData\QLBH\composer'
+    New-Item -ItemType Directory -Force -Path $composerHome | Out-Null
+    $phar = Join-Path $composerHome 'composer.phar'
+    if (-not (Test-Path -LiteralPath $phar) -or (Get-Item -LiteralPath $phar).Length -lt 1MB) {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri 'https://getcomposer.org/download/latest-stable/composer.phar' -OutFile $phar -UseBasicParsing
+    }
+    $env:COMPOSER_HOME = $composerHome
+    $env:COMPOSER_ALLOW_SUPERUSER = '1'
+    Push-Location $ProjectRoot
+    try {
+        $out = & $PhpCli -c $PhpIni $phar install --no-dev --optimize-autoloader --no-interaction --no-progress --ignore-platform-req=php 2>&1 | Out-String
+        $code = $LASTEXITCODE
+    } finally { Pop-Location }
+    return [pscustomobject]@{ Code = $code; Out = $out; Ok = ($code -eq 0 -and (Test-Path -LiteralPath (Join-Path $ProjectRoot 'vendor\autoload.php'))) }
+}
+
+# Cài MySQL 8.4 độc lập thành Windows Service QLBHMySQL (cổng 3307, chỉ nghe 127.0.0.1) và tạo database qlbh. Cần Administrator + Internet.
+function Install-QlbhMySql {
+    param([int] $Port = 3307, [string] $Database = 'qlbh', [string] $Root = 'C:\ProgramData\QLBH\mysql', [string] $Version = '8.4.3')
+    $bin = Join-Path $Root 'bin'; $server = Join-Path $bin 'mysqld.exe'; $client = Join-Path $bin 'mysql.exe'
+    $data = Join-Path $Root 'data'; $ini = Join-Path $Root 'my.ini'
+    if (Get-Service -Name QLBHMySQL -ErrorAction SilentlyContinue) { return 'Service QLBHMySQL đã tồn tại.' }
+    if (Test-Path -LiteralPath $data) { throw "Đã có thư mục dữ liệu $data nhưng chưa có service. Không ghi đè để bảo toàn dữ liệu; hãy kiểm tra thủ công." }
+    if (-not (Test-Path -LiteralPath $server)) {
+        $zip = Join-Path $env:TEMP "mysql-$Version-winx64.zip"; $stage = Join-Path $env:TEMP "mysql-$Version-stage"
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        if (-not (Test-Path -LiteralPath $zip) -or (Get-Item -LiteralPath $zip).Length -lt 100MB) {
+            $ok = $false
+            foreach ($url in "https://cdn.mysql.com/archives/mysql-8.4/mysql-$Version-winx64.zip", "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-$Version-winx64.zip") {
+                try { Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing; $ok = $true; break } catch { }
+            }
+            if (-not $ok) { throw "Không tải được MySQL $Version (kiểm tra Internet)." }
+        }
+        if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+        Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force
+        $inner = Get-ChildItem -LiteralPath $stage -Directory | Select-Object -First 1
+        if (-not $inner -or -not (Test-Path (Join-Path $inner.FullName 'bin\mysqld.exe'))) { throw 'Gói MySQL tải về không đúng định dạng.' }
+        New-Item -ItemType Directory -Force -Path $Root | Out-Null
+        & robocopy.exe $inner.FullName $Root /E /R:2 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "Chép MySQL thất bại (robocopy mã $LASTEXITCODE)." }
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $cfg = @"
+[client]
+port=$Port
+
+[mysqld]
+basedir=$($Root.Replace('\', '/'))
+datadir=$($data.Replace('\', '/'))
+port=$Port
+bind-address=127.0.0.1
+mysqlx=0
+log-error=$((Join-Path $Root 'mysqld.log').Replace('\', '/'))
+pid-file=$((Join-Path $Root 'mysqld.pid').Replace('\', '/'))
+explicit_defaults_for_timestamp=1
+character-set-server=utf8mb4
+"@
+    [IO.File]::WriteAllText($ini, $cfg, [Text.UTF8Encoding]::new($false))
+    & $server "--defaults-file=$ini" --initialize-insecure
+    if ($LASTEXITCODE -ne 0) { throw "Khởi tạo dữ liệu MySQL thất bại (mã $LASTEXITCODE). Nếu thiếu VCRUNTIME/MSVCP, cài Microsoft Visual C++ Redistributable x64 rồi thử lại." }
+    & $server --install QLBHMySQL "--defaults-file=$ini"
+    if ($LASTEXITCODE -ne 0) { throw "Không đăng ký được service QLBHMySQL (mã $LASTEXITCODE)." }
+    Set-Service -Name QLBHMySQL -StartupType Automatic
+    Start-Service -Name QLBHMySQL
+    for ($i = 0; $i -lt 40; $i++) { if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) { break }; Start-Sleep -Seconds 1 }
+    if (-not (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)) { throw "MySQL không mở cổng $Port (xem $Root\mysqld.log)." }
+    & $client --no-defaults --protocol=TCP --host=127.0.0.1 --port=$Port --user=root -e "CREATE DATABASE IF NOT EXISTS ``$Database`` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+    if ($LASTEXITCODE -ne 0) { throw 'Không tạo được database qlbh.' }
+    return "Đã cài MySQL $Version (service QLBHMySQL, cổng $Port) và tạo database $Database."
+}
+
+# PHP trên Windows không có sẵn chứng chỉ gốc nên gọi HTTPS ra ngoài (VietQR, ...) báo cURL error 60. Tải cacert.pem và khai báo trong php.ini.
+# Trả về $true nếu php.ini vừa được thay đổi (cần khởi động lại web).
+function Ensure-QlbhCaBundle {
+    param([Parameter(Mandatory)] [string] $PhpIni)
+    $pem = 'C:\ProgramData\QLBH\frankenphp\cacert.pem'
+    New-Item -ItemType Directory -Force -Path (Split-Path $pem -Parent) | Out-Null
+    if (-not (Test-Path -LiteralPath $pem) -or (Get-Item -LiteralPath $pem).Length -lt 100KB) {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri 'https://curl.se/ca/cacert.pem' -OutFile $pem -UseBasicParsing
+    }
+    $path = $pem.Replace('\', '/')
+    $text = [IO.File]::ReadAllText($PhpIni)
+    $want = "; QLBH CA bundle (begin)`r`ncurl.cainfo=`"$path`"`r`nopenssl.cafile=`"$path`"`r`n; QLBH CA bundle (end)"
+    if ($text.Contains($want)) { return $false }
+    $text = [regex]::Replace($text, '(?s)\r?\n; QLBH CA bundle \(begin\).*?; QLBH CA bundle \(end\)', '')
+    [IO.File]::WriteAllText($PhpIni, $text.TrimEnd() + "`r`n`r`n" + $want + "`r`n", [Text.UTF8Encoding]::new($false))
+    return $true
+}

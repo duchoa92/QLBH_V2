@@ -121,6 +121,18 @@ $loadedModules = @($modules -split "`r?`n" | ForEach-Object { $_.Trim() })
 $missing = @($requiredExtensions | Where-Object { $_ -notin $loadedModules })
 if ($missing.Count) { throw "FrankenPHP thiếu PHP extension: $($missing -join ', '). Không chuyển môi trường cho đến khi runtime có đủ extension này." }
 
+Step 'Cài chứng chỉ gốc cho PHP'
+. (Join-Path $PSScriptRoot 'qlbh-caddy-lib.ps1')
+try { [void](Ensure-QlbhCaBundle -PhpIni $phpIni) } catch { Write-Host "Không tải được cacert.pem: $($_.Exception.Message)" -ForegroundColor Yellow }
+
+Step 'Cài thư viện PHP (vendor)'
+. (Join-Path $PSScriptRoot 'qlbh-caddy-lib.ps1')
+if (-not (Test-Path (Join-Path $projectRoot 'vendor\autoload.php'))) {
+    $composer = Install-QlbhComposerDeps -ProjectRoot $projectRoot -PhpCli $phpCli -PhpIni $phpIni
+    if (-not $composer.Ok) { throw "composer install thất bại (mã $($composer.Code)):`r`n$($composer.Out)" }
+    Write-Host 'Đã cài thư mục vendor.' -ForegroundColor Green
+} else { Write-Host 'Đã có thư mục vendor.' }
+
 Step 'Tạo cấu hình QLBH'
 New-Item -ItemType Directory -Force -Path $configRoot, $logsRoot | Out-Null
 . (Join-Path $PSScriptRoot 'qlbh-caddy-lib.ps1')
@@ -173,7 +185,7 @@ if ($Production) {
     Step 'Cài trợ giúp hệ thống và lịch nền'
     & (Join-Path $PSScriptRoot 'install-windows-helper.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Không cài được trợ giúp đổi IP/nguồn Windows.' }
-    & (Join-Path $PSScriptRoot 'install-windows-scheduler.ps1') -PhpPath $phpCli -PhpIni $phpIni
+    & (Join-Path $PSScriptRoot 'install-windows-scheduler.ps1') -PhpPath $phpCli
     if ($LASTEXITCODE -ne 0) { throw 'Không cài được lịch chạy nền Laravel.' }
 }
 
