@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Cai nen tang camera cua QLBH tren Windows: Python venv rieng, thu vien AI, model nhan dien khuon mat (YuNet + SFace),
     FFmpeg, MediaMTX va tac vu nen. Dich vu nhan dien + dem luot khach chi CHAY khi Cai dat bat nhan dien va co camera;
@@ -168,12 +168,15 @@ try {
 # Tim PHP của runtime FrankenPHP; tác vụ nền có thể có PATH ngắn hơn terminal.
 $phpCommand = Get-Command php -ErrorAction SilentlyContinue
 $php = if ($phpCommand) { $phpCommand.Source } else { $null }
+$phpIniPath = $null
 if (-not $php) {
     $stateFile = 'C:\ProgramData\QLBH\frankenphp\runtime.json'
     if (Test-Path $stateFile) {
         try {
-            $candidate = (Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json).php_cli
+            $st = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+            $candidate = $st.php_cli
             if ($candidate -and (Test-Path -LiteralPath $candidate)) { $php = $candidate }
+            if ($st.php_ini -and (Test-Path -LiteralPath $st.php_ini)) { $phpIniPath = $st.php_ini }
         } catch { }
     }
 }
@@ -191,7 +194,7 @@ if ($Standby -or -not $php) {
 Step 'Dong bo theo Cai dat QLBH (chay neu nhan dien dang bat va co camera, dung neu dang tat)'
 Push-Location $project
 try {
-    & $php (Join-Path $project 'artisan') camera-platform:sync
+    if ($phpIniPath) { & $php -c $phpIniPath (Join-Path $project 'artisan') camera-platform:sync } else { & $php (Join-Path $project 'artisan') camera-platform:sync }
     $syncExitCode = $LASTEXITCODE
 } finally {
     Pop-Location

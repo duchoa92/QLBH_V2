@@ -173,7 +173,7 @@ if ($Production) {
     Step 'Cài trợ giúp hệ thống và lịch nền'
     & (Join-Path $PSScriptRoot 'install-windows-helper.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'Không cài được trợ giúp đổi IP/nguồn Windows.' }
-    & (Join-Path $PSScriptRoot 'install-windows-scheduler.ps1') -PhpPath $phpCli
+    & (Join-Path $PSScriptRoot 'install-windows-scheduler.ps1') -PhpPath $phpCli -PhpIni $phpIni
     if ($LASTEXITCODE -ne 0) { throw 'Không cài được lịch chạy nền Laravel.' }
 }
 

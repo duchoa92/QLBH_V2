@@ -87,12 +87,23 @@ function Get-StatusSnapshot {
     elseif ($svc.Status -eq 'Running' -and (Test-Tcp '127.0.0.1' ([int] $dbPort))) { $rows['mysql'] = @('SeaGreen', "Đang chạy (cổng $dbPort)") }
     elseif ($svc.Status -eq 'Running') { $rows['mysql'] = @('DarkOrange', "Service chạy nhưng cổng $dbPort chưa mở") }
     else { $rows['mysql'] = @('Firebrick', "Service: $($svc.Status)") }
-    $parts = @(); $missing = 0
+    $parts = @(); $missing = 0; $taskBad = $false
     foreach ($name in $script:BgTasks) {
         $t = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
-        if ($t) { $parts += ('{0}: {1}' -f ($name -replace '^QLBH ', ''), $t.State) } else { $missing++ }
+        if ($t) {
+            $label = '{0}: {1}' -f ($name -replace '^QLBH ', ''), $t.State
+            if ($name -eq 'QLBH Laravel Scheduler') {
+                # "Ready" chỉ nghĩa là tác vụ tồn tại: phải xem lần chạy gần nhất có thành công và còn mới không.
+                $ti = Get-ScheduledTaskInfo -TaskName $name -ErrorAction SilentlyContinue
+                if ($t.State -eq 'Disabled') { $taskBad = $true; $label += ' (ĐANG TẮT)' }
+                elseif ($ti -and $ti.LastTaskResult -notin 0, 267009, 267011) { $taskBad = $true; $label += (' (LỖI 0x{0:X})' -f $ti.LastTaskResult) }
+                elseif ($ti -and $ti.LastRunTime.Year -gt 2000 -and ((Get-Date) - $ti.LastRunTime).TotalMinutes -gt 5) { $taskBad = $true; $label += ' (KHÔNG CHẠY)' }
+            }
+            $parts += $label
+        } else { $missing++ }
     }
-    if ($parts.Count) { $rows['tasks'] = @('SeaGreen', (($parts -join ' | ') + $(if ($missing) { "  (+$missing chưa cài)" } else { '' }))) }
+    if ($parts.Count -and $taskBad) { $rows['tasks'] = @('Firebrick', (($parts -join ' | ') + '  -> bấm "Kiểm tra & tự sửa lỗi"')) }
+    elseif ($parts.Count) { $rows['tasks'] = @('SeaGreen', (($parts -join ' | ') + $(if ($missing) { "  (+$missing chưa cài)" } else { '' }))) }
     else { $rows['tasks'] = @('Gray', 'Chưa cài tác vụ nền (bình thường khi chạy chế độ phát triển)') }
     $overall = 'DarkOrange'
     if ($rows['web'][0] -eq 'SeaGreen' -and $rows['mysql'][0] -eq 'SeaGreen') { $overall = 'SeaGreen' }
@@ -289,6 +300,22 @@ function Invoke-Doctor {
         $r = Invoke-ArtisanSync @('migrate:status', '--no-interaction')
         if ($r.Code -ne 0) { Bad 'Laravel không kết nối được CSDL / chạy artisan lỗi:'; ($r.Out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 4) | ForEach-Object { Log "      $_" 'Firebrick' } }
         else { $pending = @($r.Out -split "`r?`n" | Where-Object { $_ -match 'Pending' }).Count; if ($pending) { Warn "Có $pending migration chưa chạy (bấm Migrate)." } else { Ok 'CSDL kết nối được, migration đã đầy đủ' } }
+        # Lịch nền Laravel: heartbeat thật (sao lưu tự động + Camera Intelligence phụ thuộc vào đây).
+        $hb = Invoke-ArtisanSync @('scheduler:status')
+        $age = if ($hb.Code -eq 0 -and $hb.Out.Trim() -match '^-?\d+$') { [int64] $hb.Out.Trim() } else { -1 }
+        if ($age -ge 0 -and $age -lt 180) { Ok "Lịch chạy nền hoạt động (nhịp tim $age giây trước)" }
+        else {
+            Bad 'Lịch chạy nền KHÔNG hoạt động (sao lưu tự động và Camera Intelligence sẽ không chạy).'
+            if (Test-QlbhAdmin) {
+                try {
+                    & (Join-Path $script:Root 'scripts\install-windows-scheduler.ps1') -PhpPath $state.php_cli -PhpIni $state.php_ini 2>&1 | Out-Null
+                    Start-Sleep 5
+                    $hb = Invoke-ArtisanSync @('scheduler:status')
+                    if ($hb.Out.Trim() -match '^\d+$' -and [int64] $hb.Out.Trim() -lt 180) { $script:Problems--; Fixed 'cài lại tác vụ lịch nền (nạp php.ini đúng) - đã có nhịp tim' }
+                    else { Log '      Đã cài lại nhưng vẫn chưa có nhịp tim. Xem laravel.log bên dưới.' 'Firebrick' }
+                } catch { Log "      Không cài lại được: $($_.Exception.Message)" 'Firebrick' }
+            } else { Log '      Cần Administrator để cài lại tác vụ lịch nền.' 'Firebrick' }
+        }
         Show-LastError
     } catch { Bad ('Lỗi khi kiểm tra: ' + $_.Exception.Message) }
     finally {
