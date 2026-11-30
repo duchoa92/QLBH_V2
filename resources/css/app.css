@@ -1,0 +1,688 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Show required/server validation errors consistently across native and Vue form controls. */
+input[data-submit-invalid="true"],
+select[data-submit-invalid="true"],
+textarea[data-submit-invalid="true"] {
+    border-color: #ef4444 !important;
+    box-shadow: 0 0 0 2px rgb(254 226 226 / 0.9) !important;
+}
+
+input[data-submit-invalid="true"]:focus,
+select[data-submit-invalid="true"]:focus,
+textarea[data-submit-invalid="true"]:focus {
+    border-color: #dc2626 !important;
+    --tw-ring-color: rgb(254 202 202 / 0.8) !important;
+}
+
+/* Ẩn nút "x" xóa mặc định của trình duyệt trong mọi ô input[type="search"]
+   (các ô tìm kiếm đã có nút xóa riêng, tránh hiện hai dấu x chồng nhau). */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-results-button,
+input[type="search"]::-webkit-search-results-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
+}
+
+/* iOS zooms the page when a focused form control is smaller than 16px. */
+@media (max-width: 1024px) and (pointer: coarse) {
+    input,
+    select,
+    textarea {
+        font-size: 16px !important;
+    }
+}
+
+/* Keep data tables visually consistent across pages and embedded panels. */
+@media screen {
+    table:not(.no-grid) {
+        border-collapse: collapse;
+    }
+
+    table:not(.no-grid) th,
+    table:not(.no-grid) td {
+        border-right: 1px solid #e2e8f0;
+        border-bottom: 1px solid #e2e8f0;
+    }
+
+    table:not(.no-grid) thead,
+    table:not(.no-grid) thead tr {
+        background-color: #fff;
+    }
+
+    table:not(.no-grid) tr > :last-child {
+        border-right: 0;
+    }
+
+    table:not(.no-grid) tbody tr:last-child > td {
+        border-bottom: 0;
+    }
+}
+
+/* Shared visual baseline for searchable, paginated data lists. */
+@media screen {
+    table.app-data-table {
+        width: 100%;
+        table-layout: auto;
+        border-collapse: separate;
+        border-spacing: 0;
+        color: #334155;
+        font-size: 0.875rem;
+        line-height: 1.35rem;
+    }
+
+    table.app-data-table thead tr {
+        background: #dce7f2;
+    }
+
+    table.app-data-table thead th {
+        padding: 0.875rem 0.875rem !important;
+        border-color: #c5d4e3;
+        background-color: #dce7f2;
+        color: #243b53;
+        font-size: 0.6875rem !important;
+        font-weight: 700;
+        letter-spacing: 0.045em;
+        line-height: 1rem !important;
+        white-space: nowrap;
+        vertical-align: middle;
+    }
+
+    table.app-data-table tbody td {
+        padding: 0.75rem 0.875rem !important;
+        border-color: #f1f5f9;
+        vertical-align: middle;
+    }
+
+    table.app-data-table th,
+    table.app-data-table td {
+        border-right: 1px solid #e2e8f0;
+        border-bottom: 1px solid #e2e8f0;
+    }
+
+    table.app-data-table th:last-child,
+    table.app-data-table td:last-child {
+        border-right: 0;
+    }
+
+    table.app-data-table th button {
+        white-space: nowrap;
+    }
+
+    table.app-data-table tbody tr:nth-child(even) {
+        background-color: #f8fafc;
+    }
+
+    table.app-data-table tbody tr:hover {
+        background-color: #ecfdf5;
+    }
+
+    table.app-data-table tbody tr:last-child > td {
+        border-bottom: 0;
+    }
+}
+
+
+
+/* Nút thao tác trong dòng bảng — lấy theo trang Hóa đơn bán hàng. */
+.app-row-actions { @apply flex items-center justify-center gap-1; }
+.app-row-action { @apply inline-flex items-center justify-center rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-300 disabled:opacity-60 disabled:hover:bg-transparent; }
+.app-row-action--edit { @apply text-amber-600 hover:bg-amber-50; }
+.app-row-action--view { @apply text-emerald-700 hover:bg-emerald-50; }
+.app-row-action--info { @apply text-blue-600 hover:bg-blue-50; }
+.app-row-action--danger { @apply text-rose-600 hover:bg-rose-50; }
+
+/* Ô lọc dạng chọn / nhập trong thanh công cụ danh sách. */
+.app-filter-control { @apply h-[42px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm outline-none transition hover:border-blue-300 focus:border-blue-400 focus:ring-2 focus:ring-blue-100; }
+
+[data-sonner-toast] {
+
+    font-size: 14px !important;
+
+    border-radius: 12px !important;
+
+    padding-right: 40px !important;
+}
+
+/*
+|--------------------------------------------------------------------------
+| SONNER: phối màu thông báo dễ đọc
+| Nền nhạt + chữ đậm cùng tông (độ tương phản cao) + vạch màu bên trái và
+| biểu tượng đúng màu, thay cho nền rực/chữ nhạt của richColors mặc định.
+|--------------------------------------------------------------------------
+*/
+[data-sonner-toast][data-rich-colors='true'] {
+    border-left-width: 4px !important;
+    box-shadow: 0 8px 24px -8px rgb(15 23 42 / 0.25) !important;
+    font-weight: 600 !important;
+}
+[data-sonner-toast][data-rich-colors='true'] [data-description] {
+    color: inherit !important;
+    opacity: 0.85;
+    font-weight: 500 !important;
+}
+[data-sonner-toast][data-rich-colors='true'] [data-close-button] {
+    background: rgb(255 255 255 / 0.85) !important;
+    color: #334155 !important;
+    border-color: rgb(15 23 42 / 0.15) !important;
+}
+[data-sonner-toast][data-rich-colors='true'][data-type='success'] {
+    background: #ecfdf5 !important; color: #064e3b !important; border-color: #6ee7b7 !important; border-left-color: #059669 !important;
+}
+[data-sonner-toast][data-rich-colors='true'][data-type='error'] {
+    background: #fef2f2 !important; color: #7f1d1d !important; border-color: #fca5a5 !important; border-left-color: #dc2626 !important;
+}
+[data-sonner-toast][data-rich-colors='true'][data-type='warning'] {
+    background: #fffbeb !important; color: #78350f !important; border-color: #fcd34d !important; border-left-color: #d97706 !important;
+}
+[data-sonner-toast][data-rich-colors='true'][data-type='info'] {
+    background: #eff6ff !important; color: #1e3a8a !important; border-color: #93c5fd !important; border-left-color: #2563eb !important;
+}
+[data-sonner-toast][data-type='success'] [data-icon] { color: #059669; }
+[data-sonner-toast][data-type='error'] [data-icon] { color: #dc2626; }
+[data-sonner-toast][data-type='warning'] [data-icon] { color: #d97706; }
+[data-sonner-toast][data-type='info'] [data-icon] { color: #2563eb; }
+
+/*
+|--------------------------------------------------------------------------
+| SONNER FIX POSITION
+|--------------------------------------------------------------------------
+*/
+
+[data-sonner-toaster] {
+
+    top: 20px !important;
+
+    bottom: unset !important;
+
+    left: 50% !important;
+
+    transform: translateX(-50%) !important;
+
+    right: unset !important;
+
+    z-index: 999999 !important;
+}
+
+/*
+|--------------------------------------------------------------------------
+| SONNER CLOSE BUTTON
+|--------------------------------------------------------------------------
+*/
+
+[data-close-button] {
+
+    right: 10px !important;
+
+    left: unset !important;
+
+    top: 50% !important;
+
+    transform: translateY(-50%) !important;
+}
+
+
+@media print {
+    body * {
+        visibility: hidden;
+    }
+
+    .print\\:block,
+    .print\\:block * {
+        visibility: visible;
+    }
+
+    .print\\:hidden {
+        display: none !important;
+    }
+
+    /* KHỔ GIẤY */
+    @page {
+        size: 80mm auto; /*Nếu khổ 58mm thì để 58mm */
+        margin: 0;
+    }
+
+
+    body {
+        margin: 0;
+    }
+}
+
+/* Ẩn mũi tên input number */
+/* Sử dụng selector đặc thù để đảm bảo độ ưu tiên cao */
+input.no-spinner::-webkit-inner-spin-button,
+input.no-spinner::-webkit-outer-spin-button {
+    -webkit-appearance: none !important;
+    margin: 0 !important;
+}
+
+input.no-spinner {
+    -moz-appearance: textfield !important;
+}
+
+html {
+    overflow-x: hidden;
+}
+
+/* Keep every app scrollbar minimal and unobtrusive until its scroll area is used. */
+html * {
+    scrollbar-width: thin !important;
+    scrollbar-color: transparent transparent !important;
+}
+
+html *:hover,
+html *:focus-within {
+    scrollbar-color: #94a3b8 transparent !important;
+}
+
+html *::-webkit-scrollbar {
+    width: 4px !important;
+    height: 4px !important;
+}
+
+html *::-webkit-scrollbar-track {
+    background: transparent !important;
+}
+
+html *::-webkit-scrollbar-thumb {
+    border: 0 !important;
+    border-radius: 9999px !important;
+    background: transparent !important;
+    transition: background-color 160ms ease;
+}
+
+html *:hover::-webkit-scrollbar-thumb,
+html *:focus-within::-webkit-scrollbar-thumb {
+    background: #94a3b8 !important;
+}
+
+/* Custom Scrollbar nhỏ gọn */
+.custom-scrollbar::-webkit-scrollbar {
+  height: 5px; /* Độ dày thanh cuộn ngang */
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 4px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 4px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+mark {
+    background-color: #fef08a !important;
+    color: #854d0e !important;
+    font-weight: 700 !important;
+    padding: 0 2px !important;
+    border-radius: 2px !important;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| MOBILE / CẢM ỨNG
+| Chỉ tác động trên màn hình nhỏ hoặc thiết bị cảm ứng; desktop giữ nguyên.
+|--------------------------------------------------------------------------
+*/
+html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+body {
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* Cảm ứng: chặn phóng to khi chạm đúp, nhưng VẪN cho chụm hai ngón để zoom khi cần. */
+@media (pointer: coarse) {
+    html,
+    body,
+    * {
+        touch-action: manipulation;
+    }
+}
+
+/* iOS Safari tự phóng to trang khi chạm vào ô nhập có chữ nhỏ hơn 16px: đặt đúng 16px để không bị zoom tự động. */
+@supports (-webkit-touch-callout: none) {
+    @media (pointer: coarse) {
+        input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+        select,
+        textarea {
+            font-size: 16px !important;
+        }
+    }
+}
+
+/* Bàn phím ảo đang mở (class kb-open do utils/viewportFix.js gắn): khung phủ toàn màn hình chỉ chiếm phần nhìn thấy,
+   hộp thoại không cao hơn phần đó nên nội dung và nút bên dưới không bị bàn phím che. */
+html.kb-open .fixed.inset-0 {
+    top: var(--vv-top, 0px);
+    bottom: auto;
+    height: var(--vv-h, 100dvh);
+}
+
+html.kb-open .base-modal-layer {
+    align-items: flex-start !important;
+    overflow: hidden !important;
+    padding: 0 !important;
+}
+
+html.kb-open .base-modal-sheet {
+    height: var(--vv-h, 100dvh) !important;
+    max-height: var(--vv-h, 100dvh) !important;
+    border-radius: 0 !important;
+}
+
+/* Các hộp thoại cũ chưa dùng BaseModal cũng bám lên đầu khi đang nhập liệu.
+   :has() đã có trên Safari iOS 15.4+, Chrome Android và các trình duyệt hiện hành. */
+html.kb-open .fixed.inset-0:not(.pos-root):has([role="dialog"]) {
+    align-items: flex-start !important;
+    overflow: hidden !important;
+    padding: 0 !important;
+}
+
+html.kb-open [role="dialog"]:not(.base-modal-sheet) {
+    height: var(--vv-h, 100dvh) !important;
+    max-height: var(--vv-h, 100dvh) !important;
+}
+
+/* Modal viết riêng cũng được phủ bởi quy tắc này ngay lúc một ô nhập nhận focus.
+   Không cần phải đổi từng màn hình sang BaseModal mới tránh được việc sót form. */
+html.kb-open .fixed.inset-0:not(.pos-root):has(input:focus, textarea:focus, select:focus, [contenteditable="true"]:focus) {
+    align-items: flex-start !important;
+    overflow: hidden !important;
+    padding: 0 !important;
+}
+
+html.kb-open .fixed.inset-0:not(.pos-root):has(input:focus, textarea:focus, select:focus, [contenteditable="true"]:focus) > :not(.absolute) {
+    height: var(--vv-h, 100dvh) !important;
+    max-height: var(--vv-h, 100dvh) !important;
+    border-radius: 0 !important;
+}
+
+/* POS trên điện thoại: khi bàn phím mở, khung POS chỉ chiếm đúng vùng nhìn thấy (không bị đẩy lên/che mất đầu trang),
+   thanh chuyển Sản phẩm/Giỏ hàng ở đáy ẩn đi để danh sách sản phẩm còn đủ chỗ hiển thị phía trên bàn phím. */
+html.kb-open.pos-fullscreen .pos-root {
+    position: fixed;
+    top: var(--vv-top, 0px);
+    left: 0;
+    right: 0;
+    bottom: auto;
+    height: var(--vv-h, 100dvh);
+    max-height: var(--vv-h, 100dvh);
+}
+
+html.kb-open.pos-fullscreen .pos-mobile-nav {
+    display: none;
+}
+
+/* POS toàn màn hình: khóa cuộn trang nền, không kéo giãn/nảy làm lộ thanh trình duyệt. */
+html.pos-fullscreen,
+html.pos-fullscreen body {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+
+/* Cảm ứng: bỏ độ trễ chạm đúp-để-zoom trên nút/liên kết. */
+button,
+a,
+select,
+summary,
+[role="button"] {
+    touch-action: manipulation;
+}
+
+/* Vùng chạm tối thiểu ~40px cho nút thao tác trong dòng bảng và ô lọc. */
+@media (pointer: coarse) {
+    .app-row-action {
+        min-width: 2.5rem;
+        min-height: 2.5rem;
+    }
+
+    .app-row-actions {
+        gap: 0.25rem;
+    }
+
+    .app-filter-control {
+        height: 44px;
+    }
+
+    input[type="checkbox"],
+    input[type="radio"] {
+        width: 1.125rem;
+        height: 1.125rem;
+    }
+}
+
+/* Nhóm nút chức năng ngoài ListToolbar (ví dụ tab Danh mục, Phiếu nhập).
+   Khi điện thoại quá hẹp thì chỉ để lại biểu tượng, tránh đẩy nút sang nhiều hàng. */
+@media (max-width: 540px) {
+    .app-mobile-icon-actions > button,
+    .app-mobile-icon-actions > a {
+        width: 42px;
+        height: 42px;
+        padding: 0;
+        gap: 0;
+        justify-content: center;
+        font-size: 0;
+    }
+}
+
+@media (max-width: 767px) {
+    /* Bảng cuộn ngang: gọn hơn một chút để thấy được nhiều cột hơn. */
+    table.app-data-table thead th {
+        padding: 0.625rem 0.625rem !important;
+    }
+
+    table.app-data-table tbody td {
+        padding: 0.625rem 0.625rem !important;
+    }
+
+    /* Bảng nằm trong vùng cuộn ngang: gợi ý còn nội dung bên phải bằng bóng mờ. */
+    .overflow-x-auto {
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+    }
+
+    /* Hộp thông báo (sonner) không tràn mép màn hình nhỏ. */
+    [data-sonner-toaster] {
+        width: calc(100vw - 1.5rem) !important;
+        max-width: 26rem;
+    }
+
+    [data-sonner-toast] {
+        width: 100% !important;
+    }
+
+    /* Menu tự định vị (dropdown/popover) không vượt quá chiều ngang màn hình. */
+    [role="listbox"],
+    [role="menu"] {
+        max-width: calc(100vw - 1rem);
+    }
+}
+
+/* Chừa vùng an toàn cho thiết bị có tai thỏ / thanh Home. */
+@supports (padding: max(0px)) {
+    .pb-safe {
+        padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    }
+}
+
+/*
+|--------------------------------------------------------------------------
+| MOBILE: BẢNG → THẺ
+| Bảng có class "m-cards" hiển thị dạng danh sách thẻ "Nhãn: giá trị" trên màn hình nhỏ.
+| Nhãn lấy từ tiêu đề cột (utils/mobileTables.js). Ô thao tác (nút biểu tượng) nằm cuối thẻ.
+|--------------------------------------------------------------------------
+*/
+@media screen and (max-width: 767px) {
+    /* Danh sách dạng thẻ: bỏ khung viền bao bên ngoài, chỉ giữ viền của từng thẻ. */
+    .base-table-shell,
+    .overflow-hidden:has(> table.m-cards),
+    .overflow-hidden:has(> .overflow-x-auto > table.m-cards),
+    .overflow-hidden:has(> .hidden > table.m-cards),
+    .overflow-hidden:has(> .md\:hidden) {
+        overflow: visible !important;
+        border-color: transparent !important;
+        border-radius: 0 !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+    }
+
+    .base-table-shell > .md\:hidden {
+        padding: 0 !important;
+        background: transparent !important;
+    }
+
+    table.m-cards,
+    table.m-cards tbody,
+    table.m-cards tfoot {
+        display: block;
+        width: 100% !important;
+        min-width: 0 !important;
+        background: transparent !important;
+    }
+
+    table.m-cards thead {
+        display: none !important;
+    }
+
+    /* Mỗi dòng là một block riêng (giống danh sách Tiếp nhận sửa): nền xám nhạt, thẻ trắng viền + vạch trái + đổ bóng nhẹ. */
+    table.m-cards tbody {
+        padding: 0;
+        background: transparent !important;
+    }
+
+    table.m-cards tr {
+        display: block;
+        margin: 0 0 0.625rem;
+        padding: 0.5rem 0.875rem;
+        border: 1px solid #e2e8f0;
+        border-left: 4px solid #cbd5e1;
+        border-radius: 0.75rem;
+        background: #fff !important;
+        box-shadow: 0 1px 2px rgb(15 23 42 / 0.06);
+    }
+
+    table.m-cards tbody tr:hover,
+    table.m-cards tbody tr:nth-child(even) {
+        background: #fff !important;
+    }
+
+    table.m-cards tbody tr:last-child {
+        margin-bottom: 0;
+    }
+
+    table.m-cards tfoot tr {
+        background: #f8fafc !important;
+        font-weight: 700;
+    }
+
+    table.m-cards td {
+        display: flex !important;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 0.75rem;
+        width: auto !important;
+        padding: 0.3125rem 0 !important;
+        border: 0 !important;
+        border-bottom: 1px dashed #eef2f7 !important;
+        text-align: right !important;
+        white-space: normal !important;
+        word-break: break-word;
+    }
+
+    table.m-cards td:last-child {
+        border-bottom: 0 !important;
+    }
+
+    table.m-cards td::before {
+        content: attr(data-label);
+        flex: 0 0 auto;
+        max-width: 42%;
+        padding-top: 0.0625rem;
+        color: #64748b;
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-align: left;
+        text-transform: uppercase;
+    }
+
+    /* Ô không có tiêu đề / gộp cột: chiếm cả hàng, không nhãn. Dùng block để các khối con (tên, nhãn, ghi chú...) xếp dọc thay vì thành nhiều cột. */
+    table.m-cards td.m-cell-wide {
+        display: block !important;
+        text-align: left !important;
+    }
+
+    /* Ô chứa ô nhập liệu: nhãn bên trái, ô nhập bên phải có bề rộng vừa phải. */
+    table.m-cards td.m-input-cell {
+        align-items: center;
+        flex-wrap: wrap;
+    }
+
+    table.m-cards td.m-input-cell > div,
+    table.m-cards td.m-input-cell > span {
+        flex: 0 1 11rem;
+        margin-left: auto;
+    }
+
+    table.m-cards td.m-input-cell > button {
+        margin-left: auto;
+    }
+
+    table.m-cards td.m-cell-wide::before {
+        display: none;
+    }
+
+    /* Ô dư thừa trên thẻ mobile (vd. STT, cột Loại): ẩn đi, desktop vẫn giữ nguyên. */
+    table.m-cards td.m-cell-hide {
+        display: none !important;
+    }
+
+    /* Ô thao tác: nút biểu tượng nằm gọn một hàng ở cuối thẻ. */
+    table.m-cards td.m-cell-actions {
+        justify-content: flex-end;
+        margin-top: 0.125rem;
+        padding-top: 0.5rem !important;
+        border-top: 1px solid #e2e8f0 !important;
+        border-bottom: 0 !important;
+    }
+
+    table.m-cards td.m-cell-actions::before {
+        display: none;
+    }
+
+    table.m-cards td > * {
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    /* Bảng nằm trong khung cuộn ngang: khi đã là thẻ thì không cần cuộn ngang nữa. */
+    .overflow-x-auto:has(> table.m-cards) {
+        overflow-x: visible;
+    }
+}
+
+/* Modal / hộp thoại: vuốt tới cuối vùng cuộn của modal không được "chảy" sang trang nền. */
+.fixed.inset-0,
+[role="dialog"],
+.base-modal-body,
+.base-modal-scroll {
+    overscroll-behavior: contain;
+}

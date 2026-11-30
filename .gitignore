@@ -1,0 +1,36 @@
+*.log
+.DS_Store
+.env
+.env.backup
+.env.production
+.phpactor.json
+.phpunit.result.cache
+/.fleet
+/.idea
+/.nova
+/.phpunit.cache
+/.vscode
+/.zed
+/auth.json
+/node_modules
+/public/hot
+/public/qlbh-lan-ca.cer
+/public/qlbh-lan-ca.mobileconfig
+/public/storage
+/storage/*.key
+/storage/app/ssl/
+/storage/pail
+/vendor
+/deploy/.tools/
+# Camera Platform writes these files from the Settings database at runtime.
+# They contain machine-specific RTSP addresses and credentials, so never commit
+# them with the application source.
+/deploy/camera-platform/mediamtx.yml
+/deploy/camera-platform/runtime/ffmpeg/
+/deploy/camera-platform/runtime/*.zip
+
+# A malformed external installer can create this literal folder in the project.
+/%SystemDrive%/
+Homestead.json
+Homestead.yaml
+Thumbs.db

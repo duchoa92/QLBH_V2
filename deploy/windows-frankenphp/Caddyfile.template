@@ -1,0 +1,34 @@
+{
+    admin 127.0.0.1:2019
+    # Chứng chỉ HTTPS nội bộ (LAN) do Caddy tự cấp; lưu cố định để chạy bằng tài khoản nào cũng dùng chung.
+    storage file_system "{{CADDY_STORAGE}}"
+    local_certs
+    skip_install_trust
+    auto_https disable_redirects
+    frankenphp {
+        # Classic mode: each request is isolated. Do not enable worker mode until
+        # all Laravel flows have been validated for long-lived process state.
+        num_threads 4
+        max_threads 16
+        max_requests 500
+        php_ini memory_limit 512M
+        php_ini max_execution_time 60
+        php_ini upload_max_filesize 50M
+        php_ini post_max_size 55M
+        php_ini error_reporting "E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED"
+    }
+}
+
+{{SITE_ADDRESSES}} {
+    root * "{{APP_PUBLIC}}"
+    encode zstd gzip
+    php_server {
+        try_files {path} index.php
+    }
+    log {
+        output file "{{LOG_FILE}}" {
+            roll_size 10MiB
+            roll_keep 10
+        }
+    }
+}
