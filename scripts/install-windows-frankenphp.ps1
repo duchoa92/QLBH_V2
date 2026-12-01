@@ -87,46 +87,16 @@ $runtimeBin = Split-Path $frankenphp -Parent
 $phpCli = Join-Path $runtimeBin 'php.exe'
 if (-not (Test-Path $phpCli)) { throw "Không tìm thấy php.exe đi kèm FrankenPHP tại $runtimeBin." }
 $phpIni = Join-Path $runtimeBin 'php.ini'
-if (-not (Test-Path $phpIni)) {
-    Copy-Item -LiteralPath (Join-Path $runtimeBin 'php.ini-production') -Destination $phpIni -Force
-}
-# The Windows archive includes the official PHP extension DLLs. Keep the
-# production php.ini owned by QLBH and load only the extensions Laravel uses.
-$extensionDir = (Join-Path $runtimeBin 'ext').Replace('\', '/')
-$extensionConfig = @"
-
-; QLBH FrankenPHP runtime extensions (begin)
-extension_dir="$extensionDir"
-extension=curl
-extension=fileinfo
-extension=gd
-extension=intl
-extension=mbstring
-extension=openssl
-extension=pdo_mysql
-extension=pdo_sqlite
-extension=zip
-; Laravel 12.70 emits PHP 8.6 compatibility deprecations before the request
-; handler is ready. Keep them out of the development error handler.
-error_reporting=E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED
-; QLBH FrankenPHP runtime extensions (end)
-"@
-$iniText = Get-Content $phpIni -Raw
-$iniText = [regex]::Replace($iniText, '(?s)\r?\n; QLBH FrankenPHP runtime extensions.*\z', '')
-[IO.File]::WriteAllText($phpIni, $iniText+$extensionConfig, [Text.UTF8Encoding]::new($false))
-$requiredExtensions = 'curl', 'fileinfo', 'gd', 'intl', 'mbstring', 'openssl', 'pdo_mysql', 'pdo_sqlite', 'zip'
-$modules = (& $phpCli -c $phpIni -m 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0) { throw "PHP đi kèm FrankenPHP không chạy được: $modules" }
-$loadedModules = @($modules -split "`r?`n" | ForEach-Object { $_.Trim() })
-$missing = @($requiredExtensions | Where-Object { $_ -notin $loadedModules })
+# Dùng chung với nút "Kiểm tra & tự sửa lỗi" của QLBH Manager (qlbh-caddy-lib.ps1).
+. (Join-Path $PSScriptRoot 'qlbh-caddy-lib.ps1')
+Set-QlbhPhpIniBlock -RuntimeBin $runtimeBin -PhpIni $phpIni
+$missing = @(Get-QlbhMissingExtensions -PhpCli $phpCli -PhpIni $phpIni)
 if ($missing.Count) { throw "FrankenPHP thiếu PHP extension: $($missing -join ', '). Không chuyển môi trường cho đến khi runtime có đủ extension này." }
 
 Step 'Cài chứng chỉ gốc cho PHP'
-. (Join-Path $PSScriptRoot 'qlbh-caddy-lib.ps1')
 try { [void](Ensure-QlbhCaBundle -PhpIni $phpIni) } catch { Write-Host "Không tải được cacert.pem: $($_.Exception.Message)" -ForegroundColor Yellow }
 
 Step 'Cài thư viện PHP (vendor)'
-. (Join-Path $PSScriptRoot 'qlbh-caddy-lib.ps1')
 if (-not (Test-Path (Join-Path $projectRoot 'vendor\autoload.php'))) {
     $composer = Install-QlbhComposerDeps -ProjectRoot $projectRoot -PhpCli $phpCli -PhpIni $phpIni
     if (-not $composer.Ok) { throw "composer install thất bại (mã $($composer.Code)):`r`n$($composer.Out)" }
@@ -135,7 +105,6 @@ if (-not (Test-Path (Join-Path $projectRoot 'vendor\autoload.php'))) {
 
 Step 'Tạo cấu hình QLBH'
 New-Item -ItemType Directory -Force -Path $configRoot, $logsRoot | Out-Null
-. (Join-Path $PSScriptRoot 'qlbh-caddy-lib.ps1')
 $https = Write-QlbhCaddyfile -ProjectRoot $projectRoot -Port $Port -Https (-not $NoHttps) -ConfigRoot $configRoot
 $state = [ordered]@{ app_root = $projectRoot; runtime = $frankenphp; php_cli = $phpCli; php_ini = $phpIni; port = $Port; https = $https.enabled; https_port = $https.port; https_ips = @($https.ips); caddyfile = (Join-Path $configRoot 'Caddyfile'); updated_at = (Get-Date).ToString('o') } | ConvertTo-Json
 [IO.File]::WriteAllText((Join-Path $configRoot 'runtime.json'), $state, [Text.UTF8Encoding]::new($false))

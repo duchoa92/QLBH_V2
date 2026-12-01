@@ -67,7 +67,14 @@ function Write-QlbhCaddyfile {
     $logsRoot = Join-Path $ProjectRoot 'storage\logs'
     New-Item -ItemType Directory -Force -Path $ConfigRoot, $logsRoot, $script:QlbhCaddyStorage | Out-Null
     $logPath = (Join-Path $logsRoot 'access.log').Replace('\', '/')
-    $text = $template.Replace('{{SITE_ADDRESSES}}', ($addresses -join ', ')).Replace('{{APP_PUBLIC}}', $publicPath).Replace('{{LOG_FILE}}', $logPath).Replace('{{CADDY_STORAGE}}', $script:QlbhCaddyStorage.Replace('\', '/'))
+    $caPem = Join-Path (Split-Path $ConfigRoot -Parent) 'frankenphp\cacert.pem'
+    if (-not (Test-Path -LiteralPath $caPem)) { $caPem = 'C:\ProgramData\QLBH\frankenphp\cacert.pem' }
+    $caIni = ''
+    if (Test-Path -LiteralPath $caPem) {
+        $caSlash = $caPem.Replace('\', '/')
+        $caIni = ('php_ini curl.cainfo "{0}"' -f $caSlash) + "`r`n        " + ('php_ini openssl.cafile "{0}"' -f $caSlash)
+    }
+    $text = $template.Replace('{{PHP_CA_INI}}', $caIni).Replace('{{SITE_ADDRESSES}}', ($addresses -join ', ')).Replace('{{APP_PUBLIC}}', $publicPath).Replace('{{LOG_FILE}}', $logPath).Replace('{{CADDY_STORAGE}}', $script:QlbhCaddyStorage.Replace('\', '/'))
     [IO.File]::WriteAllText((Join-Path $ConfigRoot 'Caddyfile'), $text, [Text.UTF8Encoding]::new($false))
     return [pscustomobject]@{ enabled = $Https; port = $HttpsPort; ips = @($ips) }
 }
@@ -124,6 +131,39 @@ function Ensure-QlbhFirewall {
         }
     }
     return $true
+}
+
+# Danh sách extension PHP mà Laravel/QLBH cần. Dùng chung cho trình cài đặt và nút "Kiểm tra & tự sửa lỗi".
+$script:QlbhRequiredExtensions = @('curl', 'fileinfo', 'gd', 'intl', 'mbstring', 'openssl', 'pdo_mysql', 'pdo_sqlite', 'zip')
+
+# Ghi (hoặc ghi lại) khối cấu hình extension của QLBH vào php.ini. Tạo php.ini từ php.ini-production nếu chưa có.
+function Set-QlbhPhpIniBlock {
+    param([Parameter(Mandatory)] [string] $RuntimeBin, [Parameter(Mandatory)] [string] $PhpIni)
+    if (-not (Test-Path -LiteralPath $PhpIni)) {
+        $template = Join-Path $RuntimeBin 'php.ini-production'
+        if (-not (Test-Path -LiteralPath $template)) { throw "Không có php.ini và cũng không có php.ini-production trong $RuntimeBin." }
+        Copy-Item -LiteralPath $template -Destination $PhpIni -Force
+    }
+    $extensionDir = (Join-Path $RuntimeBin 'ext').Replace('\', '/')
+    $lines = @('', '; QLBH FrankenPHP runtime extensions (begin)', ('extension_dir="{0}"' -f $extensionDir))
+    foreach ($name in $script:QlbhRequiredExtensions) { $lines += ('extension={0}' -f $name) }
+    $lines += '; Laravel 12.70 emits PHP 8.6 compatibility deprecations before the request'
+    $lines += '; handler is ready. Keep them out of the development error handler.'
+    $lines += 'error_reporting=E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED'
+    $lines += '; QLBH FrankenPHP runtime extensions (end)'
+    $block = ($lines -join "`r`n") + "`r`n"
+    $iniText = Get-Content -LiteralPath $PhpIni -Raw
+    $iniText = [regex]::Replace($iniText, '(?s)\r?\n; QLBH FrankenPHP runtime extensions.*\z', '')
+    [IO.File]::WriteAllText($PhpIni, $iniText + $block, [Text.UTF8Encoding]::new($false))
+}
+
+# Trả về danh sách extension còn thiếu (mảng rỗng = đủ). Ném lỗi nếu php.exe không chạy được.
+function Get-QlbhMissingExtensions {
+    param([Parameter(Mandatory)] [string] $PhpCli, [Parameter(Mandatory)] [string] $PhpIni)
+    $modules = (& $PhpCli -c $PhpIni -m 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) { throw "PHP đi kèm FrankenPHP không chạy được: $modules" }
+    $loaded = @($modules -split "`r?`n" | ForEach-Object { $_.Trim() })
+    return @($script:QlbhRequiredExtensions | Where-Object { $_ -notin $loaded })
 }
 
 # Cài thư viện PHP (thư mục vendor) bằng Composer chạy trên php.exe của FrankenPHP. Cần Internet.

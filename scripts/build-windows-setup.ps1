@@ -1,4 +1,4 @@
-<# Build a single-file QLBH Setup.exe using Inno Setup 6. Run from any directory. #>
+﻿<# Build a single-file QLBH Setup.exe using Inno Setup 6. Run from any directory. #>
 [CmdletBinding()]
 param([string] $CompilerPath = '')
 $ErrorActionPreference = 'Stop'

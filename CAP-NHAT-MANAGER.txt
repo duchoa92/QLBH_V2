@@ -1,7 +1,7 @@
-QLBH Manager + HTTPS LAN - cach cap nhat
+QLBH Manager - cach cap nhat (ban moi: nut doi chuc nang theo trang thai, tu tai/cai thanh phan thieu)
 1. Giai nen zip nay, chep de vao C:\QLBH (giu nguyen duong dan thu muc con).
-2. Bam dup QLBH-Manager.bat (dong y hop thoai Administrator).
-3. Bam "Bat / cap nhat HTTPS", roi "Kiem tra & tu sua loi".
-4. Tren dien thoai (cung Wi-Fi) mo link do cua so tro ly in ra (/huong-dan.html), cai chung chi, roi vao https://<IP>:8443.
-- Thu nho hoac dong cua so = xuong khay he thong (system tray). Bam dup bieu tuong QLBH de mo lai; chuot phai > Thoat de dong hang.
+2. Neu Manager dang chay: chuot phai bieu tuong QLBH o khay he thong > Thoat. Roi bam dup QLBH-Manager.bat (chon Yes).
+3. Lam theo khung "Buoc tiep theo" o dau cua so. Lan dau nen bam "Kiem tra & tu sua loi" (can Internet) de tool tu tai/cai phan thieu va sua loi cURL error 60.
+4. Chi tiet: docs\HUONG-DAN-MANAGER.md
+- Thu nho hoac dong cua so = xuong khay he thong. Bam dup bieu tuong QLBH de mo lai; chuot phai > Thoat de dong han.
 Neu cua so khong hien: chay tay  powershell -STA -ExecutionPolicy Bypass -File C:\QLBH\scripts\qlbh-manager-gui.ps1  de xem thong bao loi.

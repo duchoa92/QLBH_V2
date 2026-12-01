@@ -16,6 +16,8 @@
         php_ini upload_max_filesize 50M
         php_ini post_max_size 55M
         php_ini error_reporting "E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED"
+        # Chứng chỉ gốc cho cURL/OpenSSL của web (sửa lỗi cURL error 60 khi gọi VietQR...). Để trống nếu chưa tải cacert.pem.
+        {{PHP_CA_INI}}
     }
 }
 
