@@ -41,26 +41,67 @@ function Find-FrankenPhp {
     ) | Where-Object { $_ -and (Test-Path $_) }
     return $candidates | Select-Object -First 1
 }
+function Stop-QlbhRuntimeProcesses {
+    # Dừng tác vụ nền + mọi frankenphp/php đang chạy từ thư mục runtime để Windows không khóa thư mục bin.
+    Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    $root = $RuntimeRoot.TrimEnd('\') + '\'
+    Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.Name -match '^(frankenphp|php|php-cgi|php-win|caddy)$' -and $_.Path -and $_.Path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)
+    } | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction Stop } catch { } }
+    Start-Sleep -Seconds 2
+}
+function Add-QlbhAvExclusion {
+    # php.exe/frankenphp.exe không ký số nên hay bị Defender/AV xóa nhầm. Loại trừ thư mục runtime (cần Administrator).
+    try { Add-MpPreference -ExclusionPath $RuntimeRoot -ErrorAction Stop; Write-Host "Đã thêm $RuntimeRoot vào danh sách loại trừ của Windows Defender." -ForegroundColor Green }
+    catch { Write-Host "Không thêm được loại trừ Defender (có thể đang dùng phần mềm diệt virus khác). Hãy tự thêm thư mục $RuntimeRoot vào danh sách loại trừ." -ForegroundColor Yellow }
+}
+function Move-WithRetry {
+    param([string] $From, [string] $To, [int] $Tries = 6)
+    for ($i = 1; $i -le $Tries; $i++) {
+        try { Move-Item -LiteralPath $From -Destination $To -ErrorAction Stop; return $true }
+        catch { if ($i -eq $Tries) { return $false }; Start-Sleep -Seconds 2 }
+    }
+}
 function Install-ManagedFrankenPhp {
     param([string] $Version)
     $archive = Join-Path $env:TEMP "frankenphp-v$Version.zip"
     $stage = Join-Path $env:TEMP "frankenphp-windows-$Version-stage"
     $url = "https://github.com/php/frankenphp/releases/download/v$Version/frankenphp-windows-x86_64.zip"
 
-    Step "Tải FrankenPHP $Version (PHP 8.5)"
-    if (-not (Test-Path $archive)) { Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing }
+    Step "Chuẩn bị (dừng tiến trình cũ, loại trừ diệt virus)"
+    New-Item -ItemType Directory -Force -Path $RuntimeRoot | Out-Null
+    Add-QlbhAvExclusion
+    Stop-QlbhRuntimeProcesses
+
+    Step "Tải FrankenPHP $Version (PHP 8.5) từ GitHub chính thức (php/frankenphp)"
+    if (Test-Path $archive) { Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue } # luôn tải mới, tránh dùng gói đã bị AV cắt/xóa file
+    Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing
+    Write-Host ("SHA256 gói tải về: " + (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash) -ForegroundColor DarkGray
     if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
     Expand-Archive -LiteralPath $archive -DestinationPath $stage -Force
-    if (-not (Test-Path (Join-Path $stage 'frankenphp.exe'))) { throw "Gói FrankenPHP tải về không đúng định dạng: $url" }
+    Start-Sleep -Seconds 2 # cho AV quét xong
+    foreach ($f in 'frankenphp.exe', 'php.exe') {
+        if (-not (Test-Path (Join-Path $stage $f))) {
+            Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+            throw "Thiếu $f sau khi giải nén ($url). Nhiều khả năng phần mềm diệt virus đã xóa nó. Hãy thêm loại trừ cho '$env:TEMP' và '$RuntimeRoot' rồi chạy lại."
+        }
+    }
 
     $managedBin = Join-Path $RuntimeRoot 'bin'
     if (Test-Path $managedBin) {
         $backup = "$managedBin-backup-$(Get-Date -Format 'yyyyMMddHHmmss')"
-        Move-Item -LiteralPath $managedBin -Destination $backup
-        Write-Host "Đã lưu runtime cũ tại $backup" -ForegroundColor Yellow
+        if (Move-WithRetry -From $managedBin -To $backup) {
+            Write-Host "Đã lưu runtime cũ tại $backup" -ForegroundColor Yellow
+        } else {
+            # Thư mục vẫn bị khóa: xóa nội dung cũ nếu được, không thì cài sang thư mục bin mới.
+            Remove-Item -LiteralPath $managedBin -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path $managedBin) {
+                $managedBin = Join-Path $RuntimeRoot "bin-$Version-$(Get-Date -Format 'yyyyMMddHHmmss')"
+                Write-Host "Thư mục bin cũ vẫn đang bị khóa, cài runtime mới tại $managedBin" -ForegroundColor Yellow
+            }
+        }
     }
-    New-Item -ItemType Directory -Force -Path $RuntimeRoot | Out-Null
-    Move-Item -LiteralPath $stage -Destination $managedBin
+    if (-not (Move-WithRetry -From $stage -To $managedBin)) { throw "Không di chuyển được runtime mới vào $managedBin (đang bị khóa). Khởi động lại máy rồi chạy lại." }
     return (Join-Path $managedBin 'frankenphp.exe')
 }
 

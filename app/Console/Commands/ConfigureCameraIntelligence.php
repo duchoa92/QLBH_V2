@@ -257,7 +257,40 @@ class ConfigureCameraIntelligence extends Command
         if (is_string($host) && $host !== '' && strtolower($host) !== 'localhost') {
             $hosts[] = $host;
         }
+        // IP động: máy có thể đổi địa chỉ sau khi khởi động lại modem, trong khi APP_URL vẫn là IP cũ. Thêm địa chỉ LAN hiện tại
+        // để trình duyệt trong mạng luôn nhận được địa chỉ ICE đúng (config.yaml được tạo lại mỗi lần chạy Camera AI).
+        foreach ($this->localIpv4Addresses() as $ip) {
+            $hosts[] = $ip;
+        }
 
-        return array_values(array_unique($hosts));
+        return array_slice(array_values(array_unique($hosts)), 0, 8);
+    }
+
+    /** @return array<int, string> Địa chỉ IPv4 riêng (LAN) hiện tại của máy này. */
+    private function localIpv4Addresses(): array
+    {
+        $found = [];
+        try {
+            // UDP "connect" không gửi gói tin nào; hệ điều hành chỉ chọn card mạng mặc định và cho biết địa chỉ của nó.
+            $socket = @stream_socket_client('udp://192.0.2.1:9', $errno, $errstr, 1);
+            if (is_resource($socket)) {
+                $found[] = explode(':', (string) stream_socket_get_name($socket, false))[0];
+                fclose($socket);
+            }
+        } catch (\Throwable) {
+            // bỏ qua, dùng cách dự phòng bên dưới
+        }
+        try {
+            foreach ((array) @gethostbynamel((string) gethostname()) as $ip) {
+                $found[] = (string) $ip;
+            }
+        } catch (\Throwable) {
+            // bỏ qua
+        }
+
+        return array_values(array_unique(array_filter(
+            $found,
+            static fn (string $ip): bool => filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_NO_RES_RANGE) !== false,
+        )));
     }
 }

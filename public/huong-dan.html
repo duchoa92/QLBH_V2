@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cài chứng chỉ HTTPS cho iPhone</title>
+<title>Cài chứng chỉ bảo mật cho thiết bị này</title>
 <style>
 :root{--bg:#f1f5f9;--card:#fff;--text:#0f172a;--muted:#64748b;--line:#e2e8f0;--brand:#2563eb;--warn:#fef3c7;--warn-t:#92400e}
 @media (prefers-color-scheme:dark){:root{--bg:#0b1220;--card:#111a2e;--text:#e5e7eb;--muted:#94a3b8;--line:#1f2a44;--brand:#60a5fa;--warn:#3a2d0b;--warn-t:#fcd34d}}
@@ -23,37 +23,118 @@ h1{font-size:22px;margin:8px 0 4px}
 .warn{background:var(--warn);color:var(--warn-t);border-radius:12px;padding:12px 14px;font-size:14px}
 h2{font-size:16px;margin:0 0 6px}
 code{background:var(--bg);padding:1px 6px;border-radius:6px;font-size:13px}
+
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.tab{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
+.tab[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+.os{display:none}.os.on{display:block}
+.why{background:var(--warn);color:var(--warn-t);border-radius:12px;padding:12px 14px;font-size:14px;margin-bottom:14px}
+.me{font-size:13px;color:var(--muted);margin:0 0 10px}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;overflow:auto;font-size:13px;margin:8px 0 0}
+.btn+.btn{margin-top:8px}
+.btn.alt{background:transparent;color:var(--brand);border:1px solid var(--brand)}
 </style>
 </head>
 <body>
 <main>
-  <h1>Cài chứng chỉ HTTPS cho iPhone</h1>
-  <p class="sub">Làm một lần để iPhone tin cậy địa chỉ <code id="host">https://…</code> và dùng được camera, quét mã.</p>
+  <h1>Cài chứng chỉ bảo mật</h1>
+  <p class="sub">Làm một lần để thiết bị này tin cậy <code id="host">https://…</code>, xem được camera trực tiếp và dùng được camera, quét mã.</p>
 
-  <div class="card">
-    <a class="btn" id="dl" href="/certs/rootCA.crt" download>Tải chứng chỉ về iPhone</a>
+  <div class="why" id="why" hidden>
+    <b>Vì sao bạn thấy trang này?</b> Camera trực tiếp kết nối từ trình duyệt tới máy chủ qua HTTPS. Thiết bị này chưa tin chứng chỉ của cửa hàng nên trình duyệt chặn (lỗi “Failed to fetch” / “ERR_CERT_AUTHORITY_INVALID”). Cài chứng chỉ gốc bên dưới rồi <b>đóng hẳn trình duyệt, mở lại</b> là xem được.
   </div>
 
+  <p class="me" id="me">Đang nhận biết thiết bị…</p>
+  <div class="tabs" id="tabs" role="group" aria-label="Chọn loại thiết bị"></div>
+
   <div class="card">
-    <h2>Bước 1 – Tải và cài hồ sơ</h2>
+    <a class="btn" id="dl" href="/certs/rootCA.crt" download="rootCA.crt">Tải chứng chỉ (rootCA.crt)</a>
+  </div>
+
+  <section class="card os" data-os="ios">
+    <h2>iPhone / iPad (dùng Safari)</h2>
     <div class="step"><div class="n">1</div><div><b>Mở trang này bằng Safari</b><span>Chrome trên iPhone không cài được chứng chỉ.</span></div></div>
     <div class="step"><div class="n">2</div><div><b>Bấm “Tải chứng chỉ”, chọn Cho phép</b><span>Khi hiện “Trang web đang cố tải về hồ sơ cấu hình”.</span></div></div>
-    <div class="step"><div class="n">3</div><div><b>Mở <span class="path">Cài đặt → Đã tải về hồ sơ</span></b><span>Dòng này nằm ngay dưới tên Apple ID. Bấm vào, chọn <b style="display:inline">Cài đặt</b>, nhập mật mã, rồi bấm Cài đặt lần nữa.</span></div></div>
-  </div>
+    <div class="step"><div class="n">3</div><div><b>Mở <span class="path">Cài đặt → Đã tải về hồ sơ</span></b><span>Nằm ngay dưới tên Apple ID. Bấm vào, chọn Cài đặt, nhập mật mã, rồi bấm Cài đặt lần nữa.</span></div></div>
+    <div class="step"><div class="n">4</div><div><b>Mở <span class="path">Cài đặt → Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng nhận</span></b><span>Ở cuối trang. Bật công tắc cho chứng chỉ vừa cài, bấm Tiếp tục.</span></div></div>
+    <div class="step"><div class="n">5</div><div><b>Mở lại Safari và vào địa chỉ ứng dụng</b><span>Thấy ổ khóa là xong.</span></div></div>
+  </section>
+
+  <section class="card os" data-os="android">
+    <h2>Android (Chrome)</h2>
+    <div class="step"><div class="n">1</div><div><b>Bấm “Tải chứng chỉ” và lưu file rootCA.crt</b><span>Nếu hỏi, chọn lưu vào Tải xuống.</span></div></div>
+    <div class="step"><div class="n">2</div><div><b>Mở <span class="path">Cài đặt → Bảo mật (hoặc Bảo mật và quyền riêng tư) → Cài đặt bảo mật khác → Mã hóa và thông tin xác thực → Cài đặt chứng chỉ → Chứng chỉ CA</span></b><span>Tên mục khác nhau tùy hãng máy; có thể tìm “chứng chỉ” trong ô tìm kiếm Cài đặt.</span></div></div>
+    <div class="step"><div class="n">3</div><div><b>Chọn “Vẫn cài đặt” rồi chọn file rootCA.crt vừa tải</b><span>Máy sẽ yêu cầu khóa màn hình để xác nhận.</span></div></div>
+    <div class="step"><div class="n">4</div><div><b>Đóng hẳn Chrome, mở lại</b><span>Vuốt tắt ứng dụng rồi vào lại địa chỉ ứng dụng.</span></div></div>
+  </section>
+
+  <section class="card os" data-os="windows">
+    <h2>Windows (Chrome / Edge)</h2>
+    <div class="step"><div class="n">1</div><div><b>Tải file và bấm đúp để mở</b><span>Chọn Install Certificate.</span></div></div>
+    <div class="step"><div class="n">2</div><div><b>Chọn Local Machine (hoặc Current User), bấm Next</b><span>Local Machine sẽ hỏi quyền quản trị viên.</span></div></div>
+    <div class="step"><div class="n">3</div><div><b>Chọn “Place all certificates in the following store” → Browse → Trusted Root Certification Authorities</b><span>Bấm Next → Finish → Yes.</span></div></div>
+    <div class="step"><div class="n">4</div><div><b>Đóng hẳn trình duyệt (tất cả cửa sổ), mở lại, bấm Ctrl+F5</b><span>Nếu dùng Firefox: Cài đặt → Quyền riêng tư &amp; Bảo mật → Chứng chỉ → Xem chứng chỉ → Authorities → Import, tích “Trust this CA to identify websites”.</span></div></div>
+    <p class="me">Hoặc dùng PowerShell (Administrator) trong thư mục đã tải:</p>
+    <pre>Import-Certificate -FilePath .\rootCA.crt -CertStoreLocation Cert:\LocalMachine\Root</pre>
+  </section>
+
+  <section class="card os" data-os="mac">
+    <h2>macOS (Safari / Chrome)</h2>
+    <div class="step"><div class="n">1</div><div><b>Bấm đúp file rootCA.crt</b><span>Ứng dụng Keychain Access (Móc khóa) sẽ mở, chọn “login” hoặc “System”.</span></div></div>
+    <div class="step"><div class="n">2</div><div><b>Bấm đúp chứng chỉ vừa thêm → mở mục Trust (Tin cậy)</b><span>Ở “When using this certificate” chọn <b style="display:inline">Always Trust</b>, đóng cửa sổ và nhập mật khẩu máy.</span></div></div>
+    <div class="step"><div class="n">3</div><div><b>Đóng hẳn trình duyệt, mở lại</b><span>Rồi vào lại địa chỉ ứng dụng.</span></div></div>
+  </section>
+
+  <section class="card os" data-os="linux">
+    <h2>Linux</h2>
+    <div class="step"><div class="n">1</div><div><b>Hệ thống (Firefox/Chromium theo hệ thống)</b><span>Chép file vào kho chứng chỉ rồi cập nhật:</span></div></div>
+    <pre>sudo cp rootCA.crt /usr/local/share/ca-certificates/qlbh-rootCA.crt
+sudo update-ca-certificates</pre>
+    <div class="step"><div class="n">2</div><div><b>Chrome / Chromium</b><span>Cài đặt → Quyền riêng tư và bảo mật → Bảo mật → Quản lý chứng chỉ → Authorities → Import, tích tin cậy cho trang web.</span></div></div>
+    <div class="step"><div class="n">3</div><div><b>Đóng hẳn trình duyệt, mở lại</b><span>Rồi vào lại địa chỉ ứng dụng.</span></div></div>
+  </section>
 
   <div class="card">
-    <h2>Bước 2 – Bật tin cậy hoàn toàn</h2>
-    <div class="step"><div class="n">4</div><div><b>Mở <span class="path">Cài đặt → Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng nhận</span></b><span>Ở cuối trang.</span></div></div>
-    <div class="step"><div class="n">5</div><div><b>Bật công tắc cho chứng chỉ vừa cài</b><span>Bấm Tiếp tục khi có cảnh báo.</span></div></div>
-    <div class="step"><div class="n">6</div><div><b>Mở lại Safari và vào địa chỉ ứng dụng</b><span>Thấy biểu tượng ổ khóa là xong.</span></div></div>
+    <h2>Cài xong mà vẫn lỗi?</h2>
+    <div class="step"><div class="n">1</div><div><b>Tải lại thật sạch</b><span>Đóng hẳn trình duyệt, mở lại, bấm Ctrl+F5 (điện thoại: vuốt tắt ứng dụng).</span></div></div>
+    <div class="step"><div class="n">2</div><div><b>Nhờ quản trị viên kiểm tra máy chủ</b><span>Mở QLBH Manager, bấm “Kiểm tra &amp; tự sửa lỗi” để cập nhật chứng chỉ, rồi tải lại file ở trên và cài lại.</span></div></div>
+    <div class="step"><div class="n">3</div><div><b>Chắc chắn đúng mạng</b><span>Thiết bị phải cùng mạng Wi-Fi/LAN với máy chủ.</span></div></div>
   </div>
 
   <div class="warn">
-    <b>Lưu ý:</b> chỉ cài chứng chỉ do chính cửa hàng bạn cung cấp. Cần gỡ thì vào <b>Cài đặt → Cài đặt chung → VPN và quản lý thiết bị</b>, chọn hồ sơ rồi Xóa.
+    <b>Lưu ý:</b> chỉ cài chứng chỉ do chính cửa hàng bạn cung cấp. Gỡ: iPhone → Cài đặt → Cài đặt chung → VPN và quản lý thiết bị; Android → Cài đặt → Bảo mật → Thông tin xác thực người dùng; Windows → certmgr.msc → Trusted Root.
   </div>
 </main>
 <script>
-try{document.getElementById('host').textContent=location.origin}catch(e){}
+(function () {
+  try { document.getElementById('host').textContent = location.origin } catch (e) {}
+  var ua = navigator.userAgent || '', plat = navigator.platform || ''
+  var touchMac = /Mac/.test(plat) && navigator.maxTouchPoints > 1
+  var os = /iPhone|iPad|iPod/.test(ua) || touchMac ? 'ios'
+         : /Android/i.test(ua) ? 'android'
+         : /Windows/i.test(ua) ? 'windows'
+         : /Mac/i.test(plat + ua) ? 'mac'
+         : /Linux|X11|CrOS/i.test(ua + plat) ? 'linux' : 'windows'
+  var names = { ios: 'iPhone / iPad', android: 'Android', windows: 'Windows', mac: 'macOS', linux: 'Linux' }
+  var browser = /Edg\//.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /OPR\//.test(ua) ? 'Opera' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : 'trình duyệt'
+  var inApp = /Zalo|FBAN|FBAV|Messenger|Instagram|Line\//i.test(ua)
+  function show(key) {
+    Array.prototype.forEach.call(document.querySelectorAll('.os'), function (el) { el.classList.toggle('on', el.getAttribute('data-os') === key) })
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (el) { el.setAttribute('aria-pressed', String(el.getAttribute('data-os') === key)) })
+  }
+  var tabs = document.getElementById('tabs')
+  Object.keys(names).forEach(function (key) {
+    var b = document.createElement('button')
+    b.type = 'button'; b.className = 'tab'; b.setAttribute('data-os', key); b.textContent = names[key]
+    b.addEventListener('click', function () { show(key) })
+    tabs.appendChild(b)
+  })
+  var me = document.getElementById('me')
+  me.textContent = 'Thiết bị của bạn: ' + names[os] + ' · ' + browser + '. Nếu sai, chọn đúng loại thiết bị bên dưới.'
+  if (inApp) me.textContent += ' Bạn đang mở trong ứng dụng khác (Zalo/Facebook…): hãy mở trang này bằng ' + (os === 'ios' ? 'Safari' : 'Chrome') + '.'
+  if (/(^|[?&])from=camera(&|$)/.test(location.search)) document.getElementById('why').hidden = false
+  show(os)
+})()
 </script>
 </body>
 </html>

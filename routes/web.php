@@ -95,6 +95,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/settings/mail/test', [MailSettingsController::class, 'test'])->middleware('permission:settings.edit')->name('settings.mail.test');
     Route::get('/settings/door-camera/status', [DoorCameraSettingsController::class, 'status'])->middleware('permission:settings.edit')->name('settings.door-camera.status');
     Route::post('/settings/door-camera/key', [DoorCameraSettingsController::class, 'regenerateKey'])->middleware('permission:settings.edit')->name('settings.door-camera.key');
+    Route::post('/settings/door-camera/test', [DoorCameraSettingsController::class, 'test'])->middleware(['permission:settings.edit', 'throttle:12,1'])->name('settings.door-camera.test');
     Route::get('/settings/network/scan', [ServerNetworkController::class, 'scan'])->middleware('permission:settings.edit')->name('settings.network.scan');
     Route::get('/settings/network/remote-access', [ServerNetworkController::class, 'remoteAccess'])->middleware('permission:settings.edit')->name('settings.network.remote-access');
     Route::post('/settings/network/check', [ServerNetworkController::class, 'check'])->middleware('permission:settings.edit')->name('settings.network.check');

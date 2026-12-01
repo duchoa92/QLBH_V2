@@ -8,10 +8,25 @@ $script:WebTask = 'QLBH FrankenPHP'
 $script:BgTasks = @('QLBH Helper', 'QLBH Laravel Scheduler', 'QLBH Camera Stack', 'QLBH Camera Intelligence')
 $script:Problems = 0
 
-function Log([string] $Text, [string] $Color = 'Black') {
-    if ($script:LogQueue) { $script:LogQueue.Enqueue([pscustomobject]@{ Time = (Get-Date); Text = $Text; Color = $Color }) }
+# Mỗi dòng nhật ký gắn với một thành phần (web, https, mysql, camera, tasks, general) để cửa sổ Nhật ký lọc theo từng dòng trạng thái.
+$script:LogComp = 'general'
+function Log([string] $Text, [string] $Color = 'Black', [string] $Comp = '') {
+    if (-not $Comp) { $Comp = $script:LogComp }
+    if ($script:LogQueue) { $script:LogQueue.Enqueue([pscustomobject]@{ Time = (Get-Date); Text = $Text; Color = $Color; Comp = $Comp }) }
 }
-function Request-Refresh { if ($script:Sync) { $script:Sync.ClearCache = $true; $script:Sync.Refresh = $true } }
+# Trạng thái tạm thời của từng dòng (hiện ngay trên giao diện, đè lên trạng thái dò được):
+#   State: checking (đang kiểm tra) | working (đang làm) | ok | warn | error. Sticky = giữ lại (vd. lỗi) cho tới khi thành phần chạy tốt trở lại.
+function Set-Comp([string] $Key, [string] $State, [string] $Text, [bool] $Sticky = $false) {
+    if (-not $script:Sync -or -not $script:Sync.Comp) { return }
+    $prev = $script:Sync.Comp[$Key]
+    $since = Get-Date; if ($prev -and $prev.State -eq $State -and -not $Sticky) { $since = $prev.Since }
+    $script:Sync.Comp[$Key] = [pscustomobject]@{ State = $State; Text = $Text; Sticky = $Sticky; Since = $since; At = (Get-Date) }
+}
+function Clear-Comp([string] $Key) { if ($script:Sync -and $script:Sync.Comp) { $script:Sync.Comp.Remove($Key) } }
+# Báo lỗi: hiện đỏ trên dòng trạng thái (giữ lại) và ghi vào nhật ký của thành phần đó.
+function Fail-Comp([string] $Key, [string] $Text) { Set-Comp $Key 'error' $Text $true; Log $Text 'Firebrick' $Key }
+function Format-HResult($Ex) { try { return ('0x{0:X8}' -f [int] $Ex.HResult) } catch { return '?' } }
+function Request-Refresh { if ($script:Sync) { $script:Sync.ClearCache = $true; $script:Sync.Explicit = $true; $script:Sync.Refresh = $true } }
 function Test-Tcp([string] $HostName, [int] $Port, [int] $TimeoutMs = 300) {
     $client = New-Object System.Net.Sockets.TcpClient
     try {
@@ -179,6 +194,10 @@ function Get-StatusSnapshot {
         elseif ($open) { $owner = Get-PortOwner ([int] $state.port); $rows['web'] = @('Firebrick', "Cổng $($state.port) đang bị '$owner' chiếm (không phải FrankenPHP)"); $ui.Web = 'conflict' }
         elseif ($proc) { $rows['web'] = @('DarkOrange', 'FrankenPHP đang chạy nhưng chưa nhận kết nối (đang khởi động hoặc lỗi cấu hình)'); $ui.Web = 'stop' }
         else { $rows['web'] = @('Firebrick', 'Đã dừng'); $ui.Web = 'start' }
+        if (-not (Test-Path -LiteralPath $state.php_cli)) {
+            $ui.PhpMissing = $true
+            if ($ui.Web -ne 'stop') { $rows['web'] = @('Firebrick', 'Thiếu php.exe trong runtime FrankenPHP. Bấm "Cài web" để tải lại.'); $ui.Web = 'install' }
+        }
         if (-not $state.https) { $rows['https'] = @('Gray', 'Chưa bật. Camera trên điện thoại cần HTTPS.'); $ui.Https = 'enable' }
         else {
             $httpsOpen = Test-Tcp '127.0.0.1' ([int] $state.https_port)
@@ -252,6 +271,10 @@ function Get-StatusSnapshot {
         $next = @{ Level = 'todo'; Action = 'none'; Title = 'Đang chạy quyền thường - nhiều nút sẽ không dùng được'
             Steps = "Đóng cửa sổ này (chuột phải biểu tượng khay > Thoát), rồi bấm đúp QLBH-Manager.bat và chọn Yes ở hộp thoại Administrator." }
     }
+    elseif ($ui.PhpMissing) {
+        $next = @{ Level = 'todo'; Action = 'install-web'; Title = 'Runtime FrankenPHP thiếu php.exe'
+            Steps = "Bấm [Làm ngay] để tải lại FrankenPHP + PHP (cần Internet, khoảng 100 MB).`r`nCác nút cài thư viện PHP / chạy lệnh Laravel chỉ dùng được sau khi có php.exe." }
+    }
     elseif (-not $hasEnv -or -not $hasVendor -or -not $hasBuild -or -not $svc) {
         $need = @(); if (-not $hasEnv) { $need += 'file .env' }; if (-not $hasVendor) { $need += 'thư viện PHP (vendor)' }; if (-not $hasBuild) { $need += 'giao diện (public\build)' }; if (-not $svc) { $need += 'MySQL' }
         $next = @{ Level = 'todo'; Action = 'doctor'; Title = 'Còn thiếu: ' + ($need -join ', ')
@@ -294,57 +317,96 @@ function Get-StatusSnapshot {
 
 # ---------- web ----------
 function Stop-Web {
-    if (Get-ScheduledTask -TaskName $script:WebTask -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $script:WebTask -ErrorAction SilentlyContinue }
-    Get-Process frankenphp -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 500
-    Log 'Đã dừng FrankenPHP.' 'DarkOrange'
+    $prevComp = $script:LogComp; $script:LogComp = 'web'
+    try {
+        Set-Comp 'web' 'working' 'Đang dừng web ...'
+        if (Get-ScheduledTask -TaskName $script:WebTask -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $script:WebTask -ErrorAction SilentlyContinue }
+        Get-Process frankenphp -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        for ($i = 0; $i -lt 10 -and (Get-Process frankenphp -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+        if (Get-Process frankenphp -ErrorAction SilentlyContinue) { Fail-Comp 'web' 'Không thể dừng web: tiến trình frankenphp vẫn còn chạy (thử chạy bằng quyền Administrator).' }
+        else { Log 'Đã dừng FrankenPHP.' 'DarkOrange'; Clear-Comp 'web' }
+    } finally { $script:LogComp = $prevComp }
 }
 function Start-Web {
-    $state = Get-QlbhState
-    if (-not $state) { Log 'Chưa cấu hình FrankenPHP. Bấm "Cài / cập nhật FrankenPHP" trước.' 'Firebrick'; return $false }
-    if (Get-Process frankenphp -ErrorAction SilentlyContinue) { Log 'FrankenPHP đang chạy rồi.' 'DarkOrange'; return $true }
-    $owner = Get-PortOwner ([int] $state.port)
-    if ($owner) { Log "Cổng $($state.port) đang bị '$owner' chiếm (Apache/nginx của Laragon?). Hãy tắt nó rồi thử lại." 'Firebrick'; return $false }
-    $errLog = Join-Path $script:Root 'storage\logs\frankenphp-error.log'
-    New-Item -ItemType Directory -Force -Path (Split-Path $errLog -Parent) | Out-Null
-    # Buộc FrankenPHP dùng đúng php.ini của QLBH (extension + chứng chỉ SSL), không phụ thuộc thư mục làm việc.
-    if ($state.php_ini) { $env:PHPRC = (Split-Path $state.php_ini -Parent) }
-    if (Get-ScheduledTask -TaskName $script:WebTask -ErrorAction SilentlyContinue) { Start-ScheduledTask -TaskName $script:WebTask }
-    else {
-        Start-Process -FilePath $state.runtime -ArgumentList @('run', '--config', ('"{0}"' -f $state.caddyfile)) -WorkingDirectory (Split-Path $state.runtime -Parent) -WindowStyle Hidden -RedirectStandardError $errLog -RedirectStandardOutput (Join-Path $script:Root 'storage\logs\frankenphp-out.log')
-    }
-    for ($i = 0; $i -lt 20; $i++) { Start-Sleep -Milliseconds 500; if (Test-Tcp '127.0.0.1' ([int] $state.port)) { Log "FrankenPHP đã chạy (cổng $($state.port))." 'DarkGreen'; return $true } }
-    Log 'FrankenPHP không mở được cổng sau 10 giây. Nhật ký lỗi:' 'Firebrick'
-    if (Test-Path $errLog) { Get-Content $errLog -Tail 15 | ForEach-Object { Log "    $_" 'Firebrick' } }
-    return $false
+    $prevComp = $script:LogComp; $script:LogComp = 'web'
+    try {
+        $state = Get-QlbhState
+        if (-not $state) { Fail-Comp 'web' 'Không thể chạy web: chưa cấu hình FrankenPHP. Bấm "Cài web" trước.'; return $false }
+        if (Get-Process frankenphp -ErrorAction SilentlyContinue) { Log 'FrankenPHP đang chạy rồi.' 'DarkOrange'; Clear-Comp 'web'; return $true }
+        Set-Comp 'web' 'working' 'Đang mở web: kiểm tra cổng ...'
+        $owner = Get-PortOwner ([int] $state.port)
+        if ($owner) { Fail-Comp 'web' "Không thể chạy web: cổng $($state.port) đang bị '$owner' chiếm (Apache/nginx của Laragon?). Hãy tắt nó rồi thử lại."; return $false }
+        if (-not (Test-Path -LiteralPath $state.runtime)) { Fail-Comp 'web' "Không thể chạy web: thiếu $($state.runtime). Bấm 'Cài web' để tải lại."; return $false }
+        $errLog = Join-Path $script:Root 'storage\logs\frankenphp-error.log'
+        New-Item -ItemType Directory -Force -Path (Split-Path $errLog -Parent) | Out-Null
+        # Buộc FrankenPHP dùng đúng php.ini của QLBH (extension + chứng chỉ SSL), không phụ thuộc thư mục làm việc.
+        if ($state.php_ini) { $env:PHPRC = (Split-Path $state.php_ini -Parent) }
+        $proc = $null; $viaTask = $false
+        Set-Comp 'web' 'working' 'Đang mở web: khởi động FrankenPHP ...'
+        if (Get-ScheduledTask -TaskName $script:WebTask -ErrorAction SilentlyContinue) { $viaTask = $true; Start-ScheduledTask -TaskName $script:WebTask }
+        else {
+            try { $proc = Start-Process -FilePath $state.runtime -ArgumentList @('run', '--config', ('"{0}"' -f $state.caddyfile)) -WorkingDirectory (Split-Path $state.runtime -Parent) -WindowStyle Hidden -RedirectStandardError $errLog -RedirectStandardOutput (Join-Path $script:Root 'storage\logs\frankenphp-out.log') -PassThru }
+            catch { Fail-Comp 'web' ("Không thể chạy web: Windows không mở được frankenphp.exe (mã " + (Format-HResult $_.Exception) + '): ' + $_.Exception.Message + ' - có thể phần mềm diệt virus đã chặn/xóa file.'); return $false }
+        }
+        for ($i = 1; $i -le 20; $i++) {
+            Start-Sleep -Milliseconds 500
+            if (Test-Tcp '127.0.0.1' ([int] $state.port)) { Log "FrankenPHP đã chạy (cổng $($state.port))." 'DarkGreen'; Clear-Comp 'web'; return $true }
+            if ($proc -and $proc.HasExited) { break }
+            Set-Comp 'web' 'working' ('Đang mở web: chờ cổng {0} mở ({1}/10 giây) ...' -f $state.port, [int]($i / 2))
+        }
+        $code = ''
+        if ($proc -and $proc.HasExited) { $code = "tiến trình thoát với mã $($proc.ExitCode)" }
+        elseif ($viaTask) { try { $code = 'mã tác vụ 0x{0:X}' -f [int] (Get-ScheduledTaskInfo -TaskName $script:WebTask).LastTaskResult } catch { } }
+        else { $code = 'không thoát nhưng không nhận kết nối' }
+        Fail-Comp 'web' ("Không thể chạy web: cổng $($state.port) không mở" + $(if ($code) { " ($code)" } else { '' }) + '. Bấm vào dòng này để xem nhật ký lỗi.')
+        Log 'Nhật ký lỗi FrankenPHP:' 'Firebrick'
+        if (Test-Path $errLog) { Get-Content $errLog -Tail 15 | ForEach-Object { Log "    $_" 'Firebrick' } }
+        return $false
+    } finally { $script:LogComp = $prevComp }
 }
 function Invoke-StartWeb { [void](Start-Web); Request-Refresh }
 function Invoke-StopWeb { Stop-Web; Request-Refresh }
 function Invoke-RestartWeb { Stop-Web; [void](Start-Web); Request-Refresh }
 function Invoke-MySql([string] $Action) {
-    if (-not (Test-QlbhAdmin)) { Log 'Cần quyền Administrator (mở bằng QLBH-Manager.bat).' 'Firebrick'; return }
+    $script:LogComp = 'mysql'
+    if (-not (Test-QlbhAdmin)) { Fail-Comp 'mysql' 'Không thể thực hiện: cần quyền Administrator (mở bằng QLBH-Manager.bat).'; return }
     try {
         if ($Action -eq 'start') {
-            try { Start-Service QLBHMySQL -ErrorAction Stop; Log 'Đã bật MySQL.' 'DarkGreen' }
-            catch { Log ('Service không bật được (' + $_.Exception.Message + '). Đang chẩn đoán nguyên nhân ...') 'DarkOrange'; Invoke-RepairMySql; return }
+            Set-Comp 'mysql' 'working' 'Đang bật MySQL ...'
+            try {
+                Start-Service QLBHMySQL -ErrorAction Stop
+                $dbPort = Get-EnvValue 'DB_PORT'; if (-not $dbPort) { $dbPort = '3306' }
+                for ($i = 1; $i -le 20 -and -not (Test-Tcp '127.0.0.1' ([int] $dbPort)); $i++) { Set-Comp 'mysql' 'working' ("Đang bật MySQL: chờ cổng $dbPort mở ($([int]($i / 2))/10 giây) ..."); Start-Sleep -Milliseconds 500 }
+                if (Test-Tcp '127.0.0.1' ([int] $dbPort)) { Log 'Đã bật MySQL.' 'DarkGreen'; Clear-Comp 'mysql' }
+                else { Fail-Comp 'mysql' "Không thể chạy MySQL: service đã bật nhưng cổng $dbPort không mở. Xem mysqld.log trong C:\ProgramData\QLBH\mysql." }
+            }
+            catch { Log ('Service không bật được (' + $_.Exception.Message + '). Đang chẩn đoán nguyên nhân ...') 'DarkOrange'; Set-Comp 'mysql' 'working' 'Service không bật được, đang chẩn đoán và sửa ...'; Invoke-RepairMySql; return }
         }
-        else { Stop-Service QLBHMySQL -Force -ErrorAction Stop; Log 'Đã dừng MySQL.' 'DarkOrange' }
-    } catch { Log "Lỗi: $($_.Exception.Message)" 'Firebrick' }
+        else {
+            Set-Comp 'mysql' 'working' 'Đang dừng MySQL ...'
+            Stop-Service QLBHMySQL -Force -ErrorAction Stop; Log 'Đã dừng MySQL.' 'DarkOrange'; Clear-Comp 'mysql'
+        }
+    } catch { Fail-Comp 'mysql' ("Lỗi MySQL (mã " + (Format-HResult $_.Exception) + '): ' + $_.Exception.Message) }
     Request-Refresh
 }
 function Restart-BgTasks {
+    $script:LogComp = 'tasks'; $failed = @()
     foreach ($n in $script:BgTasks) {
         if (Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue) {
-            Stop-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue; Start-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue; Log "Đã khởi động lại: $n" 'DarkGreen'
+            Set-Comp 'tasks' 'working' "Đang khởi động lại: $n ..."
+            try { Stop-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue; Start-ScheduledTask -TaskName $n -ErrorAction Stop; Log "Đã khởi động lại: $n" 'DarkGreen' }
+            catch { $failed += $n; Log ("Không thể khởi động lại $n (mã " + (Format-HResult $_.Exception) + '): ' + $_.Exception.Message) 'Firebrick' }
         }
     }
+    if ($failed.Count) { Set-Comp 'tasks' 'error' ('Không thể khởi động lại: ' + ($failed -join ', ') + '. Bấm vào dòng này để xem lỗi.') $true } else { Clear-Comp 'tasks' }
     Request-Refresh
 }
 
 # ---------- HTTPS cho điện thoại / camera ----------
 function Export-Cert {
+    $script:LogComp = 'https'
     $thumb = Export-QlbhRootCa -ProjectRoot $script:Root
-    if (-not $thumb) { Log 'Chưa có chứng chỉ gốc. Hãy bấm "Bật / cập nhật HTTPS" và để web chạy vài giây.' 'Firebrick'; return }
+    if (-not $thumb) { Fail-Comp 'https' 'Không thể xuất chứng chỉ: chưa có chứng chỉ gốc. Hãy bấm "Bật / cập nhật HTTPS" và để web chạy vài giây.'; return }
     Log "Đã xuất chứng chỉ gốc (public\certs\rootCA.crt, rootCA.cer, qlbh-lan-ca.mobileconfig). Mã: $thumb" 'DarkGreen'
     $state = Get-QlbhState; $ip = @(Get-CachedIps) | Select-Object -First 1
     if ($state -and $ip) {
@@ -354,19 +416,26 @@ function Export-Cert {
     }
 }
 function Enable-Https {
+    $script:LogComp = 'https'
     $state = Get-QlbhState
-    if (-not $state) { Log 'Chưa cấu hình FrankenPHP.' 'Firebrick'; return }
+    if (-not $state) { Fail-Comp 'https' 'Không thể bật HTTPS: chưa cấu hình FrankenPHP.'; return }
+    Set-Comp 'https' 'working' 'Đang bật HTTPS: tạo cấu hình theo IP hiện tại ...'
     Log 'Tạo lại cấu hình HTTPS theo IP hiện tại ...'
     $script:ipAt = $null
     $https = Write-QlbhCaddyfile -ProjectRoot $script:Root -Port ([int] $state.port) -Https $true -ConfigRoot (Split-Path $state.caddyfile -Parent)
-    if (@($https.ips).Count -eq 0) { Log 'Không tìm thấy IP LAN. Hãy kết nối mạng rồi thử lại.' 'Firebrick'; return }
+    if (@($https.ips).Count -eq 0) { Fail-Comp 'https' 'Không thể bật HTTPS: không tìm thấy IP LAN. Hãy kết nối mạng rồi thử lại.'; return }
     Set-QlbhState @{ https = $true; https_port = $https.port; https_ips = @($https.ips) }
     if (Ensure-QlbhFirewall -Ports @([int] $state.port, $https.port)) { Log "Đã mở tường lửa cổng $($state.port) và $($https.port) cho mạng nội bộ." 'DarkGreen' }
     else { Log 'Chưa mở tường lửa (cần Administrator).' 'DarkOrange' }
-    Stop-Web; [void](Start-Web)
+    Set-Comp 'https' 'working' 'Đang bật HTTPS: khởi động lại web ...'
+    Stop-Web; $webOk = Start-Web
+    $script:LogComp = 'https'
+    Set-Comp 'https' 'working' 'Đang bật HTTPS: chờ tạo chứng chỉ ...'
     Log 'Chờ Caddy tạo chứng chỉ ...'
     for ($i = 0; $i -lt 30 -and -not (Test-Path -LiteralPath $script:QlbhRootCaPath); $i++) { Start-Sleep -Milliseconds 500 }
-    Export-Cert
+    if (-not $webOk) { Fail-Comp 'https' 'Không thể bật HTTPS: web không chạy lại được (xem dòng Web).' }
+    elseif (-not (Test-Path -LiteralPath $script:QlbhRootCaPath)) { Fail-Comp 'https' 'Không thể bật HTTPS: chưa tạo được chứng chỉ gốc sau 15 giây.' }
+    else { Set-Comp 'https' 'working' 'Đang bật HTTPS: xuất chứng chỉ cho điện thoại ...'; Export-Cert; Clear-Comp 'https' }
     Request-Refresh
 }
 function Trust-Local {
@@ -383,6 +452,7 @@ function Open-Firewall {
 # ---------- artisan ----------
 function Invoke-ArtisanSync([string[]] $ArgList) {
     $state = Get-QlbhState
+    if (-not $state -or -not (Test-Path -LiteralPath $state.php_cli)) { return [pscustomobject]@{ Code = -1; Out = 'Thiếu php.exe của FrankenPHP (bấm nút "Cài web" để tải lại runtime).' } }
     Push-Location $script:Root
     try { $out = & $state.php_cli -c $state.php_ini artisan @ArgList 2>&1 | Out-String; return [pscustomobject]@{ Code = $LASTEXITCODE; Out = $out } } finally { Pop-Location }
 }
@@ -396,20 +466,22 @@ function Invoke-ArtisanAction([string[]] $ArgList) {
 function Invoke-InstallWeb([int] $Port = 8080, [bool] $Production = $false) {
     if (-not (Test-QlbhAdmin)) { Log 'Cần quyền Administrator. Đóng cửa sổ, mở lại bằng QLBH-Manager.bat.' 'Firebrick'; return }
     if (-not (Test-Internet)) { Log 'Không có Internet: cần tải FrankenPHP (~100 MB). Kiểm tra mạng rồi thử lại.' 'Firebrick'; return }
+    $script:LogComp = 'web'; Set-Comp 'web' 'working' "Đang cài web (FrankenPHP, cổng $Port): tải và giải nén ..."
     $a = @('-Port', [string] $Port)
     if ($Production) { $a += '-InstallStartupTask'; $a += '-Production' }
     Log "Cài / cập nhật FrankenPHP (cổng $Port) - tiến trình hiện bên dưới, vui lòng chờ ..." 'Black'
     $code = Invoke-ScriptLogged (Join-Path $script:Root 'scripts\install-windows-frankenphp.ps1') $a
-    if ($code -eq 0) { Log 'Cài web xong.' 'DarkGreen' } else { Log "Cài web thất bại (mã $code). Xem các dòng đỏ ở trên." 'Firebrick' }
+    if ($code -eq 0) { Log 'Cài web xong.' 'DarkGreen'; Clear-Comp 'web' } else { Fail-Comp 'web' "Cài web thất bại (mã lỗi $code). Bấm vào dòng này để xem chi tiết." }
     Request-Refresh
 }
 function Invoke-InstallMySql {
     if (-not (Test-QlbhAdmin)) { Log 'Cần quyền Administrator. Mở lại bằng QLBH-Manager.bat.' 'Firebrick'; return }
+    $script:LogComp = 'mysql'; Set-Comp 'mysql' 'working' 'Đang cài MySQL (tải và cài đặt, có thể vài phút) ...'
     $mp = Get-MySqlPaths
     if ((Test-Path -LiteralPath $mp.Server) -or (Test-Path -LiteralPath (Join-Path $mp.Data 'ibdata1'))) { Log 'Đã có MySQL/dữ liệu trên máy: chuyển sang chẩn đoán và sửa (giữ nguyên dữ liệu).' 'Black'; Invoke-RepairMySql; return }
     if (-not (Test-Internet)) { Log 'Không có Internet: cần tải MySQL (~250 MB).' 'Firebrick'; return }
     try {
-        if (-not (Test-VcRuntime)) { Log '  … Cài Visual C++ Runtime trước ...' 'RoyalBlue'; [void](Install-VcRuntime) }
+        if (-not (Test-VcRuntime)) { Doing 'Cài Visual C++ Runtime trước ...'; [void](Install-VcRuntime) }
         $port = Get-EnvValue 'DB_PORT'; if (-not $port) { $port = '3307' }
         $msg = @(Install-QlbhMySql -Port ([int] $port)) | Select-Object -Last 1
         Log ([string] $msg) 'DarkGreen'
@@ -417,42 +489,60 @@ function Invoke-InstallMySql {
             $m = Invoke-ArtisanSync @('migrate', '--force', '--no-interaction')
             if ($m.Code -eq 0) { Log 'Đã chạy migrate tạo bảng cho database mới.' 'DarkGreen' } else { Log ('migrate lỗi: ' + $m.Out.Trim()) 'Firebrick' }
         }
-    } catch { Log ('Lỗi: ' + $_.Exception.Message) 'Firebrick' }
+        Clear-Comp 'mysql'
+    } catch { Fail-Comp 'mysql' ('Không thể cài MySQL (mã ' + (Format-HResult $_.Exception) + '): ' + $_.Exception.Message) }
     Request-Refresh
 }
 function Invoke-RepairMySql {
     if (-not (Test-QlbhAdmin)) { Log 'Cần quyền Administrator. Mở lại bằng QLBH-Manager.bat.' 'Firebrick'; return }
     $port = Get-EnvValue 'DB_PORT'; if (-not $port) { $port = '3307' }
+    $script:LogComp = 'mysql'; Set-Comp 'mysql' 'working' 'Đang chẩn đoán và sửa MySQL (giữ nguyên dữ liệu) ...'
     Log 'Sửa / cài lại MySQL (giữ nguyên dữ liệu). Chẩn đoán từng bước ...' 'Black'
     try {
         $r = Repair-MySql -Port ([int] $port) -Online (Test-Internet)
         if ($r.Port -ne [int] $port -and (Test-Path -LiteralPath (Join-Path $script:Root 'vendor\autoload.php'))) { [void](Invoke-ArtisanSync @('config:clear', '--no-interaction')) }
         if ($r.Ok) {
-            Log ('MySQL đã chạy (cổng ' + $r.Port + ').') 'DarkGreen'
+            Log ('MySQL đã chạy (cổng ' + $r.Port + ').') 'DarkGreen'; Clear-Comp 'mysql'
             if ($r.NeedMigrate -and (Test-Path -LiteralPath (Join-Path $script:Root 'vendor\autoload.php'))) {
                 $m = Invoke-ArtisanSync @('migrate', '--force', '--no-interaction')
                 if ($m.Code -eq 0) { Log 'Đã chạy migrate tạo bảng cho database mới.' 'DarkGreen' } else { Log ('migrate lỗi: ' + $m.Out.Trim()) 'Firebrick' }
             }
         } else {
             if ($r.Output) { foreach ($l in ($r.Output -split "`r?`n")) { if ($l.Trim()) { Log ('      | ' + $l) 'Gray' } } }
-            Log ('✗ [' + $r.Kind + '] ' + $r.Message) 'Firebrick'
+            Fail-Comp 'mysql' ('Không thể chạy MySQL [' + $r.Kind + ']: ' + $r.Message)
             foreach ($l in ($r.How -split "`r?`n")) { if ($l.Trim()) { Log ('      → ' + $l) 'DarkOrange' } }
         }
-    } catch { Log ('Lỗi: ' + $_.Exception.Message) 'Firebrick' }
+    } catch { Fail-Comp 'mysql' ('Lỗi khi sửa MySQL (mã ' + (Format-HResult $_.Exception) + '): ' + $_.Exception.Message) }
     Request-Refresh
 }
 function Invoke-InstallCamera {
     if (-not (Test-Internet)) { Log 'Không có Internet: cần tải Python, thư viện AI (OpenVINO...), model khuôn mặt, FFmpeg, MediaMTX (vài trăm MB).' 'Firebrick'; return }
+    $script:LogComp = 'camera'; Set-Comp 'camera' 'working' 'Đang cài Camera AI (tải Python, model, FFmpeg ... 10+ phút lần đầu) ...'
     $desired = Get-CameraDesired
     Log 'Cài Camera AI (có thể 10+ phút lần đầu) - tiến trình hiện bên dưới ...' 'Black'
     $code = Install-CameraPlatform ($desired -ne $true)
-    if ($code -eq 0) { Log 'Cài Camera AI xong. Bật nhận diện trong QLBH > Cài đặt > Camera (thêm camera RTSP, bấm Lưu) để dịch vụ tự chạy.' 'DarkGreen' }
-    else { Log "Cài Camera AI thất bại (mã $code). Xem dòng đỏ ở trên." 'Firebrick' }
+    if ($code -eq 0) { Log 'Cài Camera AI xong. Bật nhận diện trong QLBH > Cài đặt > Camera (thêm camera RTSP, bấm Lưu) để dịch vụ tự chạy.' 'DarkGreen'; Clear-Comp 'camera' }
+    else { Fail-Comp 'camera' "Cài Camera AI thất bại (mã lỗi $code). Bấm vào dòng này để xem chi tiết." }
     Request-Refresh
 }
 function Invoke-CameraAction([string] $Action) {
-    [void](Invoke-CameraControl $Action)
-    Start-Sleep -Seconds 3
+    $script:LogComp = 'camera'
+    $isStart = ($Action -eq 'Start')
+    Set-Comp 'camera' 'working' $(if ($isStart) { 'Đang chạy Camera AI ...' } else { 'Đang dừng Camera AI ...' })
+    $code = Invoke-CameraControl $Action
+    $up = $false
+    for ($i = 1; $i -le 20; $i++) {
+        $up = Test-Tcp '127.0.0.1' 9070 500
+        if ($up -eq $isStart) { break }
+        Set-Comp 'camera' 'working' ($(if ($isStart) { 'Đang chạy Camera AI: chờ cổng 9070 mở' } else { 'Đang dừng Camera AI: chờ cổng 9070 đóng' }) + " ($([int]($i * 1.5))/30 giây) ...")
+        Start-Sleep -Milliseconds 1000
+    }
+    if ($isStart -and -not $up) {
+        $why = switch ($code) { 2 { 'Camera AI chưa được cài.' } 3 { 'chưa có camera-intelligence\config.yaml (vào QLBH > Cài đặt > Camera).' } default { "mã thoát $code" } }
+        Fail-Comp 'camera' "Không thể chạy Camera AI: cổng 9070 không mở ($why)."
+    }
+    elseif (-not $isStart -and $up) { Fail-Comp 'camera' 'Không thể dừng Camera AI: cổng 9070 vẫn mở (có thể tự bật lại theo Cài đặt QLBH).' }
+    else { Log $(if ($isStart) { 'Camera AI đã chạy (cổng 9070).' } else { 'Đã dừng Camera AI.' }) 'DarkGreen'; Clear-Comp 'camera' }
     Request-Refresh
 }
 function Invoke-RebuildFrontend {
@@ -507,16 +597,62 @@ function Show-LastError {
 }
 
 # ---------- kiểm tra và tự sửa lỗi ----------
-function Ok([string] $t) { Log "  ✓ $t" 'DarkGreen' }
-function Info([string] $t) { Log "  ○ $t" 'Gray' }
-function Warn([string] $t) { Log "  ! $t" 'DarkOrange' }
-function Fixed([string] $t) { Log "  ⚙ Đã tự sửa: $t" 'RoyalBlue' }
+# Khung "tiến trình" trên cùng: mỗi bước chỉ hiện khi bắt đầu chạy; bước đang chạy hiện thêm "kiểm tra gì" và "đang làm gì".
+$script:StepList = New-Object System.Collections.ArrayList
+$script:StepCur = $null
+function Publish-Steps {
+    if (-not $script:Sync) { return }
+    $copy = @(); foreach ($x in $script:StepList) { $copy += [pscustomobject]@{ N = $x.N; Total = $x.Total; Title = $x.Title; Check = $x.Check; State = $x.State; Detail = $x.Detail } }
+    $script:Sync.Steps = $copy
+    $script:Sync.StepsStamp = [guid]::NewGuid().ToString()
+}
+function Steps-Reset {
+    $script:StepList = New-Object System.Collections.ArrayList; $script:StepCur = $null
+    if ($script:Sync) { $script:Sync.Todo = @(); $script:Sync.StepsRunning = $true }
+    Publish-Steps
+}
+function Cut([string] $t, [int] $n = 110) { $t = ([string] $t) -replace '\s+', ' '; if ($t.Length -gt $n) { return $t.Substring(0, $n) + ' ...' } else { return $t } }
+function Step-End {
+    $c = $script:StepCur; if (-not $c) { return }
+    if ($c.Bad -gt 0) { $c.State = 'bad'; $c.Detail = 'Có lỗi: ' + (Cut $c.LastBad) + $(if ($c.Bad -gt 1) { " (+$($c.Bad - 1) lỗi khác)" } else { '' }) }
+    elseif ($c.Warn -gt 0) { $c.State = 'warn'; $c.Detail = 'Cần chú ý: ' + (Cut $c.LastWarn) }
+    else { $c.State = 'ok'; $c.Detail = 'Ổn' + $(if ($c.Fixed -gt 0) { ", đã tự sửa $($c.Fixed) mục" } else { '' }) }
+    $script:StepCur = $null; Publish-Steps
+    if ($script:LogComp -ne 'general') {
+        if ($c.Bad -gt 0) { Set-Comp $script:LogComp 'error' ('Lỗi: ' + (Cut $c.LastBad 120) + ' Bấm vào dòng này để xem nhật ký.') $true } else { Clear-Comp $script:LogComp }
+    }
+    $script:LogComp = 'general'
+}
+# Bước kiểm tra nào ứng với dòng trạng thái nào (các bước còn lại ghi vào nhật ký "Hệ thống").
+$script:StepComp = @{ 2 = 'web'; 7 = 'mysql'; 8 = 'https'; 9 = 'camera' }
+function Step-Begin([int] $N, [int] $Total, [string] $Title, [string] $Check) {
+    Step-End
+    $script:LogComp = 'general'; if ($script:StepComp.ContainsKey($N)) { $script:LogComp = $script:StepComp[$N] }
+    if ($script:LogComp -ne 'general') { Set-Comp $script:LogComp 'checking' ("Đang kiểm tra [$N/$Total]: " + (Cut $Check 70)) }
+    $c = [pscustomobject]@{ N = $N; Total = $Total; Title = $Title; Check = $Check; State = 'running'; Detail = 'Đang bắt đầu ...'; Ok = 0; Warn = 0; Bad = 0; Fixed = 0; LastBad = ''; LastWarn = '' }
+    [void] $script:StepList.Add($c); $script:StepCur = $c
+    Log ("[{0}/{1}] {2}" -f $N, $Total, $Title) 'Black'
+    Publish-Steps
+}
+function Chk([string] $Text) { if ($script:StepCur) { $script:StepCur.Detail = 'Đang kiểm tra: ' + $Text; Publish-Steps; if ($script:LogComp -ne 'general') { Set-Comp $script:LogComp 'checking' ('Đang kiểm tra: ' + $Text) } } }
+function Doing([string] $Text) { Log "  … $Text" 'RoyalBlue'; if ($script:StepCur) { $script:StepCur.Detail = 'Đang làm: ' + (Cut $Text 90); Publish-Steps; if ($script:LogComp -ne 'general') { Set-Comp $script:LogComp 'working' ('Đang xử lý: ' + (Cut $Text 90)) } } }
+function Step-Note([string] $Kind, [string] $Text) {
+    $c = $script:StepCur; if (-not $c) { return }
+    switch ($Kind) { 'ok' { $c.Ok++ } 'warn' { $c.Warn++; $c.LastWarn = $Text } 'bad' { $c.Bad++; $c.LastBad = $Text } 'fixed' { $c.Fixed++ } }
+    if ($Kind -eq 'fixed') { $c.Detail = 'Đã tự sửa: ' + (Cut $Text 90) } elseif ($Kind -ne 'info') { $c.Detail = Cut $Text 100 }
+    Publish-Steps
+}
+function Ok([string] $t) { Log "  ✓ $t" 'DarkGreen'; Step-Note 'ok' $t }
+function Info([string] $t) { Log "  ○ $t" 'Gray'; Step-Note 'info' $t }
+function Warn([string] $t) { Log "  ! $t" 'DarkOrange'; Step-Note 'warn' $t }
+function Fixed([string] $t) { Log "  ⚙ Đã tự sửa: $t" 'RoyalBlue'; Step-Note 'fixed' $t }
 # $How = hướng dẫn làm tay cụ thể (mỗi dòng một bước); được in ngay dưới lỗi và gom lại ở cuối.
 function Bad([string] $t, [string] $How = '') {
     $script:Problems++
     Log "  ✗ $t" 'Firebrick'
+    Step-Note 'bad' $t
     if ($How) { foreach ($l in ($How -split "`r?`n")) { if ($l.Trim()) { Log "      → $l" 'DarkOrange' } } }
-    if ($script:Todo) { [void] $script:Todo.Add($(if ($How) { "$t`r`n$How" } else { $t })) }
+    if ($null -ne $script:Todo) { [void] $script:Todo.Add($(if ($How) { "$t`r`n$How" } else { $t })) }
 }
 function Repair-ByRule([string] $Id) {
     $state = Get-QlbhState
@@ -549,22 +685,24 @@ function Invoke-Doctor {
     $script:FixedIds = New-Object System.Collections.ArrayList
     $script:Cache = @{}
     if ($script:Sync) { $script:Sync.ClearCache = $true }
+    Steps-Reset
+    $script:LogComp = 'general'
     Log '===== KIỂM TRA & TỰ SỬA LỖI =====' 'Black'
     $admin = Test-QlbhAdmin
     $online = $false
     $state = $null
     try {
         # ---- 1. Máy tính ----
-        Log '[1/9] Máy tính' 'Black'
+        Step-Begin 1 9 'Máy tính' 'Quyền Administrator · Internet · dung lượng ổ đĩa · Visual C++ Runtime'
         try {
-            if ($admin) { Ok 'Đang chạy bằng quyền Administrator' } else { Warn 'Không phải Administrator: không tự cài/sửa dịch vụ, tường lửa được. Đóng cửa sổ rồi mở lại bằng QLBH-Manager.bat.' }
-            $online = Test-Internet
+            Chk 'quyền Administrator'; if ($admin) { Ok 'Đang chạy bằng quyền Administrator' } else { Warn 'Không phải Administrator: không tự cài/sửa dịch vụ, tường lửa được. Đóng cửa sổ rồi mở lại bằng QLBH-Manager.bat.' }
+            Chk 'kết nối Internet'; $online = Test-Internet
             if ($online) { Ok 'Có Internet (tự tải được thành phần còn thiếu)' } else { Warn 'Không có Internet: chỉ kiểm tra được, chưa tự tải thành phần thiếu.' }
-            $free = Get-FreeGB
+            Chk 'dung lượng ổ đĩa trống'; $free = Get-FreeGB
             if ($free -lt 2) { Bad "Ổ đĩa chỉ còn $free GB trống." 'Giải phóng ít nhất 5 GB (xóa file tạm, bản sao lưu cũ) rồi bấm lại.' } else { Ok "Ổ đĩa còn $free GB trống" }
-            if (Test-VcRuntime) { Ok 'Có Microsoft Visual C++ Runtime' }
+            Chk 'Visual C++ Runtime'; if (Test-VcRuntime) { Ok 'Có Microsoft Visual C++ Runtime' }
             elseif ($admin -and $online) {
-                Log '  … Thiếu Visual C++ Runtime, đang tải và cài ...' 'RoyalBlue'
+                Doing 'Thiếu Visual C++ Runtime, đang tải và cài ...'
                 $reboot = Install-VcRuntime; Fixed 'cài Visual C++ Runtime (x64)'
                 if ($reboot) { Warn 'Windows yêu cầu khởi động lại máy để hoàn tất Visual C++.' }
             }
@@ -572,18 +710,18 @@ function Invoke-Doctor {
         } catch { Bad ('Lỗi khi kiểm tra máy: ' + $_.Exception.Message) }
 
         # ---- 2. FrankenPHP + PHP ----
-        Log '[2/9] Web server (FrankenPHP + PHP)' 'Black'
+        Step-Begin 2 9 'Web server (FrankenPHP + PHP)' 'frankenphp.exe · php.exe · các extension PHP (curl, mbstring, pdo_mysql, gd, intl, zip ...)'
         $state = Get-QlbhState
-        if (-not $state -or -not (Test-Path -LiteralPath $state.runtime)) {
+        if (-not $state -or -not (Test-Path -LiteralPath $state.runtime) -or -not (Test-Path -LiteralPath $state.php_cli)) {
             if ($admin -and $online) {
-                Log '  … Chưa có FrankenPHP, đang tải và cài (khoảng 100 MB) ...' 'RoyalBlue'
+                Doing 'Chưa đủ FrankenPHP/php.exe, đang tải và cài lại (khoảng 100 MB) ...'
                 $port = 8080; if (-not (Get-PortOwner 80)) { $port = 80 }
                 Invoke-InstallWeb -Port $port -Production $false
                 $state = Get-QlbhState
                 if ($state -and (Test-Path -LiteralPath $state.runtime)) { Fixed "cài FrankenPHP (cổng $port)" }
             }
-            if (-not $state -or -not (Test-Path -LiteralPath $state.runtime)) {
-                Bad 'Chưa cài FrankenPHP.' "Mở QLBH-Manager.bat bằng Administrator, máy có Internet, rồi bấm nút 'Cài web' (hoặc bấm lại nút này).`r`nCài tay: powershell -ExecutionPolicy Bypass -File C:\QLBH\scripts\install-windows-frankenphp.ps1 -Port 80"
+            if (-not $state -or -not (Test-Path -LiteralPath $state.runtime) -or -not (Test-Path -LiteralPath $state.php_cli)) {
+                Bad 'Chưa cài đủ FrankenPHP (thiếu frankenphp.exe hoặc php.exe).' "Mở QLBH-Manager.bat bằng Administrator, máy có Internet, rồi bấm nút 'Cài web' (hoặc bấm lại nút này).`r`nCài tay: powershell -ExecutionPolicy Bypass -File C:\QLBH\scripts\install-windows-frankenphp.ps1 -Port 80"
                 return
             }
         }
@@ -591,7 +729,7 @@ function Invoke-Doctor {
         if (-not (Test-Path -LiteralPath $state.php_cli)) { Bad 'Không thấy php.exe đi kèm FrankenPHP.' "Bấm 'Cài / cập nhật FrankenPHP' để tải lại runtime."; return }
         Ok 'Có php.exe đi kèm'
         try {
-            $miss = @(Get-QlbhMissingExtensions -PhpCli $state.php_cli -PhpIni $state.php_ini)
+            Chk 'extension PHP (chạy thử php.exe)'; $miss = @(Get-QlbhMissingExtensions -PhpCli $state.php_cli -PhpIni $state.php_ini)
             if ($miss.Count) {
                 Set-QlbhPhpIniBlock -RuntimeBin (Split-Path $state.php_cli -Parent) -PhpIni $state.php_ini
                 $miss = @(Get-QlbhMissingExtensions -PhpCli $state.php_cli -PhpIni $state.php_ini)
@@ -601,7 +739,7 @@ function Invoke-Doctor {
         } catch { Bad ('PHP không chạy được: ' + $_.Exception.Message) "Thường do thiếu Visual C++ Runtime hoặc runtime hỏng.`r`nCài https://aka.ms/vs/17/release/vc_redist.x64.exe rồi bấm 'Cài / cập nhật FrankenPHP'." }
 
         # ---- 3. Thư viện PHP, .env ----
-        Log '[3/9] Thư viện PHP và cấu hình (.env)' 'Black'
+        Step-Begin 3 9 'Thư viện PHP và cấu hình (.env)' 'thư mục vendor (composer) · file .env · APP_KEY'
         $envPath = Join-Path $script:Root '.env'
         try {
             if (-not (Test-Path -LiteralPath $envPath) -and (Test-Path -LiteralPath (Join-Path $script:Root '.env.example'))) {
@@ -609,15 +747,15 @@ function Invoke-Doctor {
                 foreach ($kv in @(@('DB_CONNECTION', 'mysql'), @('DB_HOST', '127.0.0.1'), @('DB_PORT', '3307'), @('DB_DATABASE', 'qlbh'), @('DB_USERNAME', 'root'), @('DB_PASSWORD', ''))) { Set-EnvValue $kv[0] $kv[1] }
                 Fixed 'tạo .env từ .env.example (MySQL 127.0.0.1:3307, database qlbh)'
             }
-            $vendorOk = Test-Path -LiteralPath (Join-Path $script:Root 'vendor\autoload.php')
+            Chk 'thư mục vendor'; $vendorOk = Test-Path -LiteralPath (Join-Path $script:Root 'vendor\autoload.php')
             if (-not $vendorOk) {
                 if ($online) {
-                    Log '  … Thiếu thư mục vendor, đang tải Composer và cài thư viện PHP (vài phút) ...' 'RoyalBlue'
+                    Doing 'Thiếu thư mục vendor, đang tải Composer và cài thư viện PHP (vài phút) ...'
                     [void](Invoke-ComposerInstall); Fixed 'cài xong thư mục vendor (composer install --no-dev)'
                 } else { Bad 'Thiếu thư mục vendor và không có Internet để tải.' 'Có Internet rồi bấm lại; hoặc chép thư mục vendor từ máy khác cùng phiên bản.' }
             }
             if (Test-Path -LiteralPath (Join-Path $script:Root 'vendor\autoload.php')) { Ok 'Có thư mục vendor' }
-            if (-not (Test-Path -LiteralPath $envPath)) { Bad 'Thiếu file .env' "Chép .env.example thành .env trong C:\QLBH rồi bấm lại." }
+            Chk 'file .env và APP_KEY'; if (-not (Test-Path -LiteralPath $envPath)) { Bad 'Thiếu file .env' "Chép .env.example thành .env trong C:\QLBH rồi bấm lại." }
             else {
                 if (-not (Get-EnvValue 'APP_KEY') -and (Test-Path -LiteralPath (Join-Path $script:Root 'vendor\autoload.php'))) {
                     $k = Invoke-ArtisanSync @('key:generate', '--force', '--no-interaction')
@@ -629,13 +767,13 @@ function Invoke-Doctor {
         } catch { Bad ('Không cài được thư viện PHP: ' + $_.Exception.Message) 'Kiểm tra Internet/DNS tới getcomposer.org và repo.packagist.org (proxy, diệt virus) rồi bấm lại.' }
 
         # ---- 4. HTTPS ra ngoài (cURL error 60) ----
-        Log '[4/9] Kết nối HTTPS ra Internet (VietQR, tải dữ liệu)' 'Black'
+        Step-Begin 4 9 'Kết nối HTTPS ra Internet (VietQR, tải dữ liệu)' 'chứng chỉ gốc cacert.pem · PHP gọi được api.vietqr.io (lỗi cURL 60)'
         try {
-            if (Repair-Ssl) { Fixed 'cài chứng chỉ gốc (cacert.pem) cho PHP và web - sửa lỗi cURL error 60'; $script:NeedWebRestart = $true; [void] $script:FixedIds.Add('ssl') }
+            Chk 'chứng chỉ gốc cacert.pem'; if (Repair-Ssl) { Fixed 'cài chứng chỉ gốc (cacert.pem) cho PHP và web - sửa lỗi cURL error 60'; $script:NeedWebRestart = $true; [void] $script:FixedIds.Add('ssl') }
             else { Ok 'PHP và web đã khai báo chứng chỉ gốc (cacert.pem)' }
         } catch { Warn ('Không tải được cacert.pem: ' + $_.Exception.Message) }
         if ($online) {
-            $t = Test-PhpSsl
+            Chk 'PHP gọi HTTPS ra ngoài (api.vietqr.io)'; $t = Test-PhpSsl
             if ($t.Result -eq 'ok') { Ok 'PHP gọi được HTTPS bên ngoài (api.vietqr.io)'; Set-ErrorIgnored @('ssl') }
             elseif ($t.Result -eq 'ssl') { Bad ('PHP vẫn lỗi chứng chỉ SSL: ' + $t.Detail) "Kiểm tra ngày giờ Windows đúng chưa (Settings > Time & language).`r`nTắt tính năng 'quét HTTPS/Web shield' của phần mềm diệt virus, hoặc proxy công ty.`r`nSau đó bấm lại." }
             elseif ($t.Result -eq 'network') { Warn ('Không tới được api.vietqr.io: ' + $t.Detail + ' (mạng/DNS/tường lửa chặn?)') }
@@ -643,29 +781,29 @@ function Invoke-Doctor {
         }
 
         # ---- 5. Giao diện ----
-        Log '[5/9] Giao diện web (public\build)' 'Black'
+        Step-Begin 5 9 'Giao diện web (public\build)' 'public\hot · public\build · model khuôn mặt cho trình duyệt'
         try {
-            $hot = Join-Path $script:Root 'public\hot'
+            Chk 'public\hot và public\build'; $hot = Join-Path $script:Root 'public\hot'
             if (Test-Path -LiteralPath $hot) { Remove-Item -LiteralPath $hot -Force; Fixed 'xóa public\hot (file này làm trang tải giao diện từ máy chủ Vite dev nên bị trắng)' }
             if (-not (Test-Path -LiteralPath (Join-Path $script:Root 'public\build\manifest.json'))) {
                 if ($online -and (Test-Path -LiteralPath (Join-Path $script:Root 'package.json'))) {
-                    Log '  … Thiếu public\build, đang cài Node.js (nếu cần) và build giao diện (vài phút) ...' 'RoyalBlue'
+                    Doing 'Thiếu public\build, đang cài Node.js (nếu cần) và build giao diện (vài phút) ...'
                     if (Invoke-FrontendBuild) { Fixed 'build xong giao diện (public\build)' } else { Bad 'Build chạy xong nhưng vẫn thiếu public\build\manifest.json.' 'Mở cmd tại C:\QLBH, chạy: npm ci  rồi  npm run build  và đọc lỗi.' }
                 } else { Bad 'Thiếu public\build (giao diện chưa build).' "Có Internet rồi bấm lại; hoặc chép thư mục public\build từ máy đã build." }
             }
             if (Test-Path -LiteralPath (Join-Path $script:Root 'public\build\manifest.json')) { Ok 'Có giao diện đã build (public\build)' }
-            if (Test-Path -LiteralPath (Join-Path $script:Root 'public\models\human\faceres.json')) { Ok 'Có model khuôn mặt cho trình duyệt (public\models\human)' }
+            Chk 'model khuôn mặt cho trình duyệt'; if (Test-Path -LiteralPath (Join-Path $script:Root 'public\models\human\faceres.json')) { Ok 'Có model khuôn mặt cho trình duyệt (public\models\human)' }
             else { Warn 'Thiếu public\models\human (chỉ cần cho nhận diện khuôn mặt trên trình duyệt). Bảo trì > Build lại giao diện sẽ tự chép.' }
         } catch { Bad ('Không build được giao diện: ' + $_.Exception.Message) "Mở cmd tại C:\QLBH, chạy: npm ci  rồi  npm run build  và đọc lỗi.`r`nCần Node.js 20.19+ hoặc 22.12+ (https://nodejs.org)." }
 
         # ---- 6. Thư mục ghi dữ liệu ----
-        Log '[6/9] Thư mục lưu dữ liệu' 'Black'
+        Step-Begin 6 9 'Thư mục lưu dữ liệu' 'các thư mục storage · quyền ghi · liên kết public\storage'
         try {
-            foreach ($rel in 'storage\logs', 'storage\framework\cache\data', 'storage\framework\sessions', 'storage\framework\views', 'storage\app\public', 'bootstrap\cache') {
+            Chk 'các thư mục storage'; foreach ($rel in 'storage\logs', 'storage\framework\cache\data', 'storage\framework\sessions', 'storage\framework\views', 'storage\app\public', 'bootstrap\cache') {
                 $dir = Join-Path $script:Root $rel
                 if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null; Fixed "tạo thư mục $rel" }
             }
-            try { $probe = Join-Path $script:Root 'storage\logs\.probe'; [IO.File]::WriteAllText($probe, 'x'); Remove-Item -LiteralPath $probe -Force; Ok 'Thư mục storage ghi được' }
+            Chk 'quyền ghi vào storage'; try { $probe = Join-Path $script:Root 'storage\logs\.probe'; [IO.File]::WriteAllText($probe, 'x'); Remove-Item -LiteralPath $probe -Force; Ok 'Thư mục storage ghi được' }
             catch { [void](Repair-StoragePerms); Bad 'Không ghi được vào storage.' "Đã thử cấp quyền; nếu vẫn lỗi: chuột phải thư mục C:\QLBH\storage > Properties > Security > cho nhóm Users quyền Modify." }
             if (-not (Test-Path -LiteralPath (Join-Path $script:Root 'public\storage')) -and (Test-Path -LiteralPath (Join-Path $script:Root 'vendor\autoload.php'))) {
                 $l = Invoke-ArtisanSync @('storage:link', '--no-interaction')
@@ -674,10 +812,10 @@ function Invoke-Doctor {
         } catch { Bad ('Lỗi khi kiểm tra thư mục: ' + $_.Exception.Message) }
 
         # ---- 7. MySQL ----
-        Log '[7/9] Cơ sở dữ liệu MySQL' 'Black'
+        Step-Begin 7 9 'Cơ sở dữ liệu MySQL' 'service QLBHMySQL · cổng · cấu hình · dữ liệu · tài khoản đầu tiên'
         try {
             $dbPort = Get-EnvValue 'DB_PORT'; if (-not $dbPort) { $dbPort = '3306' }
-            $svc = Get-Service -Name QLBHMySQL -ErrorAction SilentlyContinue
+            Chk 'service QLBHMySQL và cổng MySQL'; $svc = Get-Service -Name QLBHMySQL -ErrorAction SilentlyContinue
             $mp = Get-MySqlPaths
             $installed = (Test-Path -LiteralPath $mp.Server) -or (Test-Path -LiteralPath (Join-Path $mp.Data 'ibdata1'))
             if ($svc -and $svc.Status -eq 'Running' -and (Test-Tcp '127.0.0.1' ([int] $dbPort) 800)) { Ok "MySQL nhận kết nối ở cổng $dbPort" }
@@ -687,7 +825,7 @@ function Invoke-Doctor {
                 elseif (-not $admin) { Bad 'Chưa cài MySQL (cần quyền Administrator để cài).' 'Mở lại Manager bằng QLBH-Manager.bat (chọn Yes) rồi bấm lại.' }
                 elseif (-not $online) { Bad 'Chưa cài MySQL và máy không có Internet.' 'Nối Internet rồi bấm lại: tự tải và cài MySQL 8.4 (khoảng 250 MB).' }
                 else {
-                    Log '  … Chưa có MySQL, đang tải và cài MySQL 8.4 (khoảng 250 MB, vài phút) ...' 'RoyalBlue'
+                    Doing 'Chưa có MySQL, đang tải và cài MySQL 8.4 (khoảng 250 MB, vài phút) ...'
                     $msg = @(Install-QlbhMySql -Port ([int] $dbPort)) | Select-Object -Last 1
                     Fixed ([string] $msg)
                     $m = Invoke-ArtisanSync @('migrate', '--force', '--no-interaction')
@@ -697,7 +835,7 @@ function Invoke-Doctor {
             }
             elseif (-not $admin) { Bad 'MySQL đang dừng hoặc lỗi (cần quyền Administrator để sửa).' 'Mở lại Manager bằng QLBH-Manager.bat (chọn Yes) rồi bấm lại.' }
             else {
-                Log '  … MySQL chưa chạy. Chẩn đoán từng bước: file/thư viện, cổng, cấu hình, dữ liệu, service, chạy thử ...' 'RoyalBlue'
+                Doing 'MySQL chưa chạy. Chẩn đoán từng bước: file/thư viện, cổng, cấu hình, dữ liệu, service, chạy thử ...'
                 $fix = Repair-MySql -Port ([int] $dbPort) -Online $online
                 $script:MySqlRepairResult = $fix
                 if ($fix.Port -ne [int] $dbPort) { $dbPort = [string] $fix.Port; [void](Invoke-ArtisanSync @('config:clear', '--no-interaction')) }
@@ -720,7 +858,7 @@ function Invoke-Doctor {
 
         # ---- 7b. Khóa "đã cài đặt" có khớp với CSDL không ----
         try {
-            $installedMark = Join-Path $script:Root 'storage\app\installed'
+            Chk 'tài khoản đầu tiên trong CSDL'; $installedMark = Join-Path $script:Root 'storage\app\installed'
             $st = $null; if (Test-Tcp '127.0.0.1' ([int] $dbPort) 500) { $st = Get-AppDbState }
             if ($st) {
                 $hasMark = Test-Path -LiteralPath $installedMark
@@ -747,22 +885,22 @@ function Invoke-Doctor {
         } catch { Warn ('Không kiểm tra được trạng thái cài đặt: ' + $_.Exception.Message) }
 
         # ---- 8. Web, cổng, HTTPS, tường lửa, migration ----
-        Log '[8/9] Web, HTTPS, tường lửa, cơ sở dữ liệu Laravel' 'Black'
+        Step-Begin 8 9 'Web, HTTPS, tường lửa, cơ sở dữ liệu Laravel' 'cổng web · HTTP/HTTPS · chứng chỉ theo IP · tường lửa · APP_URL · migrate · lịch nền'
         try {
             if ($script:NeedWebRestart) { $script:NeedWebRestart = $false; Stop-Web; [void](Start-Web); Log '  ⚙ Đã khởi động lại web để nhận cấu hình PHP/SSL mới.' 'RoyalBlue' }
-            $ports = @([pscustomobject]@{ P = [int] $state.port; N = 'HTTP' })
+            Chk 'cổng web có bị chương trình khác chiếm không'; $ports = @([pscustomobject]@{ P = [int] $state.port; N = 'HTTP' })
             if ($state.https) { $ports += [pscustomobject]@{ P = [int] $state.https_port; N = 'HTTPS' } }
             foreach ($item in $ports) {
                 $owner = Get-PortOwner $item.P
                 if ($owner -and $owner -notmatch 'frankenphp') { Bad "Cổng $($item.N) $($item.P) đang bị '$owner' chiếm." "Bấm nút 'Giải phóng cổng' (hiện khi web bị xung đột) để tắt Apache/nginx/IIS.`r`nHoặc đổi 'Cổng HTTP' rồi bấm Áp dụng." }
             }
             if (-not (Get-Process frankenphp -ErrorAction SilentlyContinue)) { Warn 'FrankenPHP đang dừng, thử bật ...'; [void](Start-Web) }
-            $code = (& curl.exe --noproxy '*' --max-time 8 -sS -o NUL -w '%{http_code}' "http://127.0.0.1:$($state.port)/login" 2>&1 | Out-String).Trim()
+            Chk 'web trả lời qua HTTP'; $code = (& curl.exe --noproxy '*' --max-time 8 -sS -o NUL -w '%{http_code}' "http://127.0.0.1:$($state.port)/login" 2>&1 | Out-String).Trim()
             if ($code -in '200', '302') { Ok "Web HTTP trả mã $code" } else { Bad "Web HTTP trả: $code" "Nếu mục [7/9] MySQL còn lỗi thì web chậm/timeout là HỆ QUẢ: sửa MySQL trước (session và cache lưu trong CSDL).`r`nNếu MySQL đã chạy: xem storage\logs\frankenphp-error.log và laravel.log, rồi Bảo trì > Khởi động lại web." }
             if ($state.https) {
-                $code = (& curl.exe --noproxy '*' -k --max-time 8 -sS -o NUL -w '%{http_code}' "https://127.0.0.1:$($state.https_port)/login" 2>&1 | Out-String).Trim()
+                Chk 'web trả lời qua HTTPS'; $code = (& curl.exe --noproxy '*' -k --max-time 8 -sS -o NUL -w '%{http_code}' "https://127.0.0.1:$($state.https_port)/login" 2>&1 | Out-String).Trim()
                 if ($code -in '200', '302') { Ok "Web HTTPS trả mã $code" } else { Bad "Web HTTPS trả: $code" "Bấm 'Cập nhật HTTPS' (nút HTTPS) để tạo lại chứng chỉ." }
-                $script:ipAt = $null; $now = @(Get-CachedIps); $saved = @($state.https_ips)
+                Chk 'chứng chỉ HTTPS có khớp IP máy'; $script:ipAt = $null; $now = @(Get-CachedIps); $saved = @($state.https_ips)
                 if (@($now | Where-Object { $saved -notcontains $_ }).Count -gt 0) { Bad ('IP máy là ' + ($now -join ', ') + ' nhưng chứng chỉ HTTPS cấp cho ' + ($saved -join ', ') + '.') "Bấm 'Cập nhật HTTPS'.`r`nNên đặt IP tĩnh: QLBH > Cài đặt > Mạng & máy chủ (hoặc đặt DHCP reservation trên router)." }
                 else { Ok ('Chứng chỉ HTTPS khớp IP: ' + ($now -join ', ')) }
                 if (Test-Path -LiteralPath $script:QlbhRootCaPath) {
@@ -773,12 +911,12 @@ function Invoke-Doctor {
                     else { [void](Export-QlbhRootCa -ProjectRoot $script:Root); Fixed 'cập nhật public\certs\rootCA.crt - điện thoại cần tải và cài lại chứng chỉ mới' }
                 } else { Warn 'Caddy chưa tạo chứng chỉ gốc (chờ web chạy vài giây rồi bấm lại).' }
             } else { Warn "HTTPS chưa bật: camera trên điện thoại sẽ không hoạt động. Bấm nút 'Bật HTTPS'." }
-            foreach ($item in $ports) {
+            Chk 'tường lửa'; foreach ($item in $ports) {
                 if (Test-QlbhFirewallPort -Port $item.P) { Ok "Tường lửa đã mở cổng $($item.P)" }
                 elseif (Ensure-QlbhFirewall -Ports @($item.P)) { Fixed "mở tường lửa cổng $($item.P) cho mạng nội bộ" }
                 else { Warn "Tường lửa chưa mở cổng $($item.P) - điện thoại có thể không vào được (cần Administrator)." }
             }
-            $ip = @(Get-CachedIps) | Select-Object -First 1
+            Chk 'APP_URL'; $ip = @(Get-CachedIps) | Select-Object -First 1
             $appUrl = Get-EnvValue 'APP_URL'
             if ($ip -and (Test-Path -LiteralPath $envPath)) {
                 $want = if ([int] $state.port -eq 80) { if ($state.https) { "https://$ip" } else { "http://$ip" } } else { "http://${ip}:$($state.port)" }
@@ -788,13 +926,13 @@ function Invoke-Doctor {
                     if ($script:Sync) { $script:Sync.AppUrlProposal = @{ Old = $appUrl; New = $want } }
                 }
             }
-            $r = Invoke-ArtisanSync @('migrate:status', '--no-interaction')
+            Chk 'kết nối CSDL và migration của Laravel'; $r = Invoke-ArtisanSync @('migrate:status', '--no-interaction')
             if ($r.Code -ne 0 -and $r.Out -match 'Unknown database|\[1049\]') {
                 if (Ensure-Database) { Fixed 'tạo database còn thiếu'; $m = Invoke-ArtisanSync @('migrate', '--force', '--no-interaction'); if ($m.Code -eq 0) { Fixed 'chạy migrate tạo bảng' }; $r = Invoke-ArtisanSync @('migrate:status', '--no-interaction') }
             }
             if ($r.Code -ne 0) { Bad 'Laravel không kết nối được CSDL / chạy artisan lỗi:' "Kiểm tra DB_HOST/DB_PORT/DB_DATABASE/DB_USERNAME/DB_PASSWORD trong C:\QLBH\.env.`r`nMySQL phải đang chạy (dòng MySQL màu xanh)."; ($r.Out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 4) | ForEach-Object { Log "      $_" 'Firebrick' } }
             else { $pending = @($r.Out -split "`r?`n" | Where-Object { $_ -match 'Pending' }).Count; if ($pending) { Warn "Có $pending migration chưa chạy (Bảo trì > Migrate, nên sao lưu trước)." } else { Ok 'CSDL kết nối được, migration đã đầy đủ' } }
-            if (Get-ScheduledTask -TaskName 'QLBH Laravel Scheduler' -ErrorAction SilentlyContinue) {
+            Chk 'lịch nền Laravel'; if (Get-ScheduledTask -TaskName 'QLBH Laravel Scheduler' -ErrorAction SilentlyContinue) {
                 $hb = Invoke-ArtisanSync @('scheduler:status', '--no-interaction')
                 $txt = [string] (($hb.Out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1))
                 if ($txt.Trim() -match '^\d+$' -and [int64] $txt.Trim() -lt 180) { Ok 'Lịch nền Laravel đang chạy (sao lưu tự động, nhắc việc)' } else { Warn "Lịch nền chưa có nhịp tim ($($txt.Trim())). Bấm Bảo trì > Khởi động lại tác vụ nền." }
@@ -803,15 +941,15 @@ function Invoke-Doctor {
         } catch { Bad ('Lỗi khi kiểm tra web/CSDL: ' + $_.Exception.Message) }
 
         # ---- 9. Camera AI + nhật ký lỗi ----
-        Log '[9/9] Camera AI và nhật ký lỗi' 'Black'
+        Step-Begin 9 9 'Camera AI và nhật ký lỗi' 'Camera AI · tác vụ camera cũ · laravel.log 60 phút qua'
         try {
-            $cam = Get-CameraInfo
+            Chk 'Camera AI'; $cam = Get-CameraInfo
             $desired = Get-CameraDesired
             if (-not $cam.HasFolder) { Info 'Không có thư mục camera-intelligence (bỏ qua).' }
             elseif ($desired -eq $true) {
                 if (-not $cam.Complete) {
                     if ($online) {
-                        Log ('  … Camera AI đang bật trong Cài đặt nhưng thiếu: ' + ($cam.Missing -join ', ') + '. Đang tải và cài (10+ phút lần đầu) ...') 'RoyalBlue'
+                        Doing ('Camera AI đang bật trong Cài đặt nhưng thiếu: ' + ($cam.Missing -join ', ') + '. Đang tải và cài (10+ phút lần đầu) ...')
                         $c = Install-CameraPlatform $false
                         $cam = Get-CameraInfo
                         if ($cam.Complete) { Fixed 'cài đủ Camera AI' } else { Bad ('Chưa cài đủ Camera AI, còn thiếu: ' + ($cam.Missing -join ', ')) "Đọc các dòng đỏ ở trên (thường do Python/pip không tải được).`r`nChạy tay: powershell -ExecutionPolicy Bypass -File C:\QLBH\deploy\camera-platform\install-windows.ps1" }
@@ -821,7 +959,7 @@ function Invoke-Doctor {
                     Ok 'Camera AI đã cài đủ (Python, model, FFmpeg, MediaMTX)'
                     if ($cam.WorkerUp) { Ok 'Camera AI đang chạy (cổng 9070)' }
                     else {
-                        Log '  … Cài đặt yêu cầu chạy nhưng chưa chạy, đang bật ...' 'RoyalBlue'
+                        Doing 'Cài đặt yêu cầu chạy nhưng chưa chạy, đang bật ...'
                         [void](Invoke-CameraControl 'Start'); Start-Sleep -Seconds 8
                         if (Test-Tcp '127.0.0.1' 9070 800) { Fixed 'bật Camera AI' }
                         else { Bad 'Camera AI chưa lên cổng 9070.' "Vào QLBH > Cài đặt > Camera: kiểm tra địa chỉ RTSP của camera, bấm Lưu.`r`nXem lỗi chi tiết ở camera-intelligence\logs (nếu có) hoặc laravel.log." }
@@ -848,7 +986,7 @@ function Invoke-Doctor {
         } catch { Bad ('Lỗi khi kiểm tra Camera AI: ' + $_.Exception.Message) }
 
         try {
-            $groups = @(Get-LogErrors 60)
+            Chk 'laravel.log 60 phút qua'; $groups = @(Get-LogErrors 60)
             if ($groups.Count -eq 0) { Ok 'Không có lỗi mới trong laravel.log (60 phút qua)' }
             foreach ($g in $groups) {
                 $title = 'Lỗi khác'; if ($g.Rule) { $title = $g.Rule.Title }
@@ -869,6 +1007,9 @@ function Invoke-Doctor {
         } catch { Bad ('Lỗi khi đọc laravel.log: ' + $_.Exception.Message) }
     } catch { Bad ('Lỗi khi kiểm tra: ' + $_.Exception.Message) }
     finally {
+        Step-End
+        $script:LogComp = 'general'
+        if ($script:Sync) { $script:Sync.Todo = @($script:Todo | ForEach-Object { [string] $_ }); $script:Sync.StepsRunning = $false; $script:Sync.StepsStamp = [guid]::NewGuid().ToString() }
         if ($script:Problems -eq 0) { Log '===== XONG: không còn lỗi nào =====' 'DarkGreen' }
         else {
             Log "===== XONG: còn $($script:Problems) việc cần xử lý =====" 'Firebrick'

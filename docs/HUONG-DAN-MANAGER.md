@@ -59,3 +59,15 @@ Khi service `QLBHMySQL` không chạy, mục `[7/9]` in từng bước `[1/6]` �
 
 Khi MySQL lỗi, web timeout và lỗi `SQLSTATE[HY000] [2002]` chỉ là hệ quả: sửa MySQL trước.
 
+## Khung "Tiến trình kiểm tra" (đầu cửa sổ)
+
+Khi bấm **Kiểm tra & tự sửa lỗi**, một khung hiện ngay dưới phần trạng thái:
+
+- Chỉ hiện các bước **đã bắt đầu chạy** (bước chưa tới thì chưa hiện).
+- Bước **đang chạy** (▶) có 3 dòng: tên bước, "Kiểm tra: ..." (bước này kiểm tra những gì) và dòng cuối cho biết **đang kiểm tra / đang làm** việc cụ thể (ví dụ "Đang làm: tải FrankenPHP ...").
+- Bước **đã xong** gọn một dòng: ✓ ổn (kèm số mục đã tự sửa), ! cần chú ý, ✗ có lỗi (kèm lỗi cuối cùng).
+- Cuối cùng là mục **CẦN LÀM TIẾP (theo thứ tự)**, mỗi việc kèm các bước làm tay.
+- Chi tiết từng dòng (✓ ✗ ! ⚙) vẫn nằm ở **nhật ký** bên dưới.
+
+Nếu thiếu `php.exe` trong `C:\ProgramData\QLBH\frankenphp\bin`, nút "Cài web" (hoặc Kiểm tra & tự sửa lỗi khi có Internet và quyền Administrator) sẽ tải lại FrankenPHP + PHP.
+

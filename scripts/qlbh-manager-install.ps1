@@ -151,6 +151,7 @@ function Invoke-FrontendBuild {
 function Invoke-ComposerInstall {
     $state = Get-QlbhState
     if (-not $state) { throw 'Chưa cấu hình FrankenPHP.' }
+    if (-not (Test-Path -LiteralPath $state.php_cli)) { throw 'Thiếu php.exe của FrankenPHP nên chưa chạy composer được. Bấm nút "Cài web" (hoặc Kiểm tra & tự sửa lỗi) để tải lại runtime trước.' }
     $c = Install-QlbhComposerDeps -ProjectRoot $script:Root -PhpCli $state.php_cli -PhpIni $state.php_ini
     if (-not $c.Ok) { throw ('composer install thất bại: ' + (($c.Out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 4) -join ' | ')) }
     return $true

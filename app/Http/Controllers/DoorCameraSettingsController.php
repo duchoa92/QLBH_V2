@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Api\CameraIntelligenceController;
+use App\Support\CameraDiagnostics;
 use App\Support\DoorCameraAccess;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -35,6 +37,19 @@ class DoorCameraSettingsController extends Controller
             'media_server' => ['ready' => false, 'message' => 'MediaMTX sẽ báo sẵn sàng sau khi cài camera platform.'],
             'server_os' => PHP_OS_FAMILY,
         ]);
+    }
+
+    /**
+     * "Kiểm tra camera & AI": chạy thử từng chặng (cài đặt, dịch vụ AI, kết nối camera, hình ảnh, nhận diện, xem trực tiếp)
+     * cho một camera và trả về chặng nào ổn / cần chú ý / lỗi kèm cách sửa. Không lưu và không đổi gì.
+     */
+    public function test(Request $request): JsonResponse
+    {
+        $data = $request->validate(['camera' => ['required', 'string', 'regex:/^[a-z][a-z0-9_-]{1,63}$/']]);
+        // Mỗi chặng có thời gian chờ riêng; tổng cộng có thể vài chục giây khi camera không phản hồi.
+        @set_time_limit(90);
+
+        return response()->json(CameraDiagnostics::run($data['camera']));
     }
 
     /** Tạo khóa mới: khóa cũ hết hiệu lực, worker phải chạy lại lệnh cài với khóa mới. */

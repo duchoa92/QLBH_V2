@@ -1,5 +1,6 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import api from '@/Services/api'
+import { CERT_TRUSTED_EVENT, CERT_UNTRUSTED_EVENT } from '@/utils/insecureNotice'
 
 const waitForIce = peer => new Promise(resolve => {
     if (peer.iceGatheringState === 'complete') return resolve()
@@ -38,6 +39,7 @@ export const useCameraIntelligenceWebrtc = (enabled, { camera = 'door-1', facesI
         stop(); const run = generation
         const selectedCamera = currentCamera()
         if (!selectedCamera) return
+        let directAttempt = false
         try {
             const live = await api.get('/api/customers/camera-intelligence/live', { params: { camera: selectedCamera } })
             if (!live.data?.ready) throw new Error(live.data?.message || 'Dịch vụ camera chưa sẵn sàng.')
@@ -53,7 +55,7 @@ export const useCameraIntelligenceWebrtc = (enabled, { camera = 'door-1', facesI
                 // is visible; otherwise retry instead of leaving a black canvas.
                 video.onloadeddata = () => {
                     if (run !== generation) return
-                    clearTimeout(frameTimer); ok.value = true; loading.value = false; error.value = ''; retryAttempts = 0
+                    clearTimeout(frameTimer); ok.value = true; loading.value = false; error.value = ''; retryAttempts = 0; window.dispatchEvent(new Event(CERT_TRUSTED_EVENT))
                 }
                 clearTimeout(frameTimer)
                 frameTimer = setTimeout(() => {
@@ -77,6 +79,7 @@ export const useCameraIntelligenceWebrtc = (enabled, { camera = 'door-1', facesI
             // WHEP headers that MediaMTX explicitly allows.
             let answer
             if (directUrl) {
+                directAttempt = true
                 const response = await fetch(endpoint, {
                     method: 'POST',
                     headers: { Accept: 'application/sdp', 'Content-Type': 'application/sdp' },
@@ -89,7 +92,19 @@ export const useCameraIntelligenceWebrtc = (enabled, { camera = 'door-1', facesI
                 answer = await api.post(endpoint, connection.localDescription.sdp, { headers: { Accept: 'application/sdp', 'Content-Type': 'application/sdp' }, responseType: 'text' })
             }
             if (run !== generation) return; await connection.setRemoteDescription({ type: 'answer', sdp: answer.data }); facesTimer = setInterval(() => getFaces(run, selectedCamera), facesInterval); getFaces(run, selectedCamera)
-        } catch (cause) { if (run !== generation) return; loading.value = false; error.value = cause?.response?.data?.message || cause?.message || 'Không mở được luồng camera.'; retry() }
+        } catch (cause) {
+            if (run !== generation) return
+            loading.value = false
+            // fetch() thẳng tới MediaMTX (HTTPS, cổng khác) bị từ chối ở tầng mạng/TLS = TypeError, thường do thiết bị chưa tin chứng chỉ.
+            // Phát sự kiện để thanh báo chung của trang hiện hướng dẫn cài chứng chỉ đúng với thiết bị.
+            if (directAttempt && cause instanceof TypeError) {
+                error.value = 'Thiết bị này chưa tin chứng chỉ bảo mật (hoặc không tới được cổng camera). Xem hướng dẫn ở thanh cảnh báo phía dưới màn hình.'
+                window.dispatchEvent(new Event(CERT_UNTRUSTED_EVENT))
+            } else {
+                error.value = cause?.response?.data?.message || cause?.message || 'Không mở được luồng camera.'
+            }
+            retry()
+        }
     }
     watch([enabled, () => sourceKey?.value ?? sourceKey, currentCamera], ([value]) => value ? start() : stop(), { immediate: true }); onBeforeUnmount(stop)
     return { ok, loading, error, faces, setVideo }

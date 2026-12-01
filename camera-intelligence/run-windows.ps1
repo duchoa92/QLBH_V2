@@ -43,9 +43,10 @@ if (-not $phpExecutable) {
     # Scheduled Task often has a smaller PATH than an interactive Laragon
     # terminal. Resolve Laragon's bundled PHP relative to a normal
     # C:\laragon\www\<project> installation before falling back.
-    $laragonRoot = Split-Path -Parent (Split-Path -Parent $project)
-    $laragonPhp = Join-Path $laragonRoot 'bin\php'
-    if (Test-Path $laragonPhp) {
+    $projectParent = Split-Path -Parent $project
+    $laragonRoot = if ($projectParent) { Split-Path -Parent $projectParent } else { $null }
+    $laragonPhp = if ($laragonRoot) { Join-Path $laragonRoot 'bin\php' } else { $null }
+    if ($laragonPhp -and (Test-Path $laragonPhp)) {
         $phpExecutable = (Get-ChildItem -Path $laragonPhp -Filter 'php.exe' -File -Recurse -ErrorAction SilentlyContinue |
             Sort-Object FullName -Descending |
             Select-Object -First 1 -ExpandProperty FullName)
@@ -76,8 +77,28 @@ if ($phpExecutable) {
 # the ignored, machine-local MediaMTX config and ensure its video server exists
 # before starting the AI worker; otherwise the worker would recover without a
 # WebRTC source after a reboot.
+$mediaConfigBefore = if (Test-Path $mediaConfig) { (Get-FileHash -LiteralPath $mediaConfig -Algorithm SHA256).Hash } else { $null }
 & $python $mediaGenerator --config $config --output $mediaConfig
 if ($LASTEXITCODE -ne 0) { throw 'Khong the tao cau hinh MediaMTX tu Camera Intelligence.' }
+# Cau hinh MediaMTX doi (doi IP, doi che do TLS, them/bot camera) thi MediaMTX dang chay phai khoi dong lai moi nhan.
+$mediaConfigAfter = (Get-FileHash -LiteralPath $mediaConfig -Algorithm SHA256).Hash
+if ($mediaConfigBefore -ne $mediaConfigAfter) {
+    Get-Process mediamtx -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 800
+}
+
+# Mo cong WebRTC (8189) cho mang noi bo de thiet bi khac nhan duoc hinh. Chi lam duoc khi chay bang quyen Administrator; khong duoc thi bo qua.
+try {
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($isAdmin) {
+        foreach ($protocol in 'TCP', 'UDP') {
+            $ruleName = "QLBH WebRTC 8189 $protocol"
+            if (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) {
+                New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol $protocol -LocalPort 8189 -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null
+            }
+        }
+    }
+} catch { }
 
 if (-not (Get-Process mediamtx -ErrorAction SilentlyContinue)) {
     Start-Process -FilePath $mediaMtx -ArgumentList @($mediaConfig) -WorkingDirectory $runtime -WindowStyle Hidden

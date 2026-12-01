@@ -5,3 +5,10 @@ QLBH Manager - cach cap nhat (ban moi: nut doi chuc nang theo trang thai, tu tai
 4. Chi tiet: docs\HUONG-DAN-MANAGER.md
 - Thu nho hoac dong cua so = xuong khay he thong. Bam dup bieu tuong QLBH de mo lai; chuot phai > Thoat de dong han.
 Neu cua so khong hien: chay tay  powershell -STA -ExecutionPolicy Bypass -File C:\QLBH\scripts\qlbh-manager-gui.ps1  de xem thong bao loi.
+- Ban nay: them khung "Tien trinh kiem tra" o dau cua so (buoc nao dang kiem tra gi, buoc chua chay thi chua hien, cuoi cung la viec can lam tiep); sua loi trang thai ket "Dang kiem tra ..." khi thieu php.exe; sua danh sach "VIEC CAN BAN LAM" bi rong; cuoi moi viec bao "KET THUC NHUNG CO LOI" (mau do) neu co dong loi, khong con bao "xong" sai.
+
+- Ban nay (trang thai truc tiep + nhat ky + test camera):
+  1) QLBH Manager: moi dong (Web / HTTPS / MySQL / Camera AI / Tac vu nen) bao truc tiep: dang kiem tra, dang mo, dang dung, khong the chay, loi + ma loi, dang chay tren cong ... (co mau va bieu tuong quay). Bam vao mot dong hoac nut "Nhat ky" de xem chi tiet tac vu va loi. Nhat ky cung ghi vao C:\ProgramData\QLBH\manager-history.log.
+  2) Web > Cai dat > Camera: nut "Kiem tra camera & AI" o moi camera - bao chang nao loi (cai dat / dich vu AI / ket noi camera / hinh anh / nhan dien / xem truc tiep) va cach sua.
+  Sau khi chep de: bam "Bao tri > Xoa cache" va "Bao tri > Build lai giao dien (Node.js + npm)" trong QLBH Manager de nut moi hien tren web.
+  3) install-windows-frankenphp.ps1: dung tien trinh dang khoa thu muc bin, tu them loai tru Windows Defender, bao ro khi php.exe bi diet virus xoa.

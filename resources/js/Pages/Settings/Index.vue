@@ -15,11 +15,12 @@ import SettingSwitch from './SettingSwitch.vue'
 import SettingCollapse from './SettingCollapse.vue'
 import SettingBlock from './SettingBlock.vue'
 import DoorCameraSetup from './DoorCameraSetup.vue'
+import DoorCameraTest from './DoorCameraTest.vue'
 import CloudStorageSettings from './CloudStorageSettings.vue'
 import MailSettings from './MailSettings.vue'
 import NetworkSettings from './NetworkSettings.vue'
 import { mergeLabelTemplate } from '@/utils/printLabels'
-import { Plus, Save, Trash2, Mail, Store, DatabaseBackup, Cloud, ChevronRight, CreditCard, Boxes, Printer, QrCode, HardDrive, RefreshCw, Volume2, Award, Network, Camera as CameraIcon, AlertTriangle } from 'lucide-vue-next'
+import { Plus, Save, Trash2, Mail, Store, DatabaseBackup, Cloud, ChevronRight, CreditCard, Boxes, Printer, QrCode, HardDrive, RefreshCw, Volume2, Award, Network, Camera as CameraIcon, AlertTriangle, Pencil, ChevronDown } from 'lucide-vue-next'
 import BackupsIndex from '@/Pages/Backups/Index.vue'
 import { liveBackupState } from '@/Services/backupState'
 import { VIET_QR_THEMES } from '@/Modules/POS/Payment/Utils/qrThemes'
@@ -450,26 +451,99 @@ watch(() => form.isDirty, (dirty) => { if (!dirty) rememberCameraSignatures() })
 // Trước khi lưu: camera thuộc hãng có sẵn mà chưa có URL (vừa nhập IP) thì tạo ngay.
 const fillMissingCameraUrls = () => form.face_cameras.forEach((camera) => { if (camera.brand !== 'custom' && !camera.snapshot_url) applyCameraPreset(camera) })
 
-const activeCameraId = ref('')
-const currentCameraId = computed(() => (form.face_cameras.some(camera => camera.id === activeCameraId.value)
-    ? activeCameraId.value
-    : (form.face_cameras[0]?.id || '')))
+// Mỗi camera là một block gọn. Camera mới thêm hoặc đang bấm "Sửa" thì mở biểu mẫu nhập;
+// bấm "Lưu camera" thì lưu lại và thu về block có trạng thái.
+const editingCameras = ref({})      // id -> true khi block đang mở biểu mẫu
+const newCameraIds = ref({})        // id -> true khi camera vừa thêm, chưa lưu lần nào (Hủy = xóa hẳn)
+const cameraSnapshots = {}          // id -> bản sao lúc bấm Sửa, để Hủy trả về như cũ
+const cameraFormErrors = ref({})    // id -> thông báo lỗi nhập liệu của block
+const cameraTests = ref({})         // id -> kết quả kiểm tra gần nhất {status, at}
+const openProblems = ref({})        // id -> true khi mở phần "Cách khắc phục"
+const isEditingCamera = camera => Boolean(editingCameras.value[camera.id])
+
+const clearCameraEditing = () => {
+    editingCameras.value = {}
+    newCameraIds.value = {}
+    cameraFormErrors.value = {}
+    for (const key of Object.keys(cameraSnapshots)) delete cameraSnapshots[key]
+}
+
 const addCamera = () => {
     if (form.face_cameras.length >= 8) return
     // Chọn mã chưa dùng (xóa camera giữa chừng rồi thêm mới không được trùng mã).
     let number = form.face_cameras.length + 1
     while (form.face_cameras.some(camera => camera.id === `camera-${number}`)) number++
+    const id = `camera-${number}`
     form.face_cameras.push({
-        id: `camera-${number}`, name: `Camera ${number}`, enabled: true, brand: 'dahua', host: '', channel: 1,
+        id, name: `Camera ${number}`, enabled: true, brand: 'dahua', host: '', channel: 1,
         snapshot_url: '', view_rtsp_url: '', auth: 'basic', username: '', password: '', has_password: false,
     })
-    activeCameraId.value = `camera-${number}`
+    editingCameras.value = { ...editingCameras.value, [id]: true }
+    newCameraIds.value = { ...newCameraIds.value, [id]: true }
 }
-const removeCamera = index => {
-    if (form.face_cameras.length <= 1) return
-    const [removed] = form.face_cameras.splice(index, 1)
-    if (removed?.id === activeCameraId.value) activeCameraId.value = form.face_cameras[Math.max(0, index - 1)]?.id || ''
+const editCamera = (camera) => {
+    cameraSnapshots[camera.id] = JSON.parse(JSON.stringify(camera))
+    editingCameras.value = { ...editingCameras.value, [camera.id]: true }
 }
+const stopEditingCamera = (id) => {
+    const { [id]: _editing, ...editing } = editingCameras.value
+    const { [id]: _new, ...fresh } = newCameraIds.value
+    const { [id]: _error, ...errors } = cameraFormErrors.value
+    editingCameras.value = editing
+    newCameraIds.value = fresh
+    cameraFormErrors.value = errors
+    delete cameraSnapshots[id]
+}
+const removeCamera = (id) => {
+    const index = form.face_cameras.findIndex(camera => camera.id === id)
+    if (index < 0 || form.face_cameras.length <= 1) return
+    form.face_cameras.splice(index, 1)
+    stopEditingCamera(id)
+}
+const cancelCameraEdit = (camera) => {
+    if (newCameraIds.value[camera.id]) { removeCamera(camera.id); return }
+    const snapshot = cameraSnapshots[camera.id]
+    if (snapshot) Object.assign(camera, snapshot)
+    stopEditingCamera(camera.id)
+}
+const cameraBrandLabel = camera => cameraBrandOptions.find(option => option.value === camera.brand)?.label || 'Khác'
+// Dòng mô tả gọn của block: hãng · địa chỉ · kênh.
+const cameraSummary = (camera) => {
+    if (camera.brand === 'custom') {
+        const target = String(camera.snapshot_url || '').trim().replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '')
+        return target ? `${cameraBrandLabel(camera)} · ${target}` : `${cameraBrandLabel(camera)} · chưa nhập URL`
+    }
+    const host = String(camera.host || '').trim()
+    return `${cameraBrandLabel(camera)} · ${host || 'chưa nhập IP'} · Kênh ${Number(camera.channel) || 1}`
+}
+const cameraFieldError = (camera) => {
+    if (!String(camera.name || '').trim()) return 'Nhập tên camera.'
+    if (camera.brand === 'custom') {
+        if (!String(camera.snapshot_url || '').trim()) return 'Nhập đường dẫn luồng chính (RTSP).'
+    } else if (!String(camera.host || '').trim()) {
+        return 'Nhập IP / tên miền của camera.'
+    }
+    return ''
+}
+// Camera khác bản đã lưu (hoặc chưa lưu lần nào): phép kiểm tra dùng cài đặt đã lưu nên cần lưu trước.
+const comparableCamera = camera => JSON.stringify([camera.name, camera.enabled, camera.brand, String(camera.host || '').trim(), Number(camera.channel) || 1, camera.snapshot_url, camera.view_rtsp_url, camera.auth, camera.username, camera.password ? 'set' : ''])
+const savedCameras = computed(() => new Map(mapFaceCameras().map(camera => [camera.id, comparableCamera(camera)])))
+const isCameraUnsaved = camera => savedCameras.value.get(camera.id) !== comparableCamera(camera)
+const markCameraTested = (camera, info) => { cameraTests.value = { ...cameraTests.value, [camera.id]: info } }
+const toggleProblem = camera => { openProblems.value = { ...openProblems.value, [camera.id]: !openProblems.value[camera.id] } }
+const saveCamera = () => {
+    // Kiểm tra mọi block đang mở: lưu là gửi cả mục Camera nên block nào cũng phải hợp lệ.
+    const errors = {}
+    for (const item of form.face_cameras) {
+        if (!editingCameras.value[item.id]) continue
+        const message = cameraFieldError(item)
+        if (message) errors[item.id] = message
+    }
+    cameraFormErrors.value = errors
+    if (Object.keys(errors).length) return
+    persist({ keepOpen: true })
+}
+watch(() => activeModal.value, (name) => { if (name !== 'camera') clearCameraEditing() })
 
 // Trạng thái từng camera lấy từ dịch vụ camera (hỏi 4 giây một lần khi đang mở mục Camera & nhận diện).
 // Màu tên tab: xanh = đang nhận hình, vàng = đang kiểm tra / chưa có hình, đỏ = dịch vụ chưa chạy, xám = tắt hoặc chưa lưu.
@@ -498,11 +572,28 @@ const TONES = {
 const cameraTone = (camera) => {
     const status = cameraStatus.value
     const saved = status?.configured_cameras?.find(item => item.id === camera.id)
-    if (!camera.enabled) return { ...TONES.off, label: 'Camera đang tắt' }
-    if (!saved) return { ...TONES.unsaved, label: 'Chưa lưu hoặc chưa khai báo RTSP' }
-    if (!status.online) return { ...TONES.down, label: 'Dịch vụ camera chưa chạy' }
-    if (saved.receiving) return { ...TONES.ok, label: 'Đang nhận hình' }
-    return { ...TONES.wait, label: saved.message || 'Đang kiểm tra, chưa có hình' }
+    if (!camera.enabled) return { ...TONES.off, key: 'off', label: 'Camera đang tắt' }
+    if (!saved) return { ...TONES.unsaved, key: 'unsaved', label: 'Chưa lưu hoặc chưa khai báo RTSP' }
+    if (!status.online) return { ...TONES.down, key: 'down', label: 'Dịch vụ camera chưa chạy' }
+    if (saved.receiving) return { ...TONES.ok, key: 'ok', label: 'Đang nhận hình' }
+    return { ...TONES.wait, key: 'wait', label: saved.message || 'Đang kiểm tra, chưa có hình' }
+}
+// Nhãn trạng thái hiện trên block camera.
+const BADGES = {
+    off: { label: 'Đang tắt', cls: 'bg-slate-100 text-slate-500 ring-slate-200' },
+    unsaved: { label: 'Chưa khai báo', cls: 'bg-slate-100 text-slate-600 ring-slate-300' },
+    down: { label: 'Dịch vụ chưa chạy', cls: 'bg-rose-50 text-rose-700 ring-rose-200' },
+    wait: { label: 'Đang kết nối', cls: 'bg-amber-50 text-amber-700 ring-amber-200' },
+    ok: { label: 'Đang nhận hình', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+    error: { label: 'Lỗi kết nối', cls: 'bg-rose-50 text-rose-700 ring-rose-200' },
+    draft: { label: 'Chưa lưu', cls: 'bg-indigo-50 text-indigo-700 ring-indigo-200' },
+}
+const cameraBadge = (camera) => {
+    if (!camera.enabled) return BADGES.off
+    if (isCameraUnsaved(camera)) return BADGES.draft
+    const tone = cameraTone(camera)
+    if (tone.key === 'wait' && cameraProblem(camera)) return BADGES.error
+    return BADGES[tone.key]
 }
 
 // Lỗi của từng camera + cách khắc phục, hiện ngay dưới thanh tab. Chỉ hiện khi camera đang bật, đã lưu và chưa nhận hình.
@@ -639,7 +730,8 @@ const resetContractDefaults = () => {
 
 // Each settings dialog owns a small part of the shared form.  Send only that
 // part so data opened in another dialog cannot overwrite a newer value.
-const save = () => {
+// keepOpen: lưu từ block camera thì giữ nguyên hộp thoại, chỉ thu block lại.
+const persist = ({ keepOpen = false } = {}) => {
     const section = activeModal.value
     const keys = SECTION_KEYS[section]
     if (!keys || form.processing) return
@@ -661,10 +753,12 @@ const save = () => {
             form.defaults(buildFormValues())
             form.reset()
             form.clearErrors()
-            closeModal()
+            if (section === 'camera') clearCameraEditing()
+            if (!keepOpen) closeModal()
         },
     })
 }
+const save = () => persist()
 
 const selectedBankAccountId = ref(String(form.bank_accounts.find(account => account.is_default)?.id || form.bank_accounts[0]?.id || ''))
 const selectedBankAccount = computed(() => form.bank_accounts.find(account => String(account.id) === String(selectedBankAccountId.value)) || null)
@@ -1329,92 +1423,125 @@ const bankLockedText = computed(() =>
 
                 <template v-if="form.face_recognition_enabled">
                 <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-                    <div class="px-4 pb-2 pt-3">
-                        <h3 class="text-sm font-bold text-slate-900">Danh sách camera</h3>
-                        <p class="mt-0.5 text-xs font-medium text-slate-500">{{ form.face_cameras.length }}/8 camera · cần luồng chính và sub-stream H.264</p>
-                    </div>
-                    <div class="flex items-end gap-1 overflow-x-auto overflow-y-hidden border-b border-slate-200 px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Camera">
-                        <div
-                            v-for="(camera, index) in form.face_cameras"
-                            :key="camera.id"
-                            class="inline-flex shrink-0 items-center gap-1 rounded-t-lg border-b-2 pr-2 transition"
-                            :class="camera.id === currentCameraId ? `${cameraTone(camera).border} bg-slate-50` : 'border-transparent hover:bg-slate-50'"
-                        >
-                            <button
-                                type="button"
-                                role="tab"
-                                :aria-selected="camera.id === currentCameraId"
-                                :title="cameraTone(camera).label"
-                                class="inline-flex items-center gap-1.5 whitespace-nowrap py-2 pl-3 pr-1 text-xs font-bold"
-                                :class="cameraTone(camera).text"
-                                @click="activeCameraId = camera.id"
-                            >
-                                <span class="h-2 w-2 shrink-0 rounded-full" :class="cameraTone(camera).dot" aria-hidden="true" />
-                                {{ camera.name || `Camera ${index + 1}` }}
-                            </button>
-                            <label class="relative inline-flex shrink-0 cursor-pointer items-center" :title="camera.enabled ? 'Đang bật, bấm để tắt camera' : 'Đang tắt, bấm để bật camera'">
-                                <input v-model="camera.enabled" type="checkbox" role="switch" class="peer sr-only" :aria-label="`Bật camera ${camera.name || index + 1}`">
-                                <span class="relative inline-flex h-4 w-7 rounded-full bg-slate-300 transition peer-checked:bg-emerald-600 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500 after:absolute after:left-0.5 after:top-0.5 after:h-3 after:w-3 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-3" />
-                            </label>
-                            <button
-                                v-if="camera.id === currentCameraId && camera.id !== 'door-1'"
-                                type="button"
-                                class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-rose-600 hover:bg-rose-50"
-                                title="Xóa camera"
-                                aria-label="Xóa camera"
-                                @click="removeCamera(index)"
-                            ><Trash2 :size="13" /></button>
+                    <div class="flex items-start justify-between gap-3 px-4 pb-2 pt-3">
+                        <div class="min-w-0">
+                            <h3 class="text-sm font-bold text-slate-900">Danh sách camera</h3>
+                            <p class="mt-0.5 text-xs font-medium text-slate-500">{{ form.face_cameras.length }}/8 camera · cần luồng chính và sub-stream H.264</p>
                         </div>
                         <button
                             type="button"
                             :disabled="form.face_cameras.length >= 8"
-                            class="mb-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-dashed border-indigo-300 text-indigo-700 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-40"
-                            title="Thêm camera"
-                            aria-label="Thêm camera"
+                            class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-dashed border-indigo-300 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-40"
                             @click="addCamera"
-                        ><Plus :size="15" /></button>
+                        ><Plus :size="14" />Thêm camera</button>
                     </div>
-                    <div class="space-y-2 p-3">
-<div v-for="(camera, index) in form.face_cameras" v-show="camera.id === currentCameraId" :key="camera.id" role="tabpanel" class="space-y-2">
-                            <div v-if="cameraProblem(camera)" class="rounded-lg border border-rose-200 bg-rose-50 p-3" role="alert">
-                                <p class="flex items-center gap-1.5 text-xs font-bold text-rose-700"><AlertTriangle :size="14" class="shrink-0" />{{ cameraProblem(camera).title }}</p>
-                                <p class="mt-1 text-xs text-rose-700/90">{{ cameraProblem(camera).detail }}</p>
-                                <p class="mt-2 text-[11px] font-bold uppercase tracking-wide text-rose-700/80">Cách khắc phục</p>
-                                <ol class="mt-1 list-decimal space-y-0.5 pl-4 text-xs leading-relaxed text-slate-700">
-                                    <li v-for="step in cameraProblem(camera).steps" :key="step">{{ step }}</li>
-                                </ol>
-                                <p v-if="cameraProblem(camera).raw" class="mt-2 break-words font-mono text-[11px] text-slate-500">Chi tiết kỹ thuật: {{ cameraProblem(camera).raw }}</p>
-                            </div>
-                            <fieldset :disabled="!camera.enabled" class="m-0 min-w-0 space-y-2 rounded-lg border border-slate-200 bg-white p-3 transition" :class="camera.enabled ? '' : 'opacity-50'">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <div class="w-full sm:w-36"><FloatingInput v-model="camera.name" :name="`face_cameras.${index}.name`" label="Tên camera" placeholder-text="Camera lối vào" /></div>
-                                <div class="min-w-0 flex-1 basis-40"><FloatingSelect v-model="camera.brand" :name="`face_cameras.${index}.brand`" label="Hãng" :options="cameraBrandOptions" :show-placeholder="false" /></div>
-                                <div class="min-w-0 flex-1 basis-36"><FloatingInput v-model="camera.host" :name="`face_cameras.${index}.host`" label="IP / tên miền" placeholder-text="192.168.1.50" /></div>
-                                <div class="w-16 shrink-0"><FloatingInput v-model.number="camera.channel" :name="`face_cameras.${index}.channel`" type="number" min="1" max="64" label="Kênh" /></div>
-</div>
-                            <p v-if="camera.brand !== 'custom'" class="text-[11px] leading-relaxed text-slate-500">Đường dẫn RTSP (luồng chính và luồng phụ) tự tạo theo hãng, IP và kênh. Camera lạ không có trong danh sách: chọn <strong>Khác / tự nhập URL</strong>.</p>
-                            <p v-if="camera.brand !== 'custom' && (form.errors[`face_cameras.${index}.snapshot_url`] || form.errors[`face_cameras.${index}.view_rtsp_url`])" class="text-xs text-rose-600">Chưa tạo được đường dẫn RTSP: kiểm tra IP/tên miền và kênh.</p>
-                            <div v-if="camera.brand !== 'custom' || camera.snapshot_url" class="grid gap-2 sm:grid-cols-3">
-                                <FloatingSelect v-if="camera.brand === 'custom' && !isRtspCamera(camera)" v-model="camera.auth" :name="`face_cameras.${index}.auth`" label="Đăng nhập" :options="faceCctvAuthOptions" :show-placeholder="false" />
-                                <FloatingInput v-if="camera.brand !== 'custom' || isRtspCamera(camera) || camera.auth !== 'none'" v-model="camera.username" :name="`face_cameras.${index}.username`" label="Tài khoản" autocomplete="off" />
-                                <FloatingInput v-if="camera.brand !== 'custom' || isRtspCamera(camera) || camera.auth !== 'none'" v-model="camera.password" :name="`face_cameras.${index}.password`" secret :label="camera.has_password ? 'Mật khẩu (trống = giữ)' : 'Mật khẩu'" />
-                            </div>
-                            <SettingCollapse v-if="camera.brand === 'custom'" title="Đường dẫn RTSP tùy chọn" :description="camera.snapshot_url ? 'Đã có' : 'Chưa nhập'" :default-open="!camera.snapshot_url">
-                                <div class="space-y-2 p-3">
-                                    <FloatingInput v-model="camera.snapshot_url" :name="`face_cameras.${index}.snapshot_url`" label="Luồng chính (main-stream)" placeholder-text="rtsp://192.168.1.50:554/..." />
-                                    <p v-if="form.errors[`face_cameras.${index}.snapshot_url`]" class="text-xs text-rose-600">{{ form.errors[`face_cameras.${index}.snapshot_url`] }}</p>
-                                    <FloatingInput v-if="isRtspCamera(camera)" v-model="camera.view_rtsp_url" :name="`face_cameras.${index}.view_rtsp_url`" label="Luồng phụ (sub-stream H.264)" placeholder-text="rtsp://192.168.1.50:554/...sub..." />
-                                    <p v-if="form.errors[`face_cameras.${index}.view_rtsp_url`]" class="text-xs text-rose-600">{{ form.errors[`face_cameras.${index}.view_rtsp_url`] }}</p>
+
+                    <div class="space-y-2 p-3 pt-1">
+                        <article
+                            v-for="(camera, index) in form.face_cameras"
+                            :key="camera.id"
+                            class="overflow-hidden rounded-lg border bg-white transition"
+                            :class="isEditingCamera(camera) ? 'border-indigo-300 ring-1 ring-indigo-100' : 'border-slate-200'"
+                        >
+                            <!-- Block gọn: tên, thông tin chính, trạng thái và thao tác -->
+                            <template v-if="!isEditingCamera(camera)">
+                                <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+                                    <span class="h-2.5 w-2.5 shrink-0 rounded-full" :class="cameraTone(camera).dot" :title="cameraTone(camera).label" aria-hidden="true" />
+                                    <div class="min-w-0 flex-1 basis-44">
+                                        <p class="truncate text-sm font-bold text-slate-900">{{ camera.name || `Camera ${index + 1}` }}</p>
+                                        <p class="truncate text-xs text-slate-500">{{ cameraSummary(camera) }}</p>
+                                    </div>
+                                    <span class="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ring-inset" :class="cameraBadge(camera).cls" :title="cameraTone(camera).label">{{ cameraBadge(camera).label }}</span>
+                                    <label class="relative inline-flex shrink-0 cursor-pointer items-center" :title="camera.enabled ? 'Đang bật, bấm để tắt camera' : 'Đang tắt, bấm để bật camera'">
+                                        <input v-model="camera.enabled" type="checkbox" role="switch" class="peer sr-only" :aria-label="`Bật camera ${camera.name || index + 1}`">
+                                        <span class="relative inline-flex h-5 w-9 rounded-full bg-slate-300 transition peer-checked:bg-emerald-600 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500 after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
+                                    </label>
+                                    <div class="flex shrink-0 items-center gap-1">
+                                        <DoorCameraTest
+                                            :camera-id="camera.id"
+                                            :camera-name="camera.name"
+                                            :dirty="isCameraUnsaved(camera)"
+                                            :disabled="!camera.enabled"
+                                            disabled-reason="Bật camera để kiểm tra"
+                                            @tested="info => markCameraTested(camera, info)"
+                                        />
+                                        <button type="button" class="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100" title="Sửa camera" aria-label="Sửa camera" @click="editCamera(camera)"><Pencil :size="15" /></button>
+                                        <button
+                                            v-if="camera.id !== 'door-1' && form.face_cameras.length > 1"
+                                            type="button"
+                                            class="inline-flex h-8 w-8 items-center justify-center rounded-md text-rose-600 hover:bg-rose-50"
+                                            title="Xóa camera"
+                                            aria-label="Xóa camera"
+                                            @click="removeCamera(camera.id)"
+                                        ><Trash2 :size="15" /></button>
+                                    </div>
                                 </div>
-                            </SettingCollapse>
-                            </fieldset>
-                        </div>
-                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] font-medium text-slate-500">
-                            <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-emerald-500" />Đang nhận hình</span>
-                            <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-amber-500" />Đang kiểm tra / chưa có hình</span>
-                            <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-rose-500" />Dịch vụ chưa chạy</span>
-                            <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-slate-400" />Tắt hoặc chưa lưu</span>
-                        </div>
+
+                                <p v-if="isCameraUnsaved(camera)" class="border-t border-indigo-100 bg-indigo-50/60 px-3 py-1.5 text-[11px] font-medium text-indigo-800">Có thay đổi chưa lưu. Bấm <strong>Lưu cài đặt</strong> bên dưới (hoặc Sửa → Lưu camera) để áp dụng.</p>
+
+                                <div v-if="!isCameraUnsaved(camera) && cameraProblem(camera)" class="border-t border-rose-100 bg-rose-50/70 px-3 py-2" role="alert">
+                                    <button type="button" class="flex w-full items-center gap-1.5 text-left text-xs font-bold text-rose-700" @click="toggleProblem(camera)">
+                                        <AlertTriangle :size="14" class="shrink-0" />
+                                        <span class="flex-1">{{ cameraProblem(camera).title }}</span>
+                                        <span class="text-[11px] font-semibold">Cách khắc phục</span>
+                                        <ChevronDown :size="14" class="shrink-0 transition" :class="openProblems[camera.id] ? 'rotate-180' : ''" />
+                                    </button>
+                                    <div v-show="openProblems[camera.id]" class="mt-1.5">
+                                        <p class="text-xs text-rose-700/90">{{ cameraProblem(camera).detail }}</p>
+                                        <ol class="mt-1.5 list-decimal space-y-0.5 pl-4 text-xs leading-relaxed text-slate-700">
+                                            <li v-for="step in cameraProblem(camera).steps" :key="step">{{ step }}</li>
+                                        </ol>
+                                        <p v-if="cameraProblem(camera).raw" class="mt-2 break-words font-mono text-[11px] text-slate-500">Chi tiết kỹ thuật: {{ cameraProblem(camera).raw }}</p>
+                                    </div>
+                                </div>
+
+                                <p v-if="cameraTests[camera.id]" class="flex items-center gap-1.5 border-t border-slate-100 px-3 py-1.5 text-[11px] text-slate-500">
+                                    <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="cameraTests[camera.id].status === 'ok' ? 'bg-emerald-500' : cameraTests[camera.id].status === 'warn' ? 'bg-amber-500' : 'bg-rose-500'" aria-hidden="true" />
+                                    <span class="min-w-0 truncate">Kiểm tra gần nhất {{ new Date(cameraTests[camera.id].at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) }}: {{ cameraTests[camera.id].summary }}</span>
+                                </p>
+                            </template>
+
+                            <!-- Biểu mẫu nhập: camera mới hoặc đang sửa -->
+                            <template v-else>
+                                <div class="flex items-center justify-between gap-2 border-b border-indigo-100 bg-indigo-50/60 px-3 py-2">
+                                    <p class="text-xs font-bold text-indigo-800">{{ newCameraIds[camera.id] ? 'Thêm camera mới' : `Sửa ${camera.name || 'camera'}` }}</p>
+                                    <span class="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-indigo-700 ring-1 ring-inset ring-indigo-200">{{ newCameraIds[camera.id] ? 'Mới' : 'Đang sửa' }}</span>
+                                </div>
+                                <div class="space-y-2 p-3">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <div class="w-full sm:w-36"><FloatingInput v-model="camera.name" :name="`face_cameras.${index}.name`" label="Tên camera" placeholder-text="Camera lối vào" /></div>
+                                        <div class="min-w-0 flex-1 basis-40"><FloatingSelect v-model="camera.brand" :name="`face_cameras.${index}.brand`" label="Hãng" :options="cameraBrandOptions" :show-placeholder="false" /></div>
+                                        <div class="min-w-0 flex-1 basis-36"><FloatingInput v-model="camera.host" :name="`face_cameras.${index}.host`" label="IP / tên miền" placeholder-text="192.168.1.50" /></div>
+                                        <div class="w-16 shrink-0"><FloatingInput v-model.number="camera.channel" :name="`face_cameras.${index}.channel`" type="number" min="1" max="64" label="Kênh" /></div>
+                                    </div>
+                                    <p v-if="camera.brand !== 'custom'" class="text-[11px] leading-relaxed text-slate-500">Đường dẫn RTSP (luồng chính và luồng phụ) tự tạo theo hãng, IP và kênh. Camera lạ không có trong danh sách: chọn <strong>Khác / tự nhập URL</strong>.</p>
+                                    <p v-if="camera.brand !== 'custom' && (form.errors[`face_cameras.${index}.snapshot_url`] || form.errors[`face_cameras.${index}.view_rtsp_url`])" class="text-xs text-rose-600">Chưa tạo được đường dẫn RTSP: kiểm tra IP/tên miền và kênh.</p>
+                                    <div v-if="camera.brand !== 'custom' || camera.snapshot_url" class="grid gap-2 sm:grid-cols-3">
+                                        <FloatingSelect v-if="camera.brand === 'custom' && !isRtspCamera(camera)" v-model="camera.auth" :name="`face_cameras.${index}.auth`" label="Đăng nhập" :options="faceCctvAuthOptions" :show-placeholder="false" />
+                                        <FloatingInput v-if="camera.brand !== 'custom' || isRtspCamera(camera) || camera.auth !== 'none'" v-model="camera.username" :name="`face_cameras.${index}.username`" label="Tài khoản" autocomplete="off" />
+                                        <FloatingInput v-if="camera.brand !== 'custom' || isRtspCamera(camera) || camera.auth !== 'none'" v-model="camera.password" :name="`face_cameras.${index}.password`" secret :label="camera.has_password ? 'Mật khẩu (trống = giữ)' : 'Mật khẩu'" />
+                                    </div>
+                                    <SettingCollapse v-if="camera.brand === 'custom'" title="Đường dẫn RTSP tùy chọn" :description="camera.snapshot_url ? 'Đã có' : 'Chưa nhập'" :default-open="!camera.snapshot_url">
+                                        <div class="space-y-2 p-3">
+                                            <FloatingInput v-model="camera.snapshot_url" :name="`face_cameras.${index}.snapshot_url`" label="Luồng chính (main-stream)" placeholder-text="rtsp://192.168.1.50:554/..." />
+                                            <p v-if="form.errors[`face_cameras.${index}.snapshot_url`]" class="text-xs text-rose-600">{{ form.errors[`face_cameras.${index}.snapshot_url`] }}</p>
+                                            <FloatingInput v-if="isRtspCamera(camera)" v-model="camera.view_rtsp_url" :name="`face_cameras.${index}.view_rtsp_url`" label="Luồng phụ (sub-stream H.264)" placeholder-text="rtsp://192.168.1.50:554/...sub..." />
+                                            <p v-if="form.errors[`face_cameras.${index}.view_rtsp_url`]" class="text-xs text-rose-600">{{ form.errors[`face_cameras.${index}.view_rtsp_url`] }}</p>
+                                        </div>
+                                    </SettingCollapse>
+
+                                    <p v-if="cameraFormErrors[camera.id]" class="rounded-md bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700" role="alert">{{ cameraFormErrors[camera.id] }}</p>
+
+                                    <div class="flex justify-end gap-2 pt-1">
+                                        <ActionButton variant="secondary" @click="cancelCameraEdit(camera)">{{ newCameraIds[camera.id] ? 'Hủy' : 'Bỏ thay đổi' }}</ActionButton>
+                                        <ActionButton :disabled="form.processing" @click="saveCamera">
+                                            <Save :size="15" />
+                                            {{ form.processing ? 'Đang lưu...' : 'Lưu camera' }}
+                                        </ActionButton>
+                                    </div>
+                                </div>
+                            </template>
+                        </article>
                     </div>
                 </section>
 
