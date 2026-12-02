@@ -37,14 +37,49 @@ if (-not (Test-Path $aiLauncher)) { throw 'Thieu camera-intelligence\run-windows
 if (-not (Test-Path $taskRegistrar)) { throw 'Thieu deploy\camera-platform\register-windows-task.ps1.' }
 if (-not (Test-Path $controlScript)) { throw 'Thieu deploy\camera-platform\control-windows.ps1.' }
 
+function Test-PythonExe($exe, $prefixArgs) {
+    # Tra ve phien ban "3.x" neu la Python 64-bit 3.10 - 3.14, nguoc lai $null. Chi dua vao ket qua in ra.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        # Khong dung dau nhay trong ma Python: Windows PowerShell 5.1 se xoa dau nhay kep khi truyen cho exe.
+        $out = & $exe @prefixArgs -c 'import sys; print(sys.version_info[0], sys.version_info[1], sys.maxsize > 2**32)' 2>$null
+        if ($LASTEXITCODE -ne 0 -or -not $out) { return $null }
+        if ("$out".Trim() -match '^3 (\d+) True$' -and [int]$Matches[1] -ge 10 -and [int]$Matches[1] -le 14) { return "3.$($Matches[1])" }
+    } catch { } finally { $ErrorActionPreference = $previous }
+    return $null
+}
+
 function Get-PythonVersion {
+    # 1) py launcher (py.exe in loi ra stderr khi chua co runtime; Test-PythonExe da bo qua loi nay).
     $py = Get-Command py -ErrorAction SilentlyContinue
-    if (-not $py) { return $null }
-    foreach ($candidate in @('3.14', '3.13', '3.12', '3.11', '3.10')) {
-        & $py.Source "-$candidate" -c 'import sys; print(sys.version)' 2>$null | Out-Null
-        if ($LASTEXITCODE -eq 0) { return [PSCustomObject]@{ Launcher = $py.Source; Version = $candidate } }
+    if ($py) {
+        foreach ($candidate in @('3.14', '3.13', '3.12', '3.11', '3.10')) {
+            if (Test-PythonExe $py.Source @("-$candidate")) {
+                return [PSCustomObject]@{ Launcher = $py.Source; Args = @("-$candidate"); Version = $candidate }
+            }
+        }
+    }
+    # 2) python.exe cai san nhung khong dang ky voi py launcher (cai theo user, MSI/winget, thieu launcher...).
+    $paths = New-Object System.Collections.Generic.List[string]
+    foreach ($minor in 14, 13, 12, 11, 10) {
+        $paths.Add((Join-Path $env:LOCALAPPDATA "Programs\Python\Python3$minor\python.exe"))
+        $paths.Add((Join-Path $env:ProgramFiles "Python3$minor\python.exe"))
+        $paths.Add("C:\Python3$minor\python.exe")
+    }
+    foreach ($cmd in @(Get-Command python -All -ErrorAction SilentlyContinue)) {
+        if ($cmd.Source -and $cmd.Source -notmatch 'WindowsApps') { $paths.Add($cmd.Source) }   # bo qua stub Microsoft Store
+    }
+    foreach ($exe in $paths) {
+        if (-not (Test-Path -LiteralPath $exe)) { continue }
+        $ver = Test-PythonExe $exe @()
+        if ($ver) { return [PSCustomObject]@{ Launcher = $exe; Args = @(); Version = $ver } }
     }
     return $null
+}
+
+function Update-SessionPath {
+    $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
 }
 
 Step 'Kiem tra Python 64-bit (3.10 - 3.14)'
@@ -52,15 +87,23 @@ $found = Get-PythonVersion
 if (-not $found) {
     $winget = Get-Command winget -ErrorAction SilentlyContinue
     if ($winget) {
-        Write-Host '    Chua co Python; dang cai Python 3.12 bang winget (vai phut)...'
+        Write-Host '    Chua co Python dung dung; dang cai Python 3.12 bang winget (vai phut)...'
+        $previousWinget = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
         & $winget.Source install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements
-        # Cap nhat PATH cho phien PowerShell hien tai de thay py.exe vua cai.
-        $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
+        Update-SessionPath
         $found = Get-PythonVersion
+        if (-not $found) {
+            Write-Host '    Winget bao da cai nhung khong tim thay python.exe dung duoc; cai lai (--force)...' -ForegroundColor Yellow
+            & $winget.Source install --id Python.Python.3.12 -e --force --silent --accept-package-agreements --accept-source-agreements
+            Update-SessionPath
+            $found = Get-PythonVersion
+        }
+        $ErrorActionPreference = $previousWinget
     }
 }
-if (-not $found) { throw 'Khong tim thay Python 64-bit 3.10 - 3.14 (py.exe). Cai Python tu python.org (tick "py launcher"), mo lai PowerShell roi chay lai lenh nay.' }
-Write-Host "    Dung Python $($found.Version)"
+if (-not $found) { throw 'Khong tim thay Python 64-bit 3.10 - 3.14. Go Python cu (Settings > Apps), cai lai Python 64-bit 3.12 tu python.org (tick "Install launcher for all users" va "Add python.exe to PATH"), mo lai PowerShell roi chay lai lenh nay.' }
+Write-Host "    Dung Python $($found.Version) ($($found.Launcher))"
 
 function Stop-PlatformProcesses {
     & $controlScript -Action Stop | Out-Null
@@ -83,7 +126,7 @@ if (Test-Path $python) {
 }
 if (-not (Test-Path $python)) {
     Step 'Tao moi truong Python rieng (camera-intelligence\.venv)'
-    & $found.Launcher "-$($found.Version)" -m venv $venv
+    & $found.Launcher @($found.Args) -m venv $venv
     if ($LASTEXITCODE -ne 0) { throw 'Khong tao duoc moi truong ao Python cho Camera Intelligence.' }
 }
 

@@ -6,7 +6,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use App\Models\Repair;
+use App\Support\RevenueAlert;
 
 class NotificationController extends Controller
 {
@@ -27,6 +30,8 @@ class NotificationController extends Controller
                 'read' => $notification->read_at !== null,
                 'time' => $notification->created_at?->diffForHumans(),
             ])->values();
+        // Việc cần làm (phiếu sửa) hiện cùng danh sách nhưng không lưu và không tính vào số chưa đọc.
+        $notifications = $this->liveTodoItems($user)->concat($notifications)->values();
         $visibleUnreadCount = $user->unreadNotifications()->cursor()
             ->filter(fn ($notification): bool => $this->userCanViewNotification($user, $notification->data ?? []))
             ->count();
@@ -39,6 +44,14 @@ class NotificationController extends Controller
 
     private function userCanViewNotification($user, array $notification): bool
     {
+        // Theo Thiết lập → Thông báo & cảnh báo.
+        if (($notification['reminder_kind'] ?? null) === 'recurring_expense' && ! RevenueAlert::flag('notice_show_expenses', true)) {
+            return false;
+        }
+        if (($notification['reminder_kind'] ?? null) === 'revenue_alert' && ! RevenueAlert::flag('notice_bell_enabled', true)) {
+            return false;
+        }
+
         $permission = $notification['required_permission'] ?? null;
         if (! is_string($permission) || $permission === '') {
             $url = $this->internalPath($notification['url'] ?? null);
@@ -64,8 +77,63 @@ class NotificationController extends Controller
         return $permission === null || $user->can($permission);
     }
 
+    /**
+     * Mục "việc cần làm" tính trực tiếp từ dữ liệu (không lưu CSDL), cùng nội dung với Tổng quan.
+     */
+    private function liveTodoItems($user): Collection
+    {
+        if (! RevenueAlert::flag('notice_bell_enabled', true)
+            || ! RevenueAlert::flag('notice_show_todos', true)
+            || ! $user->can('repairs.view')) {
+            return collect();
+        }
+
+        $counts = Repair::query()
+            ->whereIn('status', ['pending', 'repairing', 'done'])
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $definitions = [
+            'pending' => ['Đơn sửa đang chờ sửa', 'phiếu mới tiếp nhận, chưa bắt đầu sửa'],
+            'repairing' => ['Đơn đang sửa', 'phiếu đang được xử lý'],
+            'done' => ['Đơn đã sửa xong, chờ trả khách', 'phiếu hoàn tất, cần liên hệ khách đến lấy'],
+        ];
+
+        $items = collect();
+        foreach ($definitions as $status => [$title, $hint]) {
+            $count = (int) ($counts[$status] ?? 0);
+            if ($count <= 0) {
+                continue;
+            }
+            $items->push([
+                'id' => "live:repair-{$status}",
+                'title' => $title,
+                'message' => "{$count} {$hint}",
+                'type' => 'repair',
+                'category' => 'repair',
+                'url' => "/repairs?status={$status}",
+                'read' => true,
+                'live' => true,
+                'time' => 'Việc cần làm',
+            ]);
+        }
+
+        return $items;
+    }
+
     private function dispatchDueReminders(): void
     {
+        // Cảnh báo ngưỡng doanh thu: kiểm tra tối đa 5 phút một lần vì doanh thu thay đổi trong ngày.
+        $revenueKey = 'system_reminder_check:revenue-alert';
+        if (Cache::add($revenueKey, true, now()->addMinutes(5))) {
+            try {
+                RevenueAlert::notifyIfNeeded();
+            } catch (\Throwable) {
+                Cache::forget($revenueKey);
+            }
+        }
+
         $today = now()->toDateString();
         $dailyKey = 'system_reminder_check:expenses:' . $today;
         if (Cache::add($dailyKey, true, now()->addHours(36))) {

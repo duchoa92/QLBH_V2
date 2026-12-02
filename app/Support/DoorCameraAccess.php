@@ -17,6 +17,7 @@ final class DoorCameraAccess
     public const SETTING_KEY = 'door_camera_key';
     public const CAMERAS_SETTING_KEY = 'face_cameras';
     public const DEFAULT_CAMERA_ID = 'door-1';
+    public const MAX_CAMERAS = 8;
 
     /** Khóa đang lưu trong Cài đặt ('' nếu chưa có hoặc không giải mã được). */
     public static function key(): string
@@ -246,6 +247,56 @@ final class DoorCameraAccess
         } else {
             Setting::forget('face_cctv_password');
         }
+    }
+
+    /**
+     * Lưu (thêm mới hoặc cập nhật) ĐÚNG MỘT camera, giữ nguyên các camera còn lại.
+     * Mật khẩu để trống = giữ mật khẩu đã lưu của camera đó.
+     *
+     * @param array<string, mixed> $camera
+     * @return bool false khi thêm mới nhưng danh sách đã đủ số camera tối đa
+     */
+    public static function saveCamera(array $camera): bool
+    {
+        $id = strtolower(trim((string) ($camera['id'] ?? '')));
+        $list = self::cameras();
+        $index = null;
+        foreach ($list as $i => $existing) {
+            if ($existing['id'] === $id) {
+                $index = $i;
+                break;
+            }
+        }
+        if ($index === null && count($list) >= self::MAX_CAMERAS) {
+            return false;
+        }
+        $camera['id'] = $id;
+        if ($index === null) {
+            $list[] = $camera;
+        } else {
+            // cameras() trả mật khẩu đã giải mã; trống nghĩa là giữ nguyên mật khẩu cũ.
+            if (trim((string) ($camera['password'] ?? '')) === '') {
+                $camera['password'] = $list[$index]['password'];
+            }
+            $list[$index] = $camera;
+        }
+        self::storeCameras($list);
+
+        return true;
+    }
+
+    /** Xóa một camera; được phép xóa hết (danh sách rỗng). @return bool false nếu không có camera đó */
+    public static function deleteCamera(string $id): bool
+    {
+        $id = strtolower(trim($id));
+        $list = self::cameras();
+        $remaining = array_values(array_filter($list, static fn (array $camera): bool => $camera['id'] !== $id));
+        if (count($remaining) === count($list)) {
+            return false;
+        }
+        self::storeCameras($remaining);
+
+        return true;
     }
 
     /** @return array<int, array<string, mixed>>|null */

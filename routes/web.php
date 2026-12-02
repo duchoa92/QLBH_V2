@@ -94,7 +94,8 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/settings/mail', [MailSettingsController::class, 'destroy'])->middleware('permission:settings.edit')->name('settings.mail.destroy');
     Route::post('/settings/mail/test', [MailSettingsController::class, 'test'])->middleware('permission:settings.edit')->name('settings.mail.test');
     Route::get('/settings/door-camera/status', [DoorCameraSettingsController::class, 'status'])->middleware('permission:settings.edit')->name('settings.door-camera.status');
-    Route::post('/settings/door-camera/key', [DoorCameraSettingsController::class, 'regenerateKey'])->middleware('permission:settings.edit')->name('settings.door-camera.key');
+    Route::post('/settings/cameras', [DoorCameraSettingsController::class, 'save'])->middleware('permission:settings.edit')->name('settings.cameras.save');
+    Route::delete('/settings/cameras/{camera}', [DoorCameraSettingsController::class, 'destroy'])->middleware('permission:settings.edit')->where('camera', '[a-z][a-z0-9_-]{1,63}')->name('settings.cameras.destroy');
     Route::post('/settings/door-camera/test', [DoorCameraSettingsController::class, 'test'])->middleware(['permission:settings.edit', 'throttle:12,1'])->name('settings.door-camera.test');
     Route::get('/settings/network/scan', [ServerNetworkController::class, 'scan'])->middleware('permission:settings.edit')->name('settings.network.scan');
     Route::get('/settings/network/remote-access', [ServerNetworkController::class, 'remoteAccess'])->middleware('permission:settings.edit')->name('settings.network.remote-access');

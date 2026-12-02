@@ -150,8 +150,8 @@ class CameraIntelligenceController extends Controller
         $authProblem = null;
         if (! $online && is_array($failure) && ($failure['at'] ?? 0) >= now()->timestamp - 300) {
             $authProblem = ($failure['status'] ?? 0) === 503
-                ? 'Worker camera đang gọi nhưng máy chủ chưa có khóa camera (hoặc không giải mã được, ví dụ khôi phục dữ liệu từ máy khác APP_KEY). Mở Cài đặt → Khách hàng → Camera cửa để tạo khóa, rồi cài lại worker bằng lệnh mới.'
-                : 'Worker camera gửi sai khóa X-Camera-Key (khóa đã đổi, ví dụ sau khi khôi phục sao lưu). Lấy lệnh cài mới ở Cài đặt → Khách hàng → Camera cửa và chạy lại trên máy chạy worker.';
+                ? 'Worker camera đang gọi nhưng máy chủ chưa có khóa camera (hoặc không giải mã được, ví dụ khôi phục dữ liệu từ máy khác APP_KEY). Bấm Lưu cài đặt ở mục Camera để hệ thống tạo khóa và nạp lại cấu hình.'
+                : 'Worker camera gửi sai khóa X-Camera-Key (khóa đã đổi, ví dụ sau khi khôi phục sao lưu). Bấm Lưu cài đặt ở mục Camera để nạp lại khóa; nếu vẫn lỗi, chạy lại trình cài camera trên máy chạy worker.';
         }
         $sources = DoorCameraAccess::publicCameras();
         $sourceSignature = collect($sources)->map(fn (array $camera) => implode('|', [

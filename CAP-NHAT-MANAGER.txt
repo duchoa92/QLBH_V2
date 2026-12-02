@@ -12,3 +12,8 @@ Neu cua so khong hien: chay tay  powershell -STA -ExecutionPolicy Bypass -File C
   2) Web > Cai dat > Camera: nut "Kiem tra camera & AI" o moi camera - bao chang nao loi (cai dat / dich vu AI / ket noi camera / hinh anh / nhan dien / xem truc tiep) va cach sua.
   Sau khi chep de: bam "Bao tri > Xoa cache" va "Bao tri > Build lai giao dien (Node.js + npm)" trong QLBH Manager de nut moi hien tren web.
   3) install-windows-frankenphp.ps1: dung tien trinh dang khoa thu muc bin, tu them loai tru Windows Defender, bao ro khi php.exe bi diet virus xoa.
+
+- Ban nay (tu cai "tro giup" cung Manager): QLBH Manager tu cai va tu cap nhat tac vu "QLBH Helper" (doi IP, khoi dong lai, tat may tu Web > Cai dat > Mang & may chu) ngay khi mo bang QLBH-Manager.bat (chon Yes). Khong can bam dup cai-tro-giup-windows.bat nua (file nay van dung duoc neu muon cai tay). "Kiem tra & tu sua loi" cung kiem tra va tu cai lai tro giup neu thieu/cu.
+  Sau khi chep de: thoat Manager (khay he thong > Thoat) roi mo lai QLBH-Manager.bat, doi vai giay, vao web bam "Thu lai".
+
+- Ban nay (truy cap tu xa trong Manager): them dong "Truy cap tu xa" va nut "Bat truy cap tu xa" / "Tat truy cap tu xa" (Tailscale Funnel). Nut tu cai Tailscale (winget) neu thieu, mo trinh duyet de dang nhap Tailscale, bat Funnel va hien dia chi https://...ts.net ngay trong o "Dia chi truy cap". Chi bat khi web da o che do "Chay that" (APP_ENV=production, APP_DEBUG=false). Neu Tailscale yeu cau duyet quyen Funnel, Manager mo trang duyet (chi mot lan). Lan sau Funnel tu giu (--bg), khong can bam lai.

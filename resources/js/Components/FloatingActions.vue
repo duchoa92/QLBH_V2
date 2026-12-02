@@ -5,6 +5,7 @@ import { AlertTriangle, LayoutGrid, Power, RotateCw, Search, X } from 'lucide-vu
 import { Link } from '@inertiajs/vue3'
 import { diskAlertCollapsedLevel, setDiskAlertCollapsed } from '@/Stores/diskAlert'
 import { collapsedAlerts, expandAlert } from '@/Stores/systemAlerts'
+import { dashboardNoticeState, setNoticeBannerCollapsed } from '@/Stores/noticeBanner'
 import { floatingActionsCount, floatingActionsTarget } from '@/Stores/floatingActions'
 import { openGlobalSearchDialog } from '@/Stores/globalSearch'
 import ServerPowerDialog from '@/Components/ServerPowerDialog.vue'
@@ -145,10 +146,46 @@ const alerts = computed(() => {
     if (network && collapsedAlerts.network === network.title) {
         list.push({ id: 'network', level: 'warning', text: network.title, link: route('settings.index', { section: 'network' }), linkText: 'Xử lý', restore: () => expandAlert('network') })
     }
+    // Thông báo ở Tổng quan (nhắc chi phí, ngưỡng doanh thu, việc cần làm) khi banner đã thu gọn.
+    // Chỉ liệt kê 4 dòng đầu; "việc cần làm" hiện trong bảng nhưng không làm nút nhấp nháy (đã có trên chuông).
+    if (dashboardNoticeState.collapsed && dashboardNoticeState.items.length) {
+        const items = dashboardNoticeState.items
+        for (const item of items.slice(0, 4)) {
+            list.push({ id: `notice:${item.key}`, kind: 'notice', level: item.urgent ? 'danger' : (item.kind === 'todo' ? 'info' : 'warning'), text: item.title, link: item.url, linkText: 'Xem', restore: () => setNoticeBannerCollapsed(false) })
+        }
+        if (items.length > 4) {
+            list.push({ id: 'notice:more', kind: 'notice', level: 'info', text: `Còn ${items.length - 4} thông báo khác ở Tổng quan`, link: null, linkText: '', restore: () => setNoticeBannerCollapsed(false) })
+        }
+    }
     return list
 })
-const hasAlert = computed(() => alerts.value.length > 0)
+// Số cảnh báo thật (không tính "việc cần làm" và dòng "còn N thông báo khác") dùng cho huy hiệu, nhấp nháy và gợi ý.
+const alertCount = computed(() => alerts.value.filter(item => item.kind !== 'notice').length
+    + (dashboardNoticeState.collapsed ? dashboardNoticeState.items.filter(item => item.kind !== 'todo').length : 0))
+const hasAlert = computed(() => alertCount.value > 0)
 const diskDanger = computed(() => alerts.value.some(item => item.level === 'danger'))
+
+// Thỉnh thoảng hiện lời nhắc cạnh nút khi đang có cảnh báo đã thu gọn: "Bạn có N cảnh báo".
+const hintVisible = ref(false)
+let hintHideTimer = null
+let hintStartTimer = null
+let hintLoop = null
+const showHint = () => {
+    if (!hasAlert.value || open.value || dragging.value || document.hidden) return
+    hintVisible.value = true
+    clearTimeout(hintHideTimer)
+    hintHideTimer = setTimeout(() => { hintVisible.value = false }, 6000)
+}
+watch(open, (value) => { if (value) hintVisible.value = false })
+watch(alertCount, (count, previous) => {
+    if (count === 0) { hintVisible.value = false; return }
+    if (count > previous) { clearTimeout(hintStartTimer); hintStartTimer = setTimeout(showHint, 1200) }
+})
+onMounted(() => {
+    hintLoop = setInterval(showHint, 60000)
+    hintStartTimer = setTimeout(showHint, 2500)
+})
+onBeforeUnmount(() => { clearInterval(hintLoop); clearTimeout(hintHideTimer); clearTimeout(hintStartTimer) })
 const openSearch = () => { open.value = false; openGlobalSearchDialog() }
 
 // Khởi động lại / tắt máy chủ: biểu tượng gọn trong bảng chức năng, chỉ hiện cho người có quyền chỉnh Cài đặt.
@@ -185,7 +222,7 @@ const panelClass = computed(() => [
                 @click="onPanelClick"
             >
                 <div v-if="alerts.length" class="floating-actions__alerts">
-                    <div v-for="item in alerts" :key="item.id" class="floating-actions__alert" :class="item.level === 'danger' ? 'is-danger' : 'is-warning'" role="alert">
+                    <div v-for="item in alerts" :key="item.id" class="floating-actions__alert" :class="item.level === 'danger' ? 'is-danger' : item.level === 'info' ? 'is-info' : 'is-warning'" role="alert">
                         <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
                         <span class="floating-actions__alert-text">{{ item.text }}</span>
                         <Link v-if="item.link" :href="item.link" class="floating-actions__alert-link">{{ item.linkText }}</Link>
@@ -221,8 +258,14 @@ const panelClass = computed(() => [
             <span class="floating-actions__ring" />
             <LayoutGrid class="floating-actions__icon floating-actions__icon--menu" />
             <X class="floating-actions__icon floating-actions__icon--close" />
-            <span v-if="hasAlert && !open" class="floating-actions__badge" aria-hidden="true">{{ alerts.length }}</span>
+            <span v-if="hasAlert && !open" class="floating-actions__badge" aria-hidden="true">{{ alertCount }}</span>
         </button>
+
+        <Transition name="fa-fade">
+            <div v-if="hintVisible && !open" class="floating-actions__hint" :class="alignRight ? 'is-left' : 'is-right'" role="status">
+                Bạn có {{ alertCount }} cảnh báo
+            </div>
+        </Transition>
     </div>
 
     <ServerPowerDialog v-if="powerAction" :action="powerAction" @close="powerAction = null" />
@@ -322,6 +365,14 @@ const panelClass = computed(() => [
 .floating-actions__alert { display: flex; align-items: center; gap: 0.375rem; border-radius: 0.625rem; border: 1px solid; padding: 0.3rem 0.5rem; font-size: 0.6875rem; line-height: 1rem; white-space: normal; }
 .floating-actions__alert.is-warning { border-color: #fcd34d; background: #fffbeb; color: #78350f; }
 .floating-actions__alert.is-danger { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
+.floating-actions__alert.is-info { border-color: #bfdbfe; background: #eff6ff; color: #1e3a8a; }
+.floating-actions__hint {
+    position: absolute; top: 50%; transform: translateY(-50%); white-space: nowrap; pointer-events: none;
+    border-radius: 0.75rem; background: #1e293b; color: #fff; padding: 0.4rem 0.75rem; font-size: 0.75rem; font-weight: 600;
+    box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.45);
+}
+.floating-actions__hint.is-left { right: calc(100% + 0.625rem); }
+.floating-actions__hint.is-right { left: calc(100% + 0.625rem); }
 .floating-actions__alert-text { min-width: 0; flex: 1; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .floating-actions__alert-link, .floating-actions__alert-restore { flex-shrink: 0; border-radius: 0.375rem; padding: 0.125rem 0.4rem; font-weight: 700; font-size: 0.625rem; background: rgba(0, 0, 0, 0.07); color: inherit; }
 .floating-actions__alert-link { color: #fff; background: #d97706; }

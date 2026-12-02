@@ -1,9 +1,10 @@
 <script setup>
 import { useAutoRefresh } from '@/Composables/useAutoRefresh'
 import { onLiveChange } from '@/Services/liveSync'
-import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { Link } from '@inertiajs/vue3'
 import AdminLayout from '@/Layouts/AdminLayout.vue'
+import { noticeBannerSaved, setNoticeBannerCollapsed, dashboardNoticeState } from '@/Stores/noticeBanner'
 
 // Icons
 import {
@@ -17,6 +18,7 @@ import {
     Wrench,
     ChevronRight,
     ChevronLeft,
+    ChevronUp,
     BellRing,
     ChevronDown,
     Check,
@@ -95,6 +97,8 @@ const props = defineProps({
     },
     expenseReminders: { type: Array, default: () => [] },
     todos: { type: Array, default: () => [] },
+    taxRevenueAlert: { type: Object, default: null },
+    noticeSettings: { type: Object, default: () => ({ default_collapsed: false }) },
 })
 
 // Formatting helper
@@ -140,9 +144,37 @@ const notices = computed(() => {
         cta: 'Xem danh sách',
         urgent: false,
     }))
-    // Việc khẩn (quá hạn / đến hạn hôm nay) lên trước, sau đó là việc cần làm, cuối cùng là nhắc sắp đến hạn.
-    return [...expenses.filter(item => item.urgent), ...todos, ...expenses.filter(item => !item.urgent)]
+    const alert = props.taxRevenueAlert
+    const tax = alert && (alert.state === 'near' || alert.state === 'exceeded') ? [{
+        key: `tax-revenue-${alert.period}-${alert.period_key}-${alert.state}`,
+        kind: 'tax',
+        tone: alert.state === 'exceeded' ? 'rose' : 'amber',
+        label: `${alert.state === 'exceeded' ? 'Đã vượt ngưỡng doanh thu' : 'Sắp đến ngưỡng doanh thu'} ${alert.period_name}`,
+        title: `${alert.subject} đã đạt ${formatMoney(alert.revenue)} (${alert.percent}% ngưỡng)`,
+        detail: [
+            alert.state === 'exceeded'
+                ? `Ngưỡng ${alert.period_name} ${formatMoney(alert.threshold)} · đã vượt ${formatMoney(alert.over)}`
+                : `Ngưỡng ${alert.period_name} ${formatMoney(alert.threshold)} · còn ${formatMoney(alert.remaining)} nữa là chạm ngưỡng`,
+            alert.period !== 'year' ? `cả năm đã đạt ${alert.year_percent}% ngưỡng năm` : '',
+        ].filter(Boolean).join(' · '),
+        badge: alert.state === 'exceeded' ? 'Đã vượt ngưỡng' : `${alert.percent}%`,
+        url: '/tax-declaration',
+        cta: 'Xem kê khai thuế',
+        urgent: alert.state === 'exceeded',
+    }] : []
+    // Việc khẩn (vượt ngưỡng / quá hạn / đến hạn hôm nay) lên trước, sau đó là sắp chạm ngưỡng và việc cần làm, cuối cùng là nhắc sắp đến hạn.
+    return [
+        ...tax.filter(item => item.urgent),
+        ...expenses.filter(item => item.urgent),
+        ...tax.filter(item => !item.urgent),
+        ...todos,
+        ...expenses.filter(item => !item.urgent),
+    ]
 })
+
+// Thanh tiến độ so với ngưỡng doanh thu (chỉ hiện khi đã bật và đặt ngưỡng).
+const taxBarClass = computed(() => props.taxRevenueAlert?.state === 'exceeded' ? 'bg-rose-500' : props.taxRevenueAlert?.state === 'near' ? 'bg-amber-500' : 'bg-blue-500')
+const taxTextClass = computed(() => props.taxRevenueAlert?.state === 'exceeded' ? 'text-rose-600' : props.taxRevenueAlert?.state === 'near' ? 'text-amber-600' : 'text-slate-500')
 
 const noticeIndex = ref(0)
 const noticePaused = ref(false)
@@ -158,6 +190,19 @@ onMounted(() => {
     noticeTimer = setInterval(() => { if (!noticePaused.value) moveNotice(1) }, 5000)
 })
 onBeforeUnmount(() => clearInterval(noticeTimer))
+
+/*
+|--------------------------------------------------------------------------
+| Ẩn banner: thông báo gộp vào nút chức năng nổi (FloatingActions), không tạo nút riêng
+|--------------------------------------------------------------------------
+*/
+const noticesCollapsed = computed(() => noticeBannerSaved.value ?? Boolean(props.noticeSettings?.default_collapsed))
+const hideNotices = () => setNoticeBannerCollapsed(true)
+watch([notices, noticesCollapsed], () => {
+    dashboardNoticeState.collapsed = noticesCollapsed.value
+    dashboardNoticeState.items = notices.value.map(({ key, kind, title, url, urgent }) => ({ key, kind, title, url, urgent }))
+}, { immediate: true })
+onBeforeUnmount(() => { dashboardNoticeState.collapsed = false; dashboardNoticeState.items = [] })
 
 /*
 |--------------------------------------------------------------------------
@@ -367,7 +412,7 @@ const doughnutChartOptions = {
 }
 
 // Tự cập nhật khi dữ liệu đổi (do bất kỳ ai), giữ cuộn và trạng thái.
-useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments', 'customers'], keys: ['stats', 'topDebtors', 'recentOrders', 'revenueChart', 'revenueBreakdown', 'expenseReminders', 'todos'] })
+useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments', 'customers'], keys: ['stats', 'topDebtors', 'recentOrders', 'revenueChart', 'revenueBreakdown', 'expenseReminders', 'todos', 'taxRevenueAlert'] })
 </script>
 
 <template>
@@ -376,7 +421,7 @@ useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments',
 
             <!-- Thông báo nổi bật: tự chuyển qua từng mục, dừng khi rê chuột vào -->
             <section
-                v-if="currentNotice"
+                v-if="currentNotice && !noticesCollapsed"
                 class="overflow-hidden rounded-2xl bg-gradient-to-r text-white shadow-lg transition-colors duration-500"
                 :class="noticeTone.bar"
                 @mouseenter="noticePaused = true"
@@ -404,6 +449,13 @@ useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments',
                             <Link :href="currentNotice.url" class="inline-flex shrink-0 items-center gap-1 rounded-xl bg-white/95 px-3 py-1.5 text-sm font-bold text-slate-800 shadow-sm transition hover:bg-white">
                                 {{ currentNotice.cta }}<ChevronRight :size="16" />
                             </Link>
+                            <button
+                                type="button"
+                                class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/20 text-white transition hover:bg-white/30"
+                                title="Ẩn thông báo (gộp vào nút chức năng)"
+                                aria-label="Ẩn thông báo"
+                                @click="hideNotices"
+                            ><ChevronUp :size="18" /></button>
                         </div>
                     </div>
                 </Transition>
@@ -447,6 +499,20 @@ useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments',
                             <ArrowUpRight v-if="stats.revenueChangePercent >= 0" :size="15" />
                             <ArrowDownRight v-else :size="15" />
                             <span>{{ stats.revenueChangePercent >= 0 ? '+' : '' }}{{ stats.revenueChangePercent }}% so với hôm qua</span>
+                        </div>
+
+                        <!-- Tiến độ so với ngưỡng doanh thu đã đặt -->
+                        <div v-if="taxRevenueAlert" class="mt-3">
+                            <div class="flex items-center justify-between gap-2 text-[11px] font-semibold" :class="taxTextClass">
+                                <span class="min-w-0 truncate">{{ taxRevenueAlert.subject }}: {{ formatMoney(taxRevenueAlert.revenue) }} / {{ formatMoney(taxRevenueAlert.threshold) }}</span>
+                                <span class="shrink-0">{{ taxRevenueAlert.percent }}%</span>
+                            </div>
+                            <div v-if="taxRevenueAlert.period !== 'year'" class="mt-0.5 text-[10px] text-slate-400">
+                                Ngưỡng {{ taxRevenueAlert.period_name }} chia từ ngưỡng năm {{ formatMoney(taxRevenueAlert.year_threshold) }} · cả năm {{ taxRevenueAlert.year_percent }}%
+                            </div>
+                            <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                                <div class="h-full rounded-full transition-all duration-500" :class="taxBarClass" :style="{ width: Math.min(100, taxRevenueAlert.percent) + '%' }"></div>
+                            </div>
                         </div>
                     </div>
                 </div>

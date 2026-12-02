@@ -220,6 +220,15 @@ function Get-StatusSnapshot {
             foreach ($ip in $ips) { $urls += "https://$ip$suffix   (camera/điện thoại)" }
         }
     }
+    # Truy cập từ xa (Tailscale Funnel)
+    $ui.Remote = 'enable'
+    $ri = Get-Cached 'remote' 20 { Get-RemoteInfo }
+    switch ($ri.State) {
+        'none' { $rows['remote'] = @('Gray', 'Chưa bật (Tailscale Funnel). Bấm "Bật truy cập từ xa" để dùng ngoài cửa hàng.'); $ui.Remote = 'enable' }
+        'login' { $rows['remote'] = @('DarkOrange', 'Tailscale chưa đăng nhập. Bấm "Bật truy cập từ xa" rồi đăng nhập trong trình duyệt.'); $ui.Remote = 'enable' }
+        'off' { $rows['remote'] = @('Gray', 'Đã có Tailscale nhưng Funnel đang tắt.'); $ui.Remote = 'enable' }
+        'on' { $rows['remote'] = @('SeaGreen', "Đang bật: $($ri.Url)"); $ui.Remote = 'disable'; $urls += "$($ri.Url)   (truy cập từ xa)" }
+    }
     # MySQL
     $svc = Get-Service -Name QLBHMySQL -ErrorAction SilentlyContinue
     $dbPort = Get-EnvValue 'DB_PORT'; if (-not $dbPort) { $dbPort = '3306' }
@@ -313,6 +322,86 @@ function Get-StatusSnapshot {
     if ($rows['web'][0] -eq 'SeaGreen' -and $rows['mysql'][0] -eq 'SeaGreen') { $overall = 'SeaGreen' }
     elseif ($rows['web'][0] -eq 'Firebrick' -or $rows['mysql'][0] -eq 'Firebrick') { $overall = 'Firebrick' }
     return [pscustomobject]@{ Stamp = [guid]::NewGuid().ToString(); Rows = $rows; Urls = ($urls -join "`r`n"); Overall = $overall; Tip = ('QLBH - Web: ' + $rows['web'][1]); Ui = $ui; Next = $next }
+}
+
+# ---------- Truy cập từ xa (Tailscale Funnel): điện thoại / máy ngoài cửa hàng vào được qua https://ten-may.ten-tailnet.ts.net ----------
+function Get-TailscaleExe {
+    foreach ($p in @((Join-Path ([string] $env:ProgramFiles) 'Tailscale\tailscale.exe'), 'C:\Program Files (x86)\Tailscale\tailscale.exe')) { if (Test-Path -LiteralPath $p) { return $p } }
+    return $null
+}
+# Chạy tailscale.exe có giới hạn thời gian (tránh treo Manager). Trả về @{ Code; Out }.
+function Invoke-Tailscale([string[]] $ArgList, [int] $TimeoutSec = 6) {
+    $exe = Get-TailscaleExe
+    if (-not $exe) { return @{ Code = -1; Out = 'Chưa cài Tailscale' } }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $exe; $psi.Arguments = (($ArgList | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')
+    $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $so = $proc.StandardOutput.ReadToEndAsync(); $se = $proc.StandardError.ReadToEndAsync()
+    if (-not $proc.WaitForExit($TimeoutSec * 1000)) { try { $proc.Kill() } catch { }; return @{ Code = -2; Out = ($so.Result + ' ' + $se.Result).Trim() } }
+    return @{ Code = $proc.ExitCode; Out = ($so.Result + "`n" + $se.Result).Trim() }
+}
+# State: none (chưa cài Tailscale) | login (chưa đăng nhập) | off (đã đăng nhập, Funnel chưa bật) | on (Funnel đang bật) ; Url = địa chỉ https công khai
+function Get-RemoteInfo {
+    $r = [pscustomobject]@{ State = 'none'; Url = $null; Detail = '' }
+    if (-not (Get-TailscaleExe)) { return $r }
+    $st = Invoke-Tailscale @('status', '--json') 6
+    $backend = ''; $dns = ''
+    try { $j = $st.Out | ConvertFrom-Json; $backend = [string] $j.BackendState; $dns = ([string] $j.Self.DNSName).TrimEnd('.') } catch { }
+    if ($backend -ne 'Running') { $r.State = 'login'; $r.Detail = $backend; return $r }
+    $fn = Invoke-Tailscale @('funnel', 'status') 5
+    $m = [regex]::Match([string] $fn.Out, 'https://[a-zA-Z0-9.-]+\.ts\.net')
+    if ($fn.Code -eq 0 -and $m.Success) { $r.State = 'on'; $r.Url = $m.Value; return $r }
+    $r.State = 'off'; if ($dns) { $r.Url = "https://$dns" }
+    return $r
+}
+function Enable-RemoteAccess {
+    $script:LogComp = 'remote'
+    if (-not (Test-QlbhAdmin)) { Fail-Comp 'remote' 'Không thể thực hiện: cần quyền Administrator (mở bằng QLBH-Manager.bat).'; return }
+    $state = Get-QlbhState
+    if (-not $state) { Fail-Comp 'remote' 'Chưa cài web. Bấm "Cài web" trước.'; return }
+    if ((Get-EnvValue 'APP_DEBUG') -match '^(1|true|yes|on)$' -or (Get-EnvValue 'APP_ENV') -ne 'production') {
+        Fail-Comp 'remote' 'Chỉ bật truy cập từ xa ở chế độ chạy thật. Tick "Chạy thật" ở dòng Cài đặt web, bấm Áp dụng, rồi thử lại.'; return
+    }
+    $ts = Get-TailscaleExe
+    if (-not $ts) {
+        if (-not (Test-Internet)) { Fail-Comp 'remote' 'Cần Internet để tải Tailscale.'; return }
+        $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+        if (-not $winget) { Fail-Comp 'remote' 'Máy không có winget. Tải Tailscale tại https://tailscale.com/download rồi bấm lại.'; return }
+        Set-Comp 'remote' 'working' 'Đang cài Tailscale (winget) ...'
+        [void](Invoke-NativeLogged $winget.Source @('install', '--id', 'Tailscale.Tailscale', '-e', '--silent', '--accept-package-agreements', '--accept-source-agreements'))
+        $ts = Get-TailscaleExe
+        if (-not $ts) { Fail-Comp 'remote' 'Cài Tailscale xong nhưng không tìm thấy tailscale.exe.'; return }
+        Log '  ⚙ Đã cài Tailscale.' 'RoyalBlue'
+    }
+    $info = Get-RemoteInfo
+    if ($info.State -eq 'login') {
+        Set-Comp 'remote' 'working' 'Đang chờ đăng nhập Tailscale (trình duyệt sẽ mở) ...'
+        $up = Invoke-Tailscale @('up', '--unattended', '--timeout=15s') 25
+        $login = [regex]::Match([string] $up.Out, 'https://login\.tailscale\.com/\S+')
+        if ($login.Success) { Log "Đăng nhập Tailscale tại: $($login.Value)" 'Black'; try { Start-Process $login.Value } catch { } }
+        $deadline = (Get-Date).AddMinutes(4)
+        while ((Get-Date) -lt $deadline) { Start-Sleep -Seconds 3; if ((Get-RemoteInfo).State -ne 'login') { break } }
+        if ((Get-RemoteInfo).State -eq 'login') { Fail-Comp 'remote' 'Chưa đăng nhập Tailscale (hết 4 phút). Đăng nhập trong trình duyệt vừa mở rồi bấm lại.'; return }
+        Log '  ✓ Đã đăng nhập Tailscale.' 'DarkGreen'
+    }
+    Set-Comp 'remote' 'working' 'Đang bật Funnel ...'
+    $fn = Invoke-Tailscale @('funnel', '--bg', [string] $state.port) 30
+    $approve = [regex]::Match([string] $fn.Out, 'https://login\.tailscale\.com/\S+')
+    if ($approve.Success) {
+        Log "Tailscale cần bạn cho phép Funnel (một lần): $($approve.Value)" 'DarkOrange'; try { Start-Process $approve.Value } catch { }
+        Fail-Comp 'remote' 'Cần duyệt quyền Funnel trong trang Tailscale vừa mở, rồi bấm lại.'; return
+    }
+    $now = Get-RemoteInfo
+    if ($now.State -eq 'on') { Log "  ✓ Truy cập từ xa đã bật: $($now.Url)" 'DarkGreen'; Clear-Comp 'remote' }
+    else { Fail-Comp 'remote' ('Không bật được Funnel. Kiểm tra quyền Funnel, MagicDNS và HTTPS trong Tailscale Admin Console. ' + (([string] $fn.Out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1))) }
+    Request-Refresh
+}
+function Disable-RemoteAccess {
+    $script:LogComp = 'remote'
+    $r = Invoke-Tailscale @('funnel', 'reset') 15
+    if ($r.Code -eq 0) { Log '  ✓ Đã tắt truy cập từ xa (Funnel).' 'DarkGreen'; Clear-Comp 'remote' } else { Fail-Comp 'remote' ('Không tắt được Funnel: ' + $r.Out) }
+    Request-Refresh
 }
 
 # ---------- web ----------
@@ -679,6 +768,44 @@ function Repair-ByRule([string] $Id) {
     }
 }
 
+# ---------- Trợ giúp hệ thống (QLBH Helper): đổi IP / khởi động lại / tắt máy từ trang Cài đặt > Mạng & máy chủ ----------
+# Manager chạy bằng quyền Administrator nên tự cài và tự cập nhật trợ giúp, người dùng không cần bấm cai-tro-giup-windows.bat.
+function Get-HelperStatus {
+    $base = Join-Path $env:ProgramData 'QLBH'
+    $r = [pscustomobject]@{ Ok = $false; Reason = '' }
+    $task = Get-ScheduledTask -TaskName 'QLBH Helper' -ErrorAction SilentlyContinue
+    if (-not $task) { $r.Reason = "chưa có tác vụ 'QLBH Helper'"; return $r }
+    foreach ($n in 'windows-network.ps1', 'windows-helper.ps1') {
+        $src = Join-Path $script:Root "scripts\$n"; $dst = Join-Path $base "bin\$n"
+        if (-not (Test-Path -LiteralPath $dst)) { $r.Reason = "thiếu $dst"; return $r }
+        if ((Test-Path -LiteralPath $src) -and ((Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash)) { $r.Reason = "$n đã cũ so với bản trong thư mục QLBH"; return $r }
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $base 'inbox'))) { $r.Reason = 'thiếu thư mục inbox'; return $r }
+    $appDir = Join-Path $base 'app_dir.txt'
+    if (-not (Test-Path -LiteralPath $appDir) -or (([IO.File]::ReadAllText($appDir)).Trim() -ne $script:Root.TrimEnd('\'))) { $r.Reason = 'app_dir.txt không khớp thư mục QLBH'; return $r }
+    if ($task.State -eq 'Disabled') { $r.Reason = 'tác vụ đang bị tắt'; return $r }
+    $r.Ok = $true
+    return $r
+}
+# Trả về $true khi trợ giúp đã sẵn sàng (đã có sẵn hoặc vừa tự cài). Không cần Internet.
+function Ensure-QlbhHelper {
+    $st = Get-HelperStatus
+    if ($st.Ok) {
+        if ((Get-ScheduledTask -TaskName 'QLBH Helper' -ErrorAction SilentlyContinue).State -ne 'Running') { try { Start-ScheduledTask -TaskName 'QLBH Helper' -ErrorAction Stop } catch { } }
+        return $true
+    }
+    if (-not (Test-QlbhAdmin)) { Log "Trợ giúp hệ thống chưa sẵn sàng ($($st.Reason)) nhưng Manager không chạy bằng Administrator nên chưa tự cài được. Mở lại bằng QLBH-Manager.bat (chọn Yes)." 'DarkOrange'; return $false }
+    $installer = Join-Path $script:Root 'scripts\install-windows-helper.ps1'
+    if (-not (Test-Path -LiteralPath $installer)) { Log "Thiếu file $installer, không cài được trợ giúp." 'Firebrick'; return $false }
+    Log "Đang tự cài trợ giúp hệ thống (đổi IP, khởi động lại, tắt máy từ web) - $($st.Reason) ..." 'RoyalBlue'
+    $out = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installer 2>&1 | Out-String
+    $code = $LASTEXITCODE
+    $after = Get-HelperStatus
+    if ($after.Ok) { Log "  ⚙ Đã tự cài trợ giúp hệ thống: trang Cài đặt > Mạng & máy chủ dùng được." 'RoyalBlue'; return $true }
+    Log ("Không cài được trợ giúp hệ thống (mã $code, $($after.Reason)): " + (($out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 3) -join ' | ')) 'Firebrick'
+    return $false
+}
+
 function Invoke-Doctor {
     $script:Problems = 0; $script:NeedWebRestart = $false; $script:MySqlRepairResult = $null
     $script:Todo = New-Object System.Collections.ArrayList
@@ -937,7 +1064,13 @@ function Invoke-Doctor {
                 $txt = [string] (($hb.Out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1))
                 if ($txt.Trim() -match '^\d+$' -and [int64] $txt.Trim() -lt 180) { Ok 'Lịch nền Laravel đang chạy (sao lưu tự động, nhắc việc)' } else { Warn "Lịch nền chưa có nhịp tim ($($txt.Trim())). Bấm Bảo trì > Khởi động lại tác vụ nền." }
             } else { Info "Chưa cài lịch nền (sao lưu tự động, nhắc nợ). Cần khi chạy thật: tick 'Chạy thật' > Áp dụng." }
-            if ((Get-EnvValue 'APP_ENV') -eq 'production' -and -not (Get-ScheduledTask -TaskName 'QLBH Helper' -ErrorAction SilentlyContinue)) { Warn "Chưa có tác vụ 'QLBH Helper' (đổi IP / khởi động lại máy từ trang Cài đặt). Tick 'Chạy thật' > Áp dụng để cài." }
+            Chk "trợ giúp hệ thống (đổi IP / khởi động lại máy từ trang Cài đặt)"; $hs = Get-HelperStatus
+            if ($hs.Ok) { Ok "Trợ giúp 'QLBH Helper' đã cài và đang dùng bản mới nhất" }
+            elseif (-not $admin) { Warn "Chưa có trợ giúp hệ thống ($($hs.Reason)). Mở Manager bằng QLBH-Manager.bat (chọn Yes) để tự cài." }
+            else {
+                Doing "Trợ giúp hệ thống chưa sẵn sàng ($($hs.Reason)), đang tự cài ..."
+                if (Ensure-QlbhHelper) { Fixed "cài trợ giúp hệ thống 'QLBH Helper'" } else { Bad "Không cài được trợ giúp 'QLBH Helper'." "Xem dòng đỏ trong Nhật ký. Chạy tay: powershell -ExecutionPolicy Bypass -File C:\QLBH\scripts\install-windows-helper.ps1" }
+            }
         } catch { Bad ('Lỗi khi kiểm tra web/CSDL: ' + $_.Exception.Message) }
 
         # ---- 9. Camera AI + nhật ký lỗi ----

@@ -9,6 +9,7 @@ use App\Models\Repair;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\SaleItemGift;
+use App\Support\RevenueAlert;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -113,9 +114,15 @@ class DashboardController extends Controller
                 'debtorCount' => $debtorCount,
             ],
 
-            'expenseReminders' => ExpenseController::dashboardReminders(),
+            'taxRevenueAlert' => RevenueAlert::evaluate(now()),
 
-            'todos' => $this->todos(),
+            'noticeSettings' => [
+                'default_collapsed' => RevenueAlert::flag('notice_banner_default_collapsed', false),
+            ],
+
+            'expenseReminders' => RevenueAlert::flag('notice_show_expenses', true) ? ExpenseController::dashboardReminders() : [],
+
+            'todos' => RevenueAlert::flag('notice_show_todos', true) ? $this->todos() : [],
 
             'topDebtors' => $topDebtors,
 

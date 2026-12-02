@@ -31,7 +31,7 @@ $script:History = New-Object 'System.Collections.Generic.List[object]'
 $script:HistSeq = 0; $script:OpId = 0; $script:CurOpId = 0; $script:CurOpTitle = ''; $script:LastErrText = ''; $script:SpinI = 0
 $script:HistFile = 'C:\ProgramData\QLBH\manager-history.log'
 $script:SnapRows = @{}; $script:RowShown = @{}
-$script:CompLabels = [ordered]@{ all = 'Tất cả'; web = 'Web (FrankenPHP)'; https = 'HTTPS LAN'; mysql = 'MySQL'; camera = 'Camera AI'; tasks = 'Tác vụ nền'; general = 'Hệ thống / chung' }
+$script:CompLabels = [ordered]@{ all = 'Tất cả'; web = 'Web (FrankenPHP)'; https = 'HTTPS LAN'; remote = 'Truy cập từ xa'; mysql = 'MySQL'; camera = 'Camera AI'; tasks = 'Tác vụ nền'; general = 'Hệ thống / chung' }
 function Get-LevelOf([string] $Color) { switch ($Color) { 'Firebrick' { return 'Lỗi' } 'DarkOrange' { return 'Cảnh báo' } 'DarkGreen' { return 'OK' } 'SeaGreen' { return 'OK' } 'RoyalBlue' { return 'Đang làm' } default { return 'Thông tin' } } }
 
 # ---------- luồng nền ----------
@@ -150,13 +150,13 @@ $form.Controls.Add($main)
 
 # Trạng thái (5 dòng + địa chỉ truy cập)
 $status = New-Object System.Windows.Forms.TableLayoutPanel
-$status.Dock = 'Fill'; $status.AutoSize = $true; $status.ColumnCount = 3; $status.RowCount = 6
+$status.Dock = 'Fill'; $status.AutoSize = $true; $status.ColumnCount = 3; $status.RowCount = 7
 [void] $status.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Absolute', 26)))
 [void] $status.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Absolute', 130)))
 [void] $status.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 100)))
 $script:dots = @{}; $script:texts = @{}; $script:caps = @{}
 $script:tip = New-Object System.Windows.Forms.ToolTip; $script:tip.AutoPopDelay = 20000; $script:tip.InitialDelay = 300
-$names = @(@('web', 'Web (FrankenPHP)'), @('https', 'HTTPS LAN'), @('mysql', 'MySQL'), @('camera', 'Camera AI'), @('tasks', 'Tác vụ nền'))
+$names = @(@('web', 'Web (FrankenPHP)'), @('https', 'HTTPS LAN'), @('remote', 'Truy cập từ xa'), @('mysql', 'MySQL'), @('camera', 'Camera AI'), @('tasks', 'Tác vụ nền'))
 for ($i = 0; $i -lt $names.Count; $i++) {
     [void] $status.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Absolute', 25)))
     $dot = New-Object System.Windows.Forms.Label; $dot.Text = '●'; $dot.ForeColor = [System.Drawing.Color]::Gray; $dot.Dock = 'Fill'; $dot.TextAlign = 'MiddleCenter'
@@ -171,7 +171,7 @@ for ($i = 0; $i -lt $names.Count; $i++) {
 [void] $status.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Absolute', 58)))
 $capUrl = New-Object System.Windows.Forms.Label; $capUrl.Text = 'Địa chỉ truy cập'; $capUrl.Dock = 'Fill'; $capUrl.TextAlign = 'TopLeft'; $capUrl.Font = $boldFont
 $script:txtUrls = New-Object System.Windows.Forms.TextBox; $script:txtUrls.Multiline = $true; $script:txtUrls.ReadOnly = $true; $script:txtUrls.Dock = 'Fill'; $script:txtUrls.ScrollBars = 'Vertical'
-$status.Controls.Add($capUrl, 1, 5); $status.Controls.Add($script:txtUrls, 2, 5)
+$status.Controls.Add($capUrl, 1, $names.Count); $status.Controls.Add($script:txtUrls, 2, $names.Count)
 $main.Controls.Add($status, 0, 0)
 
 # Khung "Bước tiếp theo" (hướng dẫn cấu hình cụ thể theo trạng thái hiện tại)
@@ -296,6 +296,12 @@ function Click-Https {
         'share' { Copy-PhoneLink }
     }
 }
+function Click-Remote {
+    switch ($script:Ui.Remote) {
+        'enable' { Start-Action 'Bật truy cập từ xa' 'Enable-RemoteAccess' 'remote' 'Đang bật truy cập từ xa ...' }
+        'disable' { if (Confirm-Box 'Tắt truy cập từ xa? Điện thoại/máy ngoài cửa hàng sẽ không vào được nữa (trong cửa hàng vẫn dùng bình thường).' 'Warning') { Start-Action 'Tắt truy cập từ xa' 'Disable-RemoteAccess' 'remote' 'Đang tắt truy cập từ xa ...' } }
+    }
+}
 function Click-Camera {
     switch ($script:Ui.Camera) {
         'install' { Start-Action 'Cài Camera AI' 'Invoke-InstallCamera' 'camera' 'Đang cài Camera AI ...' }
@@ -329,6 +335,7 @@ $rowCtl = New-Row 'Điều khiển:'
 $script:btnWeb = Add-Btn $rowCtl 'Web' { Click-Web } $true 150
 $script:btnMySql = Add-Btn $rowCtl 'MySQL' { Click-MySql } $true 150
 $script:btnHttps = Add-Btn $rowCtl 'HTTPS' { Click-Https } $true 190
+$script:btnRemote = Add-Btn $rowCtl 'Truy cập từ xa' { Click-Remote } $true 190
 $script:btnCamera = Add-Btn $rowCtl 'Camera AI' { Click-Camera } $true 170
 $script:btnOpen = Add-Btn $rowCtl 'Mở trang web' { Open-Browser '/' } $false 110
 $main.Controls.Add($rowCtl, 0, 3)
@@ -384,13 +391,14 @@ function Update-StateButtons {
     $u = $script:Ui
     $idle = -not $script:Busy
     if (-not $u) {
-        foreach ($b in @($script:btnWeb, $script:btnMySql, $script:btnHttps, $script:btnCamera, $script:btnOpen, $script:btnNext, $script:btnInstall)) { $b.Enabled = $false }
+        foreach ($b in @($script:btnWeb, $script:btnMySql, $script:btnHttps, $script:btnRemote, $script:btnCamera, $script:btnOpen, $script:btnNext, $script:btnInstall)) { $b.Enabled = $false }
         $script:btnDoctor.Enabled = $idle
         return
     }
     $script:btnWeb.Text = switch ($u.Web) { 'install' { '⚙  Cài web' } 'start' { '▶  Chạy web' } 'stop' { '■  Dừng web' } 'conflict' { '⚠  Giải phóng cổng web' } default { 'Web' } }
     $script:btnMySql.Text = switch ($u.MySql) { 'install' { '⚙  Cài MySQL' } 'start' { '▶  Bật MySQL' } 'stop' { '■  Dừng MySQL' } default { 'MySQL' } }
     $script:btnHttps.Text = switch ($u.Https) { 'enable' { '↑  Bật HTTPS' } 'update' { '↻  Cập nhật HTTPS' } 'export' { '↑  Xuất chứng chỉ' } 'share' { '⧉  Chép link điện thoại' } default { 'HTTPS' } }
+    $script:btnRemote.Text = switch ($u.Remote) { 'disable' { '■  Tắt truy cập từ xa' } default { '☁  Bật truy cập từ xa' } }
     $script:btnCamera.Text = switch ($u.Camera) { 'install' { '⚙  Cài Camera AI' } 'start' { '▶  Chạy Camera AI' } 'stop' { '■  Dừng Camera AI' } 'settings' { '⚙  Bật trong Cài đặt' } default { 'Camera AI' } }
     $script:btnLog.Text = if ($u.Log -eq 'view') { "⚠  Xem lỗi mới nhất ($($u.ErrCount))" } else { 'Mở laravel.log' }
     $script:btnInstall.Text = if ($u.HasState) { 'Áp dụng cổng / cập nhật FrankenPHP' } else { 'Cài web (FrankenPHP)' }
@@ -398,6 +406,7 @@ function Update-StateButtons {
     $script:btnMySql.Enabled = $idle
     # "Chép link điện thoại" và "Bật trong Cài đặt" không chạy việc nền nên dùng được cả khi đang bận
     $script:btnHttps.Enabled = $u.HasState -and ($idle -or $u.Https -eq 'share')
+    $script:btnRemote.Enabled = $u.HasState -and $idle -and $u.Admin
     $script:btnCamera.Enabled = ($u.Camera -ne 'none') -and ($idle -or $u.Camera -eq 'settings')
     $script:btnOpen.Enabled = [bool] $u.WebOpen
     $script:btnDoctor.Enabled = $idle
@@ -625,7 +634,7 @@ $form.Add_Shown({
     $s = Get-QlbhState; if ($s) { $script:nudPort.Value = [int] $s.port }
     Update-StateButtons
     Log 'QLBH Server Manager sẵn sàng. Mỗi dòng trạng thái ở trên báo trực tiếp: đang kiểm tra / đang mở / không thể chạy / lỗi kèm mã. Bấm vào một dòng (hoặc nút "Nhật ký") để xem chi tiết tác vụ và lỗi. Thu nhỏ hoặc đóng cửa sổ sẽ chuyển xuống khay hệ thống.' 'Black'
-    $script:StatusWorker = New-Worker 'while ($Sync.Run) { try { $ex = $Sync.Explicit; $Sync.Explicit = $false; if ($ex) { $Sync.Checking = $true }; $Sync.Status = Get-StatusSnapshot; $Sync.Checking = $false } catch { $Sync.Checking = $false; $m = $_.Exception.Message; if ($m -ne $script:LastStatusErr) { $script:LastStatusErr = $m; Log (''Lỗi cập nhật trạng thái: '' + $m) ''Firebrick'' } }; for ($i = 0; $i -lt 20 -and $Sync.Run -and -not $Sync.Refresh; $i++) { Start-Sleep -Milliseconds 250 }; $Sync.Refresh = $false }'
+    $script:StatusWorker = New-Worker 'try { [void](Ensure-QlbhHelper) } catch { Log (''Lỗi tự cài trợ giúp: '' + $_.Exception.Message) ''Firebrick'' }; while ($Sync.Run) { try { $ex = $Sync.Explicit; $Sync.Explicit = $false; if ($ex) { $Sync.Checking = $true }; $Sync.Status = Get-StatusSnapshot; $Sync.Checking = $false } catch { $Sync.Checking = $false; $m = $_.Exception.Message; if ($m -ne $script:LastStatusErr) { $script:LastStatusErr = $m; Log (''Lỗi cập nhật trạng thái: '' + $m) ''Firebrick'' } }; for ($i = 0; $i -lt 20 -and $Sync.Run -and -not $Sync.Refresh; $i++) { Start-Sleep -Milliseconds 250 }; $Sync.Refresh = $false }'
     $uiTimer.Start()
 })
 $form.Add_FormClosed({

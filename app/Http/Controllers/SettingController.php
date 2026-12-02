@@ -83,6 +83,16 @@ class SettingController extends Controller
                 'pos_vat_used_enabled' => filter_var(setting('pos_vat_used_enabled', false), FILTER_VALIDATE_BOOLEAN),
                 'pos_vat_used_default' => filter_var(setting('pos_vat_used_default', false), FILTER_VALIDATE_BOOLEAN),
                 'pos_cost_price_suggestion_enabled' => filter_var(setting('pos_cost_price_suggestion_enabled', true), FILTER_VALIDATE_BOOLEAN),
+                'tax_revenue_alert_enabled' => filter_var(setting('tax_revenue_alert_enabled', false), FILTER_VALIDATE_BOOLEAN),
+                'tax_revenue_threshold' => max(0, (int) setting('tax_revenue_threshold', 0)),
+                'tax_revenue_warn_percent' => min(99, max(1, (int) setting('tax_revenue_warn_percent', 80))),
+                'tax_revenue_period' => in_array(setting('tax_revenue_period', 'year'), ['day', 'week', 'month', 'year'], true) ? setting('tax_revenue_period', 'year') : 'year',
+                'tax_revenue_source' => setting('tax_revenue_source', 'all') === 'bank' ? 'bank' : 'all',
+                'tax_revenue_accounts' => \App\Support\RevenueAlert::selectedAccounts(),
+                'notice_banner_default_collapsed' => filter_var(setting('notice_banner_default_collapsed', false), FILTER_VALIDATE_BOOLEAN),
+                'notice_bell_enabled' => filter_var(setting('notice_bell_enabled', true), FILTER_VALIDATE_BOOLEAN),
+                'notice_show_expenses' => filter_var(setting('notice_show_expenses', true), FILTER_VALIDATE_BOOLEAN),
+                'notice_show_todos' => filter_var(setting('notice_show_todos', true), FILTER_VALIDATE_BOOLEAN),
                 'work_shift_opening_count_enabled' => filter_var(setting('work_shift_opening_count_enabled', true), FILTER_VALIDATE_BOOLEAN),
                 'work_shift_auto_open_enabled' => filter_var(setting('work_shift_auto_open_enabled', true), FILTER_VALIDATE_BOOLEAN),
                 'customer_points_enabled' => filter_var(setting('customer_points_enabled', true), FILTER_VALIDATE_BOOLEAN),
@@ -124,8 +134,6 @@ class SettingController extends Controller
             'can_edit_settings' => $user?->can('settings.edit') ?? false,
             // Cấu hình email gửi đi (SMTP) cho quên mật khẩu; không bao gồm mật khẩu.
             'mail_settings' => $user?->can('settings.edit') ? MailSettings::forForm() : null,
-            // Khóa camera tự sinh + địa chỉ máy chủ để hiện lệnh cài worker (chỉ người được sửa cài đặt).
-            'door_camera' => $user?->can('settings.edit') ? DoorCameraSettingsController::info() : null,
             'can_manage_payment_accounts' => $user?->can('payment_accounts.manage') ?? false,
             'can_manage_inventory_settings' => $user?->can('units.manage') ?? false,
             'can_manage_backups' => $canManageBackups,
@@ -160,6 +168,17 @@ class SettingController extends Controller
             'pos_vat_used_enabled' => ['sometimes', 'boolean'],
             'pos_vat_used_default' => ['sometimes', 'boolean'],
             'pos_cost_price_suggestion_enabled' => ['sometimes', 'boolean'],
+            'tax_revenue_alert_enabled' => ['sometimes', 'boolean'],
+            'tax_revenue_threshold' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:1000000000000'],
+            'tax_revenue_warn_percent' => ['sometimes', 'integer', 'min:1', 'max:99'],
+            'tax_revenue_period' => ['sometimes', 'in:day,week,month,year'],
+            'tax_revenue_source' => ['sometimes', 'in:all,bank'],
+            'tax_revenue_accounts' => ['sometimes', 'nullable', 'array', 'max:20'],
+            'tax_revenue_accounts.*' => ['string', 'max:50'],
+            'notice_banner_default_collapsed' => ['sometimes', 'boolean'],
+            'notice_bell_enabled' => ['sometimes', 'boolean'],
+            'notice_show_expenses' => ['sometimes', 'boolean'],
+            'notice_show_todos' => ['sometimes', 'boolean'],
             'work_shift_opening_count_enabled' => ['sometimes', 'boolean'],
             'work_shift_auto_open_enabled' => ['sometimes', 'boolean'],
             'customer_points_enabled' => ['sometimes', 'boolean'],
@@ -339,6 +358,12 @@ class SettingController extends Controller
                 if (filled($value)) {
                     Setting::set($key, Crypt::encryptString((string) $value));
                 }
+            } elseif ($key === 'tax_revenue_accounts') {
+                // Danh sách số tài khoản được chọn; rỗng nghĩa là tính tất cả tài khoản.
+                Setting::set($key, json_encode(array_values(array_unique(array_filter(array_map('trim', (array) $value)))), JSON_UNESCAPED_UNICODE));
+            } elseif ($key === 'tax_revenue_threshold') {
+                // Để trống nghĩa là chưa đặt ngưỡng.
+                Setting::set($key, max(0, (int) $value));
             } elseif ($key !== 'bank_accounts') {
                 Setting::set($key, $value);
             }
@@ -515,6 +540,8 @@ class SettingController extends Controller
             'shop_name' => 'Tên cửa hàng',
             'currency_symbol' => 'Ký hiệu tiền',
             'inventory_alert_threshold' => 'Ngưỡng cảnh báo tồn kho',
+            'tax_revenue_threshold' => 'Ngưỡng doanh thu năm',
+            'tax_revenue_warn_percent' => 'Mức cảnh báo sớm',
             'stock_import_vat_rate' => 'Thuế suất VAT nhập hàng',
             'pos_vat_rate' => 'Thuế suất VAT bán hàng',
             'customer_points_amount_per_point' => 'Số tiền cho 1 điểm',

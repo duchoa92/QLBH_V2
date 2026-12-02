@@ -20,13 +20,13 @@ class DoorCameraKey
     {
         if (! DoorCameraAccess::hasKey()) {
             self::rememberFailure(503);
-            return response()->json(['message' => 'Chưa có khóa camera: mở Cài đặt → Khách hàng → Camera cửa để hệ thống tạo khóa.'], 503);
+            return response()->json(['message' => 'Chưa có khóa camera: bấm Lưu cài đặt ở mục Camera trong Cài đặt để hệ thống tạo khóa.'], 503);
         }
 
         if (! DoorCameraAccess::matches((string) $request->header('X-Camera-Key', ''))) {
             self::rememberFailure(401);
 
-            return response()->json(['message' => 'Khóa camera không hợp lệ (lấy lệnh cài mới ở Cài đặt → Khách hàng → Camera cửa).'], 401);
+            return response()->json(['message' => 'Khóa camera không hợp lệ: bấm Lưu cài đặt ở mục Camera trong Cài đặt để nạp lại khóa.'], 401);
         }
 
         return $next($request);

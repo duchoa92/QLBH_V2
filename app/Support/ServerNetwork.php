@@ -16,7 +16,7 @@ use Symfony\Component\Process\Process;
  *  - Ubuntu : dịch vụ systemd qlbh-ip-change / qlbh-reboot / qlbh-poweroff (sudoers chỉ cho phép đúng các lệnh start này).
  *             Cài bằng: sudo bash scripts/install-network-helper.sh (install-ubuntu.sh và update.sh tự chạy).
  *  - Windows: tác vụ "QLBH Helper" (SYSTEM) theo dõi thư mục %ProgramData%\QLBH\inbox.
- *             Cài bằng: scripts\install-windows-helper.ps1 (install-windows.ps1 tự chạy).
+ *             Cài bằng: scripts\install-windows-helper.ps1 (install-windows.ps1 và QLBH Manager tự chạy, Manager còn tự cập nhật khi script đổi).
  */
 class ServerNetwork
 {
@@ -53,7 +53,7 @@ class ServerNetwork
     public static function helperHint(): string
     {
         return self::isWindows()
-            ? 'Bấm đúp file cai-tro-giup-windows.bat trong thư mục QLBH, chọn Yes khi Windows hỏi quyền, rồi quay lại đây bấm Thử lại.'
+            ? 'Mở QLBH Manager trên máy chủ (QLBH-Manager.bat, chọn Yes): Manager tự cài trợ giúp trong vài giây. Rồi quay lại đây bấm Thử lại.'
             : 'Chạy một lần trên máy chủ: sudo bash scripts/install-network-helper.sh (hoặc scripts/update.sh).';
     }
 
@@ -62,7 +62,7 @@ class ServerNetwork
     {
         if (self::isWindows()) {
             if (! is_file(self::windowsScript()) || ! is_dir(self::inbox()) || ! is_writable(self::inbox())) {
-                return ['supported' => false, 'message' => 'Máy chủ chưa cài trợ giúp. Trên máy chủ, bấm đúp file cai-tro-giup-windows.bat trong thư mục QLBH và chọn Yes khi Windows hỏi quyền (chỉ làm một lần), rồi bấm Thử lại.'];
+                return ['supported' => false, 'message' => 'Máy chủ chưa cài trợ giúp. Hãy mở QLBH Manager trên máy chủ (bấm đúp QLBH-Manager.bat, chọn Yes): Manager sẽ tự cài trợ giúp trong vài giây, rồi bấm Thử lại. Nếu vẫn lỗi, bấm "Kiểm tra & tự sửa lỗi" trong Manager.'];
             }
 
             return ['supported' => true, 'message' => ''];

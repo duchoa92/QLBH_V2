@@ -3,6 +3,7 @@ import { useSilentRefresh } from '@/Composables/useSilentRefresh'
 import { onLiveChange } from '@/Services/liveSync'
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useForm } from '@inertiajs/vue3'
+import { toast } from 'vue-sonner'
 import { useConfirm } from '@/Composables/useConfirm'
 import AdminLayout from '@/Layouts/AdminLayout.vue'
 import PageHeader from '@/Components/UI/PageHeader.vue'
@@ -14,13 +15,12 @@ import LabelTemplateEditor from './LabelTemplateEditor.vue'
 import SettingSwitch from './SettingSwitch.vue'
 import SettingCollapse from './SettingCollapse.vue'
 import SettingBlock from './SettingBlock.vue'
-import DoorCameraSetup from './DoorCameraSetup.vue'
 import DoorCameraTest from './DoorCameraTest.vue'
 import CloudStorageSettings from './CloudStorageSettings.vue'
 import MailSettings from './MailSettings.vue'
 import NetworkSettings from './NetworkSettings.vue'
 import { mergeLabelTemplate } from '@/utils/printLabels'
-import { Plus, Save, Trash2, Mail, Store, DatabaseBackup, Cloud, ChevronRight, CreditCard, Boxes, Printer, QrCode, HardDrive, RefreshCw, Volume2, Award, Network, Camera as CameraIcon, AlertTriangle, Pencil, ChevronDown } from 'lucide-vue-next'
+import { Plus, Save, Trash2, Mail, Store, DatabaseBackup, Cloud, ChevronRight, CreditCard, Boxes, Printer, QrCode, HardDrive, RefreshCw, Volume2, Award, Network, Camera as CameraIcon, AlertTriangle, Pencil, ChevronDown, Bell as BellIcon } from 'lucide-vue-next'
 import BackupsIndex from '@/Pages/Backups/Index.vue'
 import { liveBackupState } from '@/Services/backupState'
 import { VIET_QR_THEMES } from '@/Modules/POS/Payment/Utils/qrThemes'
@@ -35,7 +35,6 @@ const props = defineProps({
     can_update_bank_settings: Boolean,
     can_edit_settings: { type: Boolean, default: false },
     mail_settings: { type: Object, default: null },
-    door_camera: { type: Object, default: null },
     can_manage_payment_accounts: { type: Boolean, default: false },
     can_manage_inventory_settings: { type: Boolean, default: false },
     can_manage_backups: Boolean,
@@ -178,6 +177,7 @@ const applySection = (section) => {
     else if (section === 'inventory' && props.can_manage_inventory_settings) activeModal.value = section
     else if (section === 'printing' && props.can_edit_settings) activeModal.value = section
     else if (section === 'loyalty' && props.can_edit_settings) activeModal.value = section
+    else if (section === 'notices' && props.can_edit_settings) activeModal.value = section
     else if (section === 'mail' && props.can_edit_settings) activeModal.value = section
     else if (section === 'network' && props.can_edit_settings) activeModal.value = section
     else if (section === 'camera' && props.can_edit_settings) activeModal.value = section
@@ -272,8 +272,9 @@ const SECTION_KEYS = {
     system: ['shop_name', 'print_shop_subtitle', 'print_shop_address', 'print_shop_phone', 'currency_symbol', 'currency_format', 'app_locale', 'app_timezone', 'date_format'],
     printing: ['print_template', 'print_paper_size', 'print_orientation', 'label_template', 'purchase_contract_title', 'purchase_contract_content'],
     inventory: ['allow_negative_stock', 'inventory_alert_enabled', 'inventory_alert_threshold', 'stock_import_vat_default', 'stock_import_vat_rate', 'pos_vat_default_enabled', 'pos_vat_default_scope', 'pos_vat_rate', 'pos_vat_used_enabled', 'pos_vat_used_default', 'pos_cost_price_suggestion_enabled', 'work_shift_opening_count_enabled', 'work_shift_auto_open_enabled'],
+    notices: ['tax_revenue_alert_enabled', 'tax_revenue_threshold', 'tax_revenue_warn_percent', 'tax_revenue_period', 'tax_revenue_source', 'tax_revenue_accounts', 'notice_banner_default_collapsed', 'notice_bell_enabled', 'notice_show_expenses', 'notice_show_todos'],
     loyalty: ['customer_points_enabled', 'customer_points_amount_per_point', 'customer_points_basis', 'customer_points_debt_enabled', 'customer_points_debt_mode', 'customer_points_debt_percent'],
-    camera: ['face_recognition_enabled', 'face_pos_enabled', 'face_notify_modal_enabled', 'face_visit_tracking_enabled', 'face_door_camera_enabled', 'face_visit_retention_days', 'face_cameras', 'face_auto_learn_enabled', 'face_auto_learn_min_percent', 'face_auto_learn_margin_percent', 'face_auto_learn_cooldown_minutes'],
+    camera: ['face_recognition_enabled', 'face_pos_enabled', 'face_notify_modal_enabled', 'face_visit_tracking_enabled', 'face_door_camera_enabled', 'face_visit_retention_days', 'face_auto_learn_enabled', 'face_auto_learn_min_percent', 'face_auto_learn_margin_percent', 'face_auto_learn_cooldown_minutes'],
     payments: ['bank_accounts', 'bank_qr_theme', 'payment_voice_enabled', 'payment_voice_language'],
 }
 
@@ -328,26 +329,14 @@ const mapBankAccounts = () => (liveSettings.value.bank_accounts?.length
             : index === 0,
     }))
 
-const mapFaceCameras = () => {
-    const saved = Array.isArray(liveSettings.value.face_cameras) && liveSettings.value.face_cameras.length
-        ? liveSettings.value.face_cameras
-        : [{
-            id: 'door-1', name: 'Camera cửa', enabled: true,
-            brand: liveSettings.value.face_camera_brand || 'custom', host: liveSettings.value.face_camera_host || '',
-            channel: Number(liveSettings.value.face_camera_channel) || 1,
-            snapshot_url: liveSettings.value.face_cctv_snapshot_url || '', view_rtsp_url: liveSettings.value.face_cctv_view_rtsp_url || '',
-            auth: liveSettings.value.face_cctv_auth || 'none', username: liveSettings.value.face_cctv_username || '',
-            has_password: Boolean(liveSettings.value.face_cctv_has_password),
-        }]
-    return saved.map((camera, index) => ({
-        id: camera.id || (index === 0 ? 'door-1' : `camera-${index + 1}`),
-        name: camera.name || (index === 0 ? 'Camera cửa' : `Camera ${index + 1}`),
-        enabled: camera.enabled !== false && camera.enabled !== 0 && camera.enabled !== '0',
-        brand: camera.brand || 'custom', host: camera.host || '', channel: Number(camera.channel) || 1,
-        snapshot_url: camera.snapshot_url || '', view_rtsp_url: camera.view_rtsp_url || '',
-        auth: camera.auth || 'none', username: camera.username || '', password: '', has_password: Boolean(camera.has_password),
-    }))
-}
+const mapFaceCameras = (list = liveSettings.value.face_cameras) => (Array.isArray(list) ? list : []).map((camera, index) => ({
+    id: camera.id || `camera-${index + 1}`,
+    name: camera.name || `Camera ${index + 1}`,
+    enabled: camera.enabled !== false && camera.enabled !== 0 && camera.enabled !== '0',
+    brand: camera.brand || 'custom', host: camera.host || '', channel: Number(camera.channel) || 1,
+    snapshot_url: camera.snapshot_url || '', view_rtsp_url: camera.view_rtsp_url || '',
+    auth: camera.auth || 'none', username: camera.username || '', password: '', has_password: Boolean(camera.has_password),
+}))
 
 const buildFormValues = () => ({
     shop_name: liveSettings.value.shop_name || '',
@@ -371,6 +360,26 @@ const buildFormValues = () => ({
     pos_cost_price_suggestion_enabled: liveSettings.value.pos_cost_price_suggestion_enabled !== false
         && liveSettings.value.pos_cost_price_suggestion_enabled !== 0
         && liveSettings.value.pos_cost_price_suggestion_enabled !== '0',
+    tax_revenue_alert_enabled: liveSettings.value.tax_revenue_alert_enabled === true
+        || liveSettings.value.tax_revenue_alert_enabled === 1
+        || liveSettings.value.tax_revenue_alert_enabled === '1',
+    tax_revenue_threshold: Number(liveSettings.value.tax_revenue_threshold) || '',
+    tax_revenue_warn_percent: Number(liveSettings.value.tax_revenue_warn_percent ?? 80),
+    tax_revenue_period: ['day', 'week', 'month', 'year'].includes(liveSettings.value.tax_revenue_period) ? liveSettings.value.tax_revenue_period : 'year',
+    tax_revenue_source: liveSettings.value.tax_revenue_source === 'bank' ? 'bank' : 'all',
+    tax_revenue_accounts: Array.isArray(liveSettings.value.tax_revenue_accounts) ? liveSettings.value.tax_revenue_accounts.map(String) : [],
+    notice_banner_default_collapsed: liveSettings.value.notice_banner_default_collapsed === true
+        || liveSettings.value.notice_banner_default_collapsed === 1
+        || liveSettings.value.notice_banner_default_collapsed === '1',
+    notice_bell_enabled: liveSettings.value.notice_bell_enabled !== false
+        && liveSettings.value.notice_bell_enabled !== 0
+        && liveSettings.value.notice_bell_enabled !== '0',
+    notice_show_expenses: liveSettings.value.notice_show_expenses !== false
+        && liveSettings.value.notice_show_expenses !== 0
+        && liveSettings.value.notice_show_expenses !== '0',
+    notice_show_todos: liveSettings.value.notice_show_todos !== false
+        && liveSettings.value.notice_show_todos !== 0
+        && liveSettings.value.notice_show_todos !== '0',
     work_shift_opening_count_enabled: liveSettings.value.work_shift_opening_count_enabled !== false
         && liveSettings.value.work_shift_opening_count_enabled !== 0
         && liveSettings.value.work_shift_opening_count_enabled !== '0',
@@ -418,7 +427,6 @@ const buildFormValues = () => ({
         || liveSettings.value.face_door_camera_enabled === 1
         || liveSettings.value.face_door_camera_enabled === '1',
     face_visit_retention_days: Number(liveSettings.value.face_visit_retention_days) || 30,
-    face_cameras: mapFaceCameras(),
     face_auto_learn_enabled: liveSettings.value.face_auto_learn_enabled !== false
         && liveSettings.value.face_auto_learn_enabled !== 0
         && liveSettings.value.face_auto_learn_enabled !== '0',
@@ -432,24 +440,36 @@ const buildFormValues = () => ({
 })
 const form = useForm(buildFormValues())
 
+// Danh sách camera KHÔNG nằm trong form chung: mỗi camera lưu / bật-tắt / xóa riêng qua API riêng,
+// nên nút "Lưu cài đặt" không đụng tới camera và ngược lại.
+const cameras = ref(mapFaceCameras())
+const savedCameraList = ref(mapFaceCameras())
+
 // Hãng có sẵn: đường dẫn RTSP tự tạo khi đổi hãng / IP / kênh (không hiện ô nhập). Hãng "Khác" thì người dùng tự nhập URL.
 const cameraSignature = camera => `${camera.brand}|${String(camera.host || '').trim()}|${camera.channel}`
 let cameraSignatures = new Map()
-const rememberCameraSignatures = () => { cameraSignatures = new Map(form.face_cameras.map(camera => [camera.id, cameraSignature(camera)])) }
+const rememberCameraSignatures = () => { cameraSignatures = new Map(cameras.value.map(camera => [camera.id, cameraSignature(camera)])) }
 rememberCameraSignatures()
-watch(() => form.face_cameras.map(cameraSignature).join('\n'), () => {
-    // Đặt lại / nạp lại dữ liệu đã lưu (form không còn "dirty"): chỉ nhớ chữ ký, không ghi đè URL đã lưu.
-    if (!form.isDirty) { rememberCameraSignatures(); return }
-    form.face_cameras.forEach((camera) => {
-        const signature = cameraSignature(camera)
-        if (cameraSignatures.get(camera.id) !== signature) applyCameraPreset(camera)
+watch(() => cameras.value.map(cameraSignature).join('\n'), () => {
+    // Chỉ tạo lại URL cho camera đang mở biểu mẫu; dữ liệu nạp từ máy chủ thì giữ nguyên URL đã lưu.
+    cameras.value.forEach((camera) => {
+        if (editingCameras.value[camera.id] && cameraSignatures.get(camera.id) !== cameraSignature(camera)) applyCameraPreset(camera)
     })
     rememberCameraSignatures()
 })
-// Mở lại mục Camera hoặc nạp lại dữ liệu: nhớ lại chữ ký hiện tại để không ghi đè URL đã lưu.
-watch(() => form.isDirty, (dirty) => { if (!dirty) rememberCameraSignatures() })
-// Trước khi lưu: camera thuộc hãng có sẵn mà chưa có URL (vừa nhập IP) thì tạo ngay.
-const fillMissingCameraUrls = () => form.face_cameras.forEach((camera) => { if (camera.brand !== 'custom' && !camera.snapshot_url) applyCameraPreset(camera) })
+
+// Nạp danh sách đã lưu từ máy chủ nhưng giữ nguyên các camera đang sửa dở.
+const applyServerCameras = (list) => {
+    const mapped = mapFaceCameras(list)
+    savedCameraList.value = mapped
+    const drafts = cameras.value.filter(camera => editingCameras.value[camera.id])
+    cameras.value = [
+        ...mapped.map(camera => drafts.find(draft => draft.id === camera.id) || camera),
+        ...drafts.filter(draft => !mapped.some(camera => camera.id === draft.id)),
+    ]
+    rememberCameraSignatures()
+}
+watch(() => props.settings?.face_cameras, (list) => { if (Array.isArray(list)) applyServerCameras(list) })
 
 // Mỗi camera là một block gọn. Camera mới thêm hoặc đang bấm "Sửa" thì mở biểu mẫu nhập;
 // bấm "Lưu camera" thì lưu lại và thu về block có trạng thái.
@@ -469,12 +489,12 @@ const clearCameraEditing = () => {
 }
 
 const addCamera = () => {
-    if (form.face_cameras.length >= 8) return
+    if (cameras.value.length >= 8) return
     // Chọn mã chưa dùng (xóa camera giữa chừng rồi thêm mới không được trùng mã).
-    let number = form.face_cameras.length + 1
-    while (form.face_cameras.some(camera => camera.id === `camera-${number}`)) number++
+    let number = cameras.value.length + 1
+    while (cameras.value.some(camera => camera.id === `camera-${number}`)) number++
     const id = `camera-${number}`
-    form.face_cameras.push({
+    cameras.value.push({
         id, name: `Camera ${number}`, enabled: true, brand: 'dahua', host: '', channel: 1,
         snapshot_url: '', view_rtsp_url: '', auth: 'basic', username: '', password: '', has_password: false,
     })
@@ -494,14 +514,14 @@ const stopEditingCamera = (id) => {
     cameraFormErrors.value = errors
     delete cameraSnapshots[id]
 }
-const removeCamera = (id) => {
-    const index = form.face_cameras.findIndex(camera => camera.id === id)
-    if (index < 0 || form.face_cameras.length <= 1) return
-    form.face_cameras.splice(index, 1)
+// Bỏ camera khỏi danh sách trên màn hình (camera mới chưa lưu lần nào).
+const dropCameraDraft = (id) => {
+    const index = cameras.value.findIndex(camera => camera.id === id)
+    if (index >= 0) cameras.value.splice(index, 1)
     stopEditingCamera(id)
 }
 const cancelCameraEdit = (camera) => {
-    if (newCameraIds.value[camera.id]) { removeCamera(camera.id); return }
+    if (newCameraIds.value[camera.id]) { dropCameraDraft(camera.id); return }
     const snapshot = cameraSnapshots[camera.id]
     if (snapshot) Object.assign(camera, snapshot)
     stopEditingCamera(camera.id)
@@ -527,23 +547,93 @@ const cameraFieldError = (camera) => {
 }
 // Camera khác bản đã lưu (hoặc chưa lưu lần nào): phép kiểm tra dùng cài đặt đã lưu nên cần lưu trước.
 const comparableCamera = camera => JSON.stringify([camera.name, camera.enabled, camera.brand, String(camera.host || '').trim(), Number(camera.channel) || 1, camera.snapshot_url, camera.view_rtsp_url, camera.auth, camera.username, camera.password ? 'set' : ''])
-const savedCameras = computed(() => new Map(mapFaceCameras().map(camera => [camera.id, comparableCamera(camera)])))
+const savedCameras = computed(() => new Map(savedCameraList.value.map(camera => [camera.id, comparableCamera(camera)])))
 const isCameraUnsaved = camera => savedCameras.value.get(camera.id) !== comparableCamera(camera)
 const markCameraTested = (camera, info) => { cameraTests.value = { ...cameraTests.value, [camera.id]: info } }
 const toggleProblem = camera => { openProblems.value = { ...openProblems.value, [camera.id]: !openProblems.value[camera.id] } }
-const saveCamera = () => {
-    // Kiểm tra mọi block đang mở: lưu là gửi cả mục Camera nên block nào cũng phải hợp lệ.
-    const errors = {}
-    for (const item of form.face_cameras) {
-        if (!editingCameras.value[item.id]) continue
-        const message = cameraFieldError(item)
-        if (message) errors[item.id] = message
-    }
-    cameraFormErrors.value = errors
-    if (Object.keys(errors).length) return
-    persist({ keepOpen: true })
+const cameraBusy = ref({})          // id -> true khi camera đang gửi lên máy chủ
+const cameraApiErrors = ref({})     // id -> { trường: lỗi } từ máy chủ
+const cameraError = (camera, field) => cameraApiErrors.value[camera.id]?.[field] || ''
+const setCameraBusy = (id, value) => {
+    const { [id]: _old, ...rest } = cameraBusy.value
+    cameraBusy.value = value ? { ...rest, [id]: true } : rest
 }
-watch(() => activeModal.value, (name) => { if (name !== 'camera') clearCameraEditing() })
+const cameraPayload = (camera, overrides = {}) => ({
+    id: camera.id, name: String(camera.name || '').trim(), enabled: camera.enabled, brand: camera.brand,
+    host: String(camera.host || '').trim(), channel: Number(camera.channel) || 1,
+    snapshot_url: camera.snapshot_url || '', view_rtsp_url: camera.view_rtsp_url || '',
+    auth: camera.auth || 'none', username: camera.username || '', password: camera.password || '', ...overrides,
+})
+const showCameraResult = (data) => {
+    if (data?.warning) toast.warning(data.warning)
+    else if (data?.message) toast.success(data.message)
+}
+// Gửi đúng MỘT camera. Trả về true nếu lưu được.
+const sendCamera = async (camera, overrides = {}) => {
+    if (cameraBusy.value[camera.id]) return false
+    setCameraBusy(camera.id, true)
+    const { [camera.id]: _cleared, ...otherErrors } = cameraApiErrors.value
+    cameraApiErrors.value = otherErrors
+    try {
+        const { data } = await window.axios.post(route('settings.cameras.save'), { camera: cameraPayload(camera, overrides) })
+        if (editingCameras.value[camera.id] && !('enabled' in overrides)) stopEditingCamera(camera.id)
+        applyServerCameras(data.cameras)
+        showCameraResult(data)
+        return true
+    } catch (error) {
+        const response = error.response
+        if (response?.status === 422 && response.data?.errors) {
+            const mapped = {}
+            for (const [key, messages] of Object.entries(response.data.errors)) mapped[key.replace(/^camera\./, '')] = messages[0]
+            cameraApiErrors.value = { ...cameraApiErrors.value, [camera.id]: mapped }
+            cameraFormErrors.value = { ...cameraFormErrors.value, [camera.id]: Object.values(mapped)[0] }
+        } else {
+            toast.error(response?.data?.message || 'Không lưu được camera. Kiểm tra kết nối rồi thử lại.')
+        }
+        return false
+    } finally {
+        setCameraBusy(camera.id, false)
+    }
+}
+// "Lưu camera": chỉ lưu camera này.
+const saveCamera = async (camera) => {
+    const message = cameraFieldError(camera)
+    if (message) { cameraFormErrors.value = { ...cameraFormErrors.value, [camera.id]: message }; return }
+    const { [camera.id]: _error, ...errors } = cameraFormErrors.value
+    cameraFormErrors.value = errors
+    if (camera.brand !== 'custom' && !camera.snapshot_url) applyCameraPreset(camera)
+    await sendCamera(camera)
+}
+// Công tắc bật/tắt trên block: lưu ngay camera đó với trạng thái mới, không kèm chỉnh sửa nào khác.
+const toggleCamera = async (camera, event) => {
+    const wanted = event.target.checked
+    const ok = await sendCamera(camera, { enabled: wanted })
+    if (!ok) event.target.checked = camera.enabled
+}
+// Xóa hẳn một camera (được xóa hết).
+const deleteCamera = (camera) => confirmBox.show({
+    title: 'Xóa camera',
+    message: `Xóa "${camera.name || camera.id}" khỏi danh sách? Các camera khác không bị ảnh hưởng.`,
+    confirmText: 'Xóa camera',
+    onConfirm: async () => {
+        try {
+            const { data } = await window.axios.delete(route('settings.cameras.destroy', { camera: camera.id }))
+            stopEditingCamera(camera.id)
+            applyServerCameras(data.cameras)
+            showCameraResult(data)
+        } catch (error) {
+            if (error.response?.status === 404 && Array.isArray(error.response.data?.cameras)) { applyServerCameras(error.response.data.cameras); return }
+            throw new Error(error.response?.data?.message || 'Không xóa được camera.')
+        }
+    },
+})
+watch(() => activeModal.value, (name) => {
+    if (name === 'camera') return
+    // Rời mục Camera: bỏ chỉnh sửa dở và camera mới chưa lưu, trả về danh sách đã lưu.
+    clearCameraEditing()
+    cameras.value = savedCameraList.value.map(camera => ({ ...camera }))
+    rememberCameraSignatures()
+})
 
 // Trạng thái từng camera lấy từ dịch vụ camera (hỏi 4 giây một lần khi đang mở mục Camera & nhận diện).
 // Màu tên tab: xanh = đang nhận hình, vàng = đang kiểm tra / chưa có hình, đỏ = dịch vụ chưa chạy, xám = tắt hoặc chưa lưu.
@@ -609,7 +699,7 @@ const cameraProblem = (camera) => {
             return {
                 title: 'Dịch vụ camera bị máy chủ từ chối',
                 detail: status.auth_problem,
-                steps: ['Mở mục Camera cửa chạy nền bên dưới để lấy lệnh cài mới.', 'Chạy lại lệnh đó trên máy đang chạy dịch vụ camera, rồi bấm Lưu cài đặt.'],
+                steps: ['Bấm Lưu cài đặt ở cuối hộp thoại để hệ thống nạp lại cấu hình và khóa camera.', 'Nếu vẫn báo lỗi, chạy lại trình cài camera trên máy đang chạy dịch vụ (deploy/camera-platform/install-windows.ps1 hoặc scripts/install-camera-helper.sh).'],
             }
         }
         return {
@@ -618,7 +708,7 @@ const cameraProblem = (camera) => {
             steps: [
                 'Bấm Lưu cài đặt: hệ thống tự khởi động lại dịch vụ camera, chờ khoảng 30 giây.',
                 'Nếu vẫn báo đỏ, khởi động lại máy chủ bằng nút Khởi động lại ở bảng chức năng.',
-                'Máy chạy AI riêng (Camera cửa chạy nền): kiểm tra máy đó đang bật và cùng mạng với máy chủ.',
+                'Máy chạy AI riêng: kiểm tra máy đó đang bật và cùng mạng với máy chủ.',
             ],
         }
     }
@@ -629,7 +719,7 @@ const cameraProblem = (camera) => {
         return {
             title: 'Thiếu mô hình nhận diện của AI',
             detail: 'Dịch vụ camera đã chạy nhưng không tìm thấy tệp mô hình khuôn mặt.',
-            steps: ['Cài lại dịch vụ camera theo hướng dẫn trong Camera cửa chạy nền (lệnh cài sẽ tải đủ mô hình).', 'Sau khi cài xong bấm Lưu cài đặt.'],
+            steps: ['Chạy lại trình cài camera trên máy chạy dịch vụ để tải đủ mô hình (deploy/camera-platform/install-windows.ps1 hoặc scripts/install-camera-helper.sh).', 'Sau khi cài xong bấm Lưu cài đặt.'],
             raw: message,
         }
     }
@@ -637,7 +727,7 @@ const cameraProblem = (camera) => {
         return {
             title: 'AI đọc được hình nhưng không gọi được về POS',
             detail: 'Dịch vụ camera không kết nối được tới máy chủ POS để đối chiếu khách hàng.',
-            steps: ['Kiểm tra địa chỉ máy chủ POS trong lệnh cài camera còn đúng (IP máy chủ có thể đã đổi).', 'Nếu đổi IP, lấy lệnh cài mới ở Camera cửa chạy nền và chạy lại.'],
+            steps: ['Kiểm tra địa chỉ máy chủ POS mà dịch vụ camera đang gọi còn đúng (IP máy chủ có thể đã đổi).', 'Nếu đổi IP, chạy lại trình cài camera trên máy chạy dịch vụ rồi bấm Lưu cài đặt.'],
             raw: message,
         }
     }
@@ -689,6 +779,7 @@ const modalTitles = {
     printing: 'In ấn',
     inventory: 'Kho & bán hàng',
     payments: 'Tài khoản thanh toán',
+    notices: 'Thông báo & cảnh báo',
     loyalty: 'Khách hàng',
     camera: 'Camera & nhận diện',
 }
@@ -701,6 +792,7 @@ const settingGroups = computed(() => [
             { key: 'system', title: 'Thông tin & hệ thống', description: 'Tên, địa chỉ, số điện thoại, tiền tệ, ngày giờ.', icon: Store, tone: 'bg-blue-50 text-blue-700', hover: 'hover:border-blue-300', visible: props.can_edit_settings },
             { key: 'mail', title: 'Email gửi thư', description: 'SMTP để gửi liên kết quên mật khẩu.', icon: Mail, tone: 'bg-indigo-50 text-indigo-700', hover: 'hover:border-indigo-300', visible: props.can_edit_settings },
             { key: 'network', title: 'Mạng & máy chủ', description: 'Quét mạng, đổi IP máy chủ.', icon: Network, tone: 'bg-teal-50 text-teal-700', hover: 'hover:border-teal-300', visible: props.can_edit_settings },
+            { key: 'notices', title: 'Thông báo & cảnh báo', description: 'Ngưỡng doanh thu (thuế), banner Tổng quan, chuông.', icon: BellIcon, tone: 'bg-rose-50 text-rose-700', hover: 'hover:border-rose-300', visible: props.can_edit_settings },
             { key: 'printing', title: 'In ấn', description: 'Hóa đơn, khổ giấy, tem sản phẩm, hợp đồng.', icon: Printer, tone: 'bg-sky-50 text-sky-700', hover: 'hover:border-sky-300', visible: props.can_edit_settings },
         ],
     },
@@ -730,12 +822,10 @@ const resetContractDefaults = () => {
 
 // Each settings dialog owns a small part of the shared form.  Send only that
 // part so data opened in another dialog cannot overwrite a newer value.
-// keepOpen: lưu từ block camera thì giữ nguyên hộp thoại, chỉ thu block lại.
-const persist = ({ keepOpen = false } = {}) => {
+const persist = () => {
     const section = activeModal.value
     const keys = SECTION_KEYS[section]
     if (!keys || form.processing) return
-    if (section === 'camera') fillMissingCameraUrls()
 
     form.transform(data => Object.fromEntries(
         keys.map(key => [key, data[key]])
@@ -753,12 +843,11 @@ const persist = ({ keepOpen = false } = {}) => {
             form.defaults(buildFormValues())
             form.reset()
             form.clearErrors()
-            if (section === 'camera') clearCameraEditing()
-            if (!keepOpen) closeModal()
+            closeModal()
         },
     })
 }
-const save = () => persist()
+const save = persist
 
 const selectedBankAccountId = ref(String(form.bank_accounts.find(account => account.is_default)?.id || form.bank_accounts[0]?.id || ''))
 const selectedBankAccount = computed(() => form.bank_accounts.find(account => String(account.id) === String(selectedBankAccountId.value)) || null)
@@ -905,6 +994,27 @@ const printOrientationOptions = [
     { value: 'landscape', label: 'Ngang' },
 ]
 
+// Chỉ có MỘT mốc là ngưỡng doanh thu năm; ngày / tuần / tháng là cách xem, tự chia ra từ mốc năm.
+const taxPeriodOptions = [
+    { value: 'day', label: 'Theo ngày (ngưỡng năm ÷ số ngày trong năm)' },
+    { value: 'week', label: 'Theo tuần, từ thứ Hai (ngưỡng năm × 7 ÷ số ngày)' },
+    { value: 'month', label: 'Theo tháng (ngưỡng năm ÷ 12)' },
+    { value: 'year', label: 'Theo năm' },
+]
+// Tài khoản ngân hàng đã lưu trong Cài đặt → Thanh toán, để chọn tính riêng từng tài khoản (không chọn = tất cả).
+const taxAccountChoices = computed(() => {
+    const saved = (liveSettings.value.bank_accounts || [])
+        .filter(account => String(account.bank_account || '').trim() !== '')
+        .map(account => ({ number: String(account.bank_account).trim(), label: [account.bank_name, account.bank_account].filter(Boolean).join(' · ') + (account.bank_account_name ? ` — ${account.bank_account_name}` : '') }))
+    // Tài khoản đã chọn trước đây nhưng nay không còn trong Cài đặt vẫn hiện để bỏ chọn được.
+    for (const number of form.tax_revenue_accounts) if (!saved.some(item => item.number === number)) saved.push({ number, label: `${number} (không còn trong Cài đặt)` })
+    return saved
+})
+const taxSourceOptions = [
+    { value: 'all', label: 'Tất cả doanh thu (tiền mặt, tài khoản, ghi nợ)' },
+    { value: 'bank', label: 'Chỉ tiền vào tài khoản (chuyển khoản, thẻ)' },
+]
+
 const printTemplateOptions = [
     { value: 'standard', label: 'Tiêu chuẩn' },
     { value: 'compact', label: 'Rút gọn' },
@@ -947,7 +1057,7 @@ const bankLockedText = computed(() =>
 
 
         <BaseModal
-            v-if="(activeModal === 'system' && can_edit_settings) || (activeModal === 'payments' && can_manage_payment_accounts) || (activeModal === 'inventory' && can_manage_inventory_settings) || (activeModal === 'printing' && can_edit_settings) || (activeModal === 'loyalty' && can_edit_settings) || (activeModal === 'camera' && can_edit_settings)"
+            v-if="(activeModal === 'system' && can_edit_settings) || (activeModal === 'payments' && can_manage_payment_accounts) || (activeModal === 'inventory' && can_manage_inventory_settings) || (activeModal === 'printing' && can_edit_settings) || (activeModal === 'loyalty' && can_edit_settings) || (activeModal === 'notices' && can_edit_settings) || (activeModal === 'camera' && can_edit_settings)"
             :title="modalTitles[activeModal]"
             :size="'lg'"
             body-class="max-h-[70dvh] overflow-y-auto bg-slate-50/60 p-3 sm:p-4"
@@ -1009,6 +1119,102 @@ const bankLockedText = computed(() =>
                                 Biến dùng được: <code>&#123;&#123;date&#125;&#125;</code>, <code>&#123;&#123;delivery_date&#125;&#125;</code>, <code>&#123;&#123;import_code&#125;&#125;</code>, <code>&#123;&#123;buyer_name&#125;&#125;</code>, <code>&#123;&#123;seller_name&#125;&#125;</code>, <code>&#123;&#123;total&#125;&#125;</code>, <code>&#123;&#123;note&#125;&#125;</code>.
                             </p>
                         </div>
+                    </div>
+                </SettingCollapse>
+            </template>
+
+            <!-- ===== THÔNG BÁO & CẢNH BÁO ===== -->
+            <template v-if="activeModal === 'notices'">
+                <SettingCollapse title="Cảnh báo ngưỡng doanh thu" description="Biết khi nào doanh thu sắp chạm mức chịu thuế.">
+                    <div class="divide-y divide-slate-100">
+                        <SettingBlock>
+                            <SettingSwitch
+                                v-model="form.tax_revenue_alert_enabled"
+                                title="Bật cảnh báo ngưỡng doanh thu"
+                                description="Báo khi doanh thu trong kỳ đã chọn sắp chạm hoặc vượt ngưỡng."
+                            />
+                            <template v-if="form.tax_revenue_alert_enabled">
+                                <div class="grid gap-3 sm:grid-cols-2">
+                                    <FloatingSelect
+                                        v-model="form.tax_revenue_period"
+                                        name="tax_revenue_period"
+                                        label="Cách xem cảnh báo"
+                                        :options="taxPeriodOptions"
+                                        :show-placeholder="false"
+                                        :error="form.errors.tax_revenue_period"
+                                    />
+                                    <FloatingSelect
+                                        v-model="form.tax_revenue_source"
+                                        name="tax_revenue_source"
+                                        label="Nguồn tiền tính"
+                                        :options="taxSourceOptions"
+                                        :show-placeholder="false"
+                                        :error="form.errors.tax_revenue_source"
+                                    />
+                                    <FloatingInput
+                                        v-model.number="form.tax_revenue_threshold"
+                                        name="tax_revenue_threshold"
+                                        label="Ngưỡng doanh thu NĂM (₫)"
+                                        type="number"
+                                        min="0"
+                                        format-thousands
+                                        :error="form.errors.tax_revenue_threshold"
+                                    />
+                                    <FloatingInput
+                                        v-model.number="form.tax_revenue_warn_percent"
+                                        name="tax_revenue_warn_percent"
+                                        label="Cảnh báo sớm từ (% ngưỡng)"
+                                        type="number"
+                                        min="1"
+                                        max="99"
+                                        :error="form.errors.tax_revenue_warn_percent"
+                                    />
+                                </div>
+                                <div v-if="form.tax_revenue_source === 'bank'" class="rounded-lg border border-slate-200 p-3">
+                                    <p class="text-xs font-semibold text-slate-700">Tài khoản được tính</p>
+                                    <p class="mb-2 text-[11px] text-slate-500">Không chọn tài khoản nào = tính tất cả. Chọn tài khoản cụ thể thì chỉ tính hóa đơn bán hàng ghi đúng tài khoản đó.</p>
+                                    <p v-if="!taxAccountChoices.length" class="text-xs text-amber-700">Chưa có tài khoản ngân hàng nào trong Cài đặt → Thanh toán.</p>
+                                    <label v-for="account in taxAccountChoices" :key="account.number" class="flex cursor-pointer items-center gap-2 py-1 text-sm text-slate-700">
+                                        <input v-model="form.tax_revenue_accounts" type="checkbox" :value="account.number" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                                        <span class="min-w-0 truncate">{{ account.label }}</span>
+                                    </label>
+                                </div>
+                                <p class="rounded-lg bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
+                                    Chỉ cần nhập MỘT mốc: ngưỡng doanh thu cả năm (ví dụ mức bắt đầu chịu thuế theo quy định hiện hành). Ngày, tuần, tháng chỉ là cách xem, hệ thống tự chia từ mốc năm. Doanh thu tính từ đầu kỳ dương lịch đến nay, gồm bán hàng và sửa chữa. "Chỉ tiền vào tài khoản" chỉ cộng tiền khách chuyển khoản hoặc quẹt thẻ. Đạt từ {{ form.tax_revenue_warn_percent || 80 }}% ngưỡng sẽ cảnh báo sớm, vượt ngưỡng sẽ báo màu đỏ.
+                                </p>
+                            </template>
+                        </SettingBlock>
+                    </div>
+                </SettingCollapse>
+
+                <SettingCollapse title="Hiển thị thông báo" description="Cách hiện thông báo ở Tổng quan và trên chuông.">
+                    <div class="divide-y divide-slate-100">
+                        <SettingBlock title="Tổng quan">
+                            <SettingSwitch
+                                v-model="form.notice_banner_default_collapsed"
+                                title="Ẩn sẵn thông báo vào nút chức năng"
+                                description="Thông báo ở Tổng quan gộp vào nút chức năng nổi (cùng chỗ với cảnh báo ổ đĩa), không có nút riêng. Mỗi máy vẫn tự hiện hoặc ẩn được."
+                            />
+                        </SettingBlock>
+                        <SettingBlock title="Chuông thông báo">
+                            <SettingSwitch
+                                v-model="form.notice_bell_enabled"
+                                title="Đưa cảnh báo và việc cần làm lên chuông"
+                                description="Cảnh báo ngưỡng doanh thu được lưu thành thông báo; việc cần làm hiện đầu danh sách."
+                            />
+                        </SettingBlock>
+                        <SettingBlock title="Loại thông báo">
+                            <SettingSwitch
+                                v-model="form.notice_show_expenses"
+                                title="Nhắc lịch thanh toán chi phí"
+                                description="Áp dụng cho Tổng quan và chuông."
+                            />
+                            <SettingSwitch
+                                v-model="form.notice_show_todos"
+                                title="Việc cần làm (phiếu sửa chữa)"
+                                description="Đơn chờ sửa, đang sửa, chờ trả khách. Áp dụng cho Tổng quan và chuông."
+                            />
+                        </SettingBlock>
                     </div>
                 </SettingCollapse>
             </template>
@@ -1426,19 +1632,20 @@ const bankLockedText = computed(() =>
                     <div class="flex items-start justify-between gap-3 px-4 pb-2 pt-3">
                         <div class="min-w-0">
                             <h3 class="text-sm font-bold text-slate-900">Danh sách camera</h3>
-                            <p class="mt-0.5 text-xs font-medium text-slate-500">{{ form.face_cameras.length }}/8 camera · cần luồng chính và sub-stream H.264</p>
+                            <p class="mt-0.5 text-xs font-medium text-slate-500">{{ cameras.length }}/8 camera · cần luồng chính và sub-stream H.264</p>
                         </div>
                         <button
                             type="button"
-                            :disabled="form.face_cameras.length >= 8"
+                            :disabled="cameras.length >= 8"
                             class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-dashed border-indigo-300 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-40"
                             @click="addCamera"
                         ><Plus :size="14" />Thêm camera</button>
                     </div>
 
                     <div class="space-y-2 p-3 pt-1">
+                        <p v-if="!cameras.length" class="rounded-lg border border-dashed border-slate-300 px-3 py-6 text-center text-xs text-slate-500">Chưa có camera nào. Bấm <strong>Thêm camera</strong> để khai báo.</p>
                         <article
-                            v-for="(camera, index) in form.face_cameras"
+                            v-for="(camera, index) in cameras"
                             :key="camera.id"
                             class="overflow-hidden rounded-lg border bg-white transition"
                             :class="isEditingCamera(camera) ? 'border-indigo-300 ring-1 ring-indigo-100' : 'border-slate-200'"
@@ -1453,7 +1660,7 @@ const bankLockedText = computed(() =>
                                     </div>
                                     <span class="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ring-inset" :class="cameraBadge(camera).cls" :title="cameraTone(camera).label">{{ cameraBadge(camera).label }}</span>
                                     <label class="relative inline-flex shrink-0 cursor-pointer items-center" :title="camera.enabled ? 'Đang bật, bấm để tắt camera' : 'Đang tắt, bấm để bật camera'">
-                                        <input v-model="camera.enabled" type="checkbox" role="switch" class="peer sr-only" :aria-label="`Bật camera ${camera.name || index + 1}`">
+                                        <input :checked="camera.enabled" :disabled="cameraBusy[camera.id]" type="checkbox" role="switch" class="peer sr-only" @change="toggleCamera(camera, $event)" :aria-label="`Bật camera ${camera.name || index + 1}`">
                                         <span class="relative inline-flex h-5 w-9 rounded-full bg-slate-300 transition peer-checked:bg-emerald-600 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500 after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
                                     </label>
                                     <div class="flex shrink-0 items-center gap-1">
@@ -1467,17 +1674,15 @@ const bankLockedText = computed(() =>
                                         />
                                         <button type="button" class="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100" title="Sửa camera" aria-label="Sửa camera" @click="editCamera(camera)"><Pencil :size="15" /></button>
                                         <button
-                                            v-if="camera.id !== 'door-1' && form.face_cameras.length > 1"
                                             type="button"
+                                            :disabled="cameraBusy[camera.id]"
                                             class="inline-flex h-8 w-8 items-center justify-center rounded-md text-rose-600 hover:bg-rose-50"
                                             title="Xóa camera"
                                             aria-label="Xóa camera"
-                                            @click="removeCamera(camera.id)"
+                                            @click="deleteCamera(camera)"
                                         ><Trash2 :size="15" /></button>
                                     </div>
                                 </div>
-
-                                <p v-if="isCameraUnsaved(camera)" class="border-t border-indigo-100 bg-indigo-50/60 px-3 py-1.5 text-[11px] font-medium text-indigo-800">Có thay đổi chưa lưu. Bấm <strong>Lưu cài đặt</strong> bên dưới (hoặc Sửa → Lưu camera) để áp dụng.</p>
 
                                 <div v-if="!isCameraUnsaved(camera) && cameraProblem(camera)" class="border-t border-rose-100 bg-rose-50/70 px-3 py-2" role="alert">
                                     <button type="button" class="flex w-full items-center gap-1.5 text-left text-xs font-bold text-rose-700" @click="toggleProblem(camera)">
@@ -1515,7 +1720,7 @@ const bankLockedText = computed(() =>
                                         <div class="w-16 shrink-0"><FloatingInput v-model.number="camera.channel" :name="`face_cameras.${index}.channel`" type="number" min="1" max="64" label="Kênh" /></div>
                                     </div>
                                     <p v-if="camera.brand !== 'custom'" class="text-[11px] leading-relaxed text-slate-500">Đường dẫn RTSP (luồng chính và luồng phụ) tự tạo theo hãng, IP và kênh. Camera lạ không có trong danh sách: chọn <strong>Khác / tự nhập URL</strong>.</p>
-                                    <p v-if="camera.brand !== 'custom' && (form.errors[`face_cameras.${index}.snapshot_url`] || form.errors[`face_cameras.${index}.view_rtsp_url`])" class="text-xs text-rose-600">Chưa tạo được đường dẫn RTSP: kiểm tra IP/tên miền và kênh.</p>
+                                    <p v-if="camera.brand !== 'custom' && (cameraError(camera, 'snapshot_url') || cameraError(camera, 'view_rtsp_url'))" class="text-xs text-rose-600">Chưa tạo được đường dẫn RTSP: kiểm tra IP/tên miền và kênh.</p>
                                     <div v-if="camera.brand !== 'custom' || camera.snapshot_url" class="grid gap-2 sm:grid-cols-3">
                                         <FloatingSelect v-if="camera.brand === 'custom' && !isRtspCamera(camera)" v-model="camera.auth" :name="`face_cameras.${index}.auth`" label="Đăng nhập" :options="faceCctvAuthOptions" :show-placeholder="false" />
                                         <FloatingInput v-if="camera.brand !== 'custom' || isRtspCamera(camera) || camera.auth !== 'none'" v-model="camera.username" :name="`face_cameras.${index}.username`" label="Tài khoản" autocomplete="off" />
@@ -1524,9 +1729,9 @@ const bankLockedText = computed(() =>
                                     <SettingCollapse v-if="camera.brand === 'custom'" title="Đường dẫn RTSP tùy chọn" :description="camera.snapshot_url ? 'Đã có' : 'Chưa nhập'" :default-open="!camera.snapshot_url">
                                         <div class="space-y-2 p-3">
                                             <FloatingInput v-model="camera.snapshot_url" :name="`face_cameras.${index}.snapshot_url`" label="Luồng chính (main-stream)" placeholder-text="rtsp://192.168.1.50:554/..." />
-                                            <p v-if="form.errors[`face_cameras.${index}.snapshot_url`]" class="text-xs text-rose-600">{{ form.errors[`face_cameras.${index}.snapshot_url`] }}</p>
+                                            <p v-if="cameraError(camera, 'snapshot_url')" class="text-xs text-rose-600">{{ cameraError(camera, 'snapshot_url') }}</p>
                                             <FloatingInput v-if="isRtspCamera(camera)" v-model="camera.view_rtsp_url" :name="`face_cameras.${index}.view_rtsp_url`" label="Luồng phụ (sub-stream H.264)" placeholder-text="rtsp://192.168.1.50:554/...sub..." />
-                                            <p v-if="form.errors[`face_cameras.${index}.view_rtsp_url`]" class="text-xs text-rose-600">{{ form.errors[`face_cameras.${index}.view_rtsp_url`] }}</p>
+                                            <p v-if="cameraError(camera, 'view_rtsp_url')" class="text-xs text-rose-600">{{ cameraError(camera, 'view_rtsp_url') }}</p>
                                         </div>
                                     </SettingCollapse>
 
@@ -1534,9 +1739,9 @@ const bankLockedText = computed(() =>
 
                                     <div class="flex justify-end gap-2 pt-1">
                                         <ActionButton variant="secondary" @click="cancelCameraEdit(camera)">{{ newCameraIds[camera.id] ? 'Hủy' : 'Bỏ thay đổi' }}</ActionButton>
-                                        <ActionButton :disabled="form.processing" @click="saveCamera">
+                                        <ActionButton :disabled="cameraBusy[camera.id]" @click="saveCamera(camera)">
                                             <Save :size="15" />
-                                            {{ form.processing ? 'Đang lưu...' : 'Lưu camera' }}
+                                            {{ cameraBusy[camera.id] ? 'Đang lưu...' : 'Lưu camera' }}
                                         </ActionButton>
                                     </div>
                                 </div>
@@ -1545,11 +1750,13 @@ const bankLockedText = computed(() =>
                     </div>
                 </section>
 
-                    <SettingCollapse v-model="form.face_door_camera_enabled" switchable title="Camera cửa chạy nền" description="AI chạy liên tục trên máy chủ, kể cả khi không mở POS.">
-                        <div v-if="form.face_door_camera_enabled && door_camera" class="p-4">
-                            <DoorCameraSetup :info="door_camera" />
-                        </div>
-                    </SettingCollapse>
+                    <div class="rounded-lg border border-slate-200 bg-white p-3">
+                        <SettingSwitch
+                            v-model="form.face_door_camera_enabled"
+                            title="Camera cửa chạy nền"
+                            description="AI chạy liên tục trên máy chủ, kể cả khi không mở POS. Áp dụng khi bấm Lưu cài đặt."
+                        />
+                    </div>
 
                     <SettingCollapse v-model="form.face_visit_tracking_enabled" switchable title="Ghi nhận lượt khách" description="Đếm khách ra vào, lưu cả khách lạ để thống kê. Bật riêng, không phụ thuộc POS.">
                         <div v-if="form.face_visit_tracking_enabled" class="space-y-3 p-4">

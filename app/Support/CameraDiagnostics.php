@@ -253,7 +253,7 @@ final class CameraDiagnostics
         }
         if ($response->status() === 401) {
             $this->add('image', 'frame', $label, 'fail', 'Dịch vụ AI từ chối: khóa camera của QLBH không khớp với khóa worker đang dùng.',
-                'Cài đặt > Camera cửa chạy nền > "Tạo khóa mới" (hệ thống tự nạp lại). Nếu vẫn lỗi: chạy lại lệnh cài worker hiển thị ở đó.', $t);
+                'Bấm "Lưu cài đặt" ở mục Camera để hệ thống nạp lại cấu hình. Nếu vẫn lỗi: chạy lại trình cài camera trên máy chạy dịch vụ (deploy/camera-platform/install-windows.ps1 hoặc scripts/install-camera-helper.sh).', $t);
 
             return null;
         }
@@ -307,7 +307,7 @@ final class CameraDiagnostics
                         $this->add('ai', 'recognize', 'AI trích đặc trưng khuôn mặt (SFace)', 'warn', 'Thấy khuôn mặt nhưng chưa đủ tốt để nhận diện: '.(string) $response->json('detail', 'cần mặt chính diện, đủ lớn và đủ nét').'.',
                             'Đứng chính diện, nhìn thẳng camera, đủ sáng, không đeo khẩu trang/kính đen rồi thử lại. Nếu luôn như vậy dù mặt rõ: tăng độ phân giải luồng phụ.', $t);
                     } elseif ($response->status() === 401) {
-                        $this->add('ai', 'recognize', 'AI trích đặc trưng khuôn mặt (SFace)', 'fail', 'Dịch vụ AI từ chối khóa camera.', 'Tạo khóa mới ở Cài đặt > Camera cửa chạy nền.', $t);
+                        $this->add('ai', 'recognize', 'AI trích đặc trưng khuôn mặt (SFace)', 'fail', 'Dịch vụ AI từ chối khóa camera.', 'Bấm "Lưu cài đặt" ở mục Camera để hệ thống nạp lại cấu hình. Nếu vẫn lỗi: chạy lại trình cài camera trên máy chạy dịch vụ (deploy/camera-platform/install-windows.ps1 hoặc scripts/install-camera-helper.sh).', $t);
                     } else {
                         $this->add('ai', 'recognize', 'AI trích đặc trưng khuôn mặt (SFace)', 'fail', 'Mô hình nhận diện báo lỗi (HTTP '.$response->status().').', 'Chạy "Kiểm tra & tự sửa lỗi" trong QLBH Manager hoặc cài lại Camera AI (có thể thiếu file model SFace).', $t);
                     }

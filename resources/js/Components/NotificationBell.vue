@@ -259,6 +259,7 @@ onBeforeUnmount(() => {
 
                     <!-- NÚT XÓA / ĐÁNH DẤU -->
                     <button
+                        v-if="!item.live"
                         type="button"
                         @click.stop="removeNotification(item.id)"
                         class="p-2 text-slate-400 sm:p-1 sm:opacity-0 sm:group-hover:opacity-100 hover:text-rose-600 transition"
