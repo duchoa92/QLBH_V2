@@ -137,7 +137,7 @@ final class CameraDiagnostics
         $user = (string) $camera['username'];
         $pass = (string) $camera['password'];
         $sub = RtspProbe::describe($subUrl, $user, $pass);
-        $this->networkSteps($sub, $subUrl, $camera, $user !== '');
+        $this->networkSteps($sub, $subUrl, $camera, $user !== '', is_array($state) ? $state : null);
         if ($sub['reachable']) {
             $this->mainStreamStep(RtspProbe::describe($mainUrl, $user, $pass));
         } else {
@@ -154,8 +154,27 @@ final class CameraDiagnostics
         $this->liveStep();
     }
 
-    /** @param array<string, mixed> $probe @param array<string, mixed> $camera */
-    private function networkSteps(array $probe, string $url, array $camera, bool $hasLogin): void
+    /**
+     * Dịch vụ AI có đang nhận hình thật từ camera này không (khung hình mới trong ~20 giây gần nhất).
+     * Bằng chứng chắc nhất rằng tài khoản/mật khẩu đúng, tránh báo sai khi phép thử đăng nhập trực tiếp bị từ chối.
+     *
+     * @param array<string, mixed>|null $state
+     */
+    private function workerReceiving(?array $state): bool
+    {
+        if ($state === null || (int) ($state['frames'] ?? 0) < 1 || empty($state['last_frame_at'])) {
+            return false;
+        }
+
+        return (microtime(true) - (float) $state['last_frame_at']) <= 20;
+    }
+
+    /**
+     * @param array<string, mixed> $probe
+     * @param array<string, mixed> $camera
+     * @param array<string, mixed>|null $worker
+     */
+    private function networkSteps(array $probe, string $url, array $camera, bool $hasLogin, ?array $worker = null): void
     {
         $host = (string) (parse_url($url, PHP_URL_HOST) ?: '?');
         $port = (int) (parse_url($url, PHP_URL_PORT) ?: 554);
@@ -185,10 +204,22 @@ final class CameraDiagnostics
         }
         $this->add('camera', 'network', 'Máy chủ kết nối được tới camera', 'ok', "Đã kết nối {$host}:{$port} ({$probe['ms']} ms).", null, $t);
         $status = (int) $probe['status'];
+        if ($status === 401 && $hasLogin && $this->workerReceiving($worker)) {
+            // AI đang nhận hình bình thường => tài khoản đúng; camera chỉ từ chối kiểu đăng nhập của phép thử trực tiếp từ QLBH.
+            $this->add('camera', 'login', 'Đăng nhập camera', 'ok', 'Camera đang gửi hình cho dịch vụ AI nên tài khoản và mật khẩu đúng (phép thử đăng nhập trực tiếp từ QLBH bị camera từ chối do kiểu đăng nhập riêng của hãng; không ảnh hưởng).');
+            $this->add('camera', 'stream', 'Luồng phụ H.264 (AI + xem trực tiếp)', 'ok', 'Dịch vụ AI đang nhận hình từ luồng phụ bình thường.');
+
+            return;
+        }
         if ($status === 401 || $status === 403) {
+            $tried = (string) ($probe['auth_tried'] ?? '');
             $message = $status === 403
                 ? 'Camera từ chối: tài khoản này không có quyền xem luồng.'
-                : ($hasLogin ? 'Sai tài khoản hoặc mật khẩu.' : 'Camera yêu cầu tài khoản và mật khẩu nhưng chưa nhập.');
+                : (! $hasLogin
+                    ? 'Camera yêu cầu tài khoản và mật khẩu nhưng chưa nhập.'
+                    : ($tried === ''
+                        ? 'Camera yêu cầu kiểu đăng nhập mà QLBH chưa hỗ trợ ('.((string) ($probe['challenge'] ?? '') ?: 'không rõ').').'
+                        : 'Sai tài khoản hoặc mật khẩu (đã thử đăng nhập kiểu '.($tried === 'digest' ? 'Digest' : 'Basic').').'));
             $this->add('camera', 'login', 'Đăng nhập camera', 'fail', $message,
                 'Nhập đúng tài khoản/mật khẩu dành cho xem video của camera (không phải tài khoản đăng nhập đám mây), bỏ ký tự lạ ở đầu/cuối, rồi "Lưu cài đặt". Thử đăng nhập cùng tài khoản trên trang web của camera để chắc chắn.');
             $this->add('camera', 'stream', 'Luồng phụ H.264 (AI + xem trực tiếp)', 'skip', 'Bỏ qua vì chưa đăng nhập được.');

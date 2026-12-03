@@ -1,6 +1,4 @@
 <script setup>
-import { onBeforeUnmount, onMounted, useSlots } from 'vue'
-import { floatingActionsCount, floatingActionsTarget } from '@/Stores/floatingActions'
 
 defineProps({
     title: {
@@ -14,12 +12,6 @@ defineProps({
 })
 
 // Không có mô tả/nút hành động thì không render gì (tránh thẻ rỗng làm phát sinh khoảng cách space-y thừa).
-const slots = useSlots()
-
-// Nút hành động của trang được đưa vào nút nổi (xem FloatingActions.vue) thay vì nằm trên đầu trang.
-const hasActions = Boolean(slots.actions)
-onMounted(() => { if (hasActions) floatingActionsCount.value += 1 })
-onBeforeUnmount(() => { if (hasActions) floatingActionsCount.value = Math.max(0, floatingActionsCount.value - 1) })
 </script>
 
 <template>
@@ -29,7 +21,7 @@ onBeforeUnmount(() => { if (hasActions) floatingActionsCount.value = Math.max(0,
         </div>
     </div>
 
-    <Teleport v-if="$slots.actions && floatingActionsTarget" :to="floatingActionsTarget">
+    <div v-if="$slots.actions" class="flex flex-wrap items-center gap-2">
         <slot name="actions" />
-    </Teleport>
+    </div>
 </template>

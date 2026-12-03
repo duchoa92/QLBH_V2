@@ -13,13 +13,13 @@ final class RtspProbe
     /**
      * @return array{
      *   reachable: bool, status: ?int, reason: ?string, error: ?string, errno: int,
-     *   authenticated: bool, codec: ?string, ms: int
+     *   authenticated: bool, codec: ?string, ms: int, challenge: string, auth_tried: ?string
      * }
      */
     public static function describe(string $url, string $username = '', string $password = '', int $connectTimeout = 3, int $readTimeout = 4): array
     {
         $started = microtime(true);
-        $result = ['reachable' => false, 'status' => null, 'reason' => null, 'error' => null, 'errno' => 0, 'authenticated' => false, 'codec' => null, 'ms' => 0];
+        $result = ['reachable' => false, 'status' => null, 'reason' => null, 'error' => null, 'errno' => 0, 'authenticated' => false, 'codec' => null, 'ms' => 0, 'challenge' => '', 'auth_tried' => null];
         $parts = parse_url($url);
         if (! is_array($parts) || ! isset($parts['host'], $parts['scheme']) || ! in_array(strtolower($parts['scheme']), ['rtsp', 'rtsps'], true)) {
             $result['error'] = 'Đường dẫn không phải rtsp://';
@@ -45,12 +45,34 @@ final class RtspProbe
         $result['reachable'] = true;
         $response = $first;
         if ($first['status'] === 401 && $username !== '') {
-            $auth = self::authorization($first['headers']['www-authenticate'] ?? [], $username, $password, $target);
-            if ($auth !== null) {
+            $challenges = $first['headers']['www-authenticate'] ?? [];
+            // Lưu lại camera yêu cầu kiểu đăng nhập nào để báo lỗi chính xác (không đoán là "sai mật khẩu").
+            $result['challenge'] = mb_substr(implode(' | ', $challenges), 0, 200);
+            $offersDigest = false;
+            $offersBasic = false;
+            foreach ($challenges as $challenge) {
+                if (stripos($challenge, 'digest') === 0) {
+                    $offersDigest = true;
+                } elseif (stripos($challenge, 'basic') === 0) {
+                    $offersBasic = true;
+                }
+            }
+            // Một số camera công bố cả Digest lẫn Basic nhưng chỉ chấp nhận một trong hai: thử Digest trước, không được thì thử Basic.
+            $schemes = ($offersDigest && $offersBasic) ? ['auto', 'basic'] : ['auto'];
+            foreach ($schemes as $scheme) {
+                $auth = self::authorization($challenges, $username, $password, $target, $scheme);
+                if ($auth === null) {
+                    continue;
+                }
+                $result['auth_tried'] = str_starts_with($auth, 'Digest') ? 'digest' : 'basic';
                 $second = self::exchange($host, $port, $secure, $target, $auth, $connectTimeout, $readTimeout, $result);
-                if ($second !== null) {
-                    $response = $second;
-                    $result['authenticated'] = $second['status'] !== 401;
+                if ($second === null) {
+                    continue;
+                }
+                $response = $second;
+                $result['authenticated'] = $second['status'] !== 401;
+                if ($result['authenticated']) {
+                    break;
                 }
             }
         }
@@ -132,7 +154,7 @@ final class RtspProbe
     }
 
     /** @param array<int, string> $challenges */
-    private static function authorization(array $challenges, string $username, string $password, string $target): ?string
+    private static function authorization(array $challenges, string $username, string $password, string $target, string $scheme = 'auto'): ?string
     {
         $digest = null;
         $basic = false;
@@ -142,6 +164,9 @@ final class RtspProbe
             } elseif (stripos($challenge, 'basic') === 0) {
                 $basic = true;
             }
+        }
+        if ($scheme === 'basic') {
+            return $basic ? 'Basic '.base64_encode($username.':'.$password) : null;
         }
         if ($digest !== null) {
             preg_match_all('/(\w+)=(?:"([^"]*)"|([^,\s]+))/', substr($digest, 6), $pairs, PREG_SET_ORDER);

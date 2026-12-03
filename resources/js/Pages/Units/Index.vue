@@ -98,9 +98,7 @@ watch(() => page.url, () => nextTick(openFromGlobalSearch), { immediate: true })
 <div class="space-y-3">
     <PageHeader title="Danh mục, thương hiệu & đơn vị tính" />
 
-    <CatalogTabs>
-        <ActionButton @click="openCreate"><Plus :size="16" />Thêm</ActionButton>
-    </CatalogTabs>
+    <CatalogTabs />
 
     <div v-if="unitDeleteError" class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700" role="alert">
         {{ unitDeleteError }}
@@ -108,7 +106,9 @@ watch(() => page.url, () => nextTick(openFromGlobalSearch), { immediate: true })
 
     <DataPanel detached>
         <template #header>
-            <ListToolbar v-model="search" :loading="loading" placeholder="Tìm đơn vị tính..." />
+            <ListToolbar v-model="search" :loading="loading" placeholder="Tìm đơn vị tính...">
+                <template #actions><ActionButton @click="openCreate"><Plus :size="16" />Thêm</ActionButton></template>
+            </ListToolbar>
         </template>
 
         <BaseTable

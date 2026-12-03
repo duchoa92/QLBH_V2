@@ -8,7 +8,6 @@ import StockImportFormModal from './StockImportFormModal.vue'
 import ReplenishmentListModal from './ReplenishmentListModal.vue'
 import api from '@/Services/api'
 import PageHeader from '@/Components/UI/PageHeader.vue'
-import PageActions from '@/Components/UI/PageActions.vue'
 import ActionButton from '@/Components/UI/ActionButton.vue'
 import DataPanel from '@/Components/UI/DataPanel.vue'
 import ListToolbar from '@/Components/UI/ListToolbar.vue'
@@ -702,10 +701,6 @@ watch(() => page.url, openImportFromGlobalSearch, { immediate: true })
         <PageHeader title="Phiếu nhập hàng" />
 
         
-        <PageActions>
-            <ActionButton variant="warning" @click="showReplenishmentModal = true"><ClipboardList :size="16" />Lập DS lấy hàng</ActionButton>
-            <ActionButton @click="openCreateModal('supplier')"><Plus :size="16" />Tạo đơn nhập</ActionButton>
-        </PageActions>
 
         <DataPanel detached>
 
@@ -716,6 +711,10 @@ watch(() => page.url, openImportFromGlobalSearch, { immediate: true })
                     <ListFilterSelect v-model="partyTypeFilter" label="Loại phiếu" :show-placeholder="false" :options="partyTypeOptions" />
                     <ListFilterSelect v-model="statusFilter" label="Trạng thái" :show-placeholder="false" :options="statusFilterOptions" />
                     <DateRangeFilter v-model:from="dateFrom" v-model:to="dateTo" />
+                </template>
+                <template #actions>
+                    <ActionButton variant="warning" @click="showReplenishmentModal = true"><ClipboardList :size="16" />Lập DS lấy hàng</ActionButton>
+                    <ActionButton @click="openCreateModal('supplier')"><Plus :size="16" />Tạo đơn nhập</ActionButton>
                 </template>
             </ListToolbar>
 

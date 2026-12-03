@@ -6,7 +6,7 @@
     Mở bằng QLBH-Manager.bat (tự xin quyền Administrator). Phần xử lý nằm ở qlbh-manager-core.ps1.
 #>
 [CmdletBinding()]
-param()
+param([switch] $Background)
 $ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
 Add-Type -AssemblyName System.Windows.Forms
@@ -15,11 +15,13 @@ Add-Type -AssemblyName System.Drawing
 # Chỉ cho chạy một bản; bấm .bat lần nữa thì báo thay vì mở thêm cửa sổ.
 $script:Mutex = New-Object System.Threading.Mutex($false, 'Global\QLBHManagerGui')
 if (-not $script:Mutex.WaitOne(0)) {
+    if ($Background) { exit }
     [void][System.Windows.MessageBox]::Show('QLBH Manager đang chạy. Xem biểu tượng QLBH ở khay hệ thống (góc phải thanh taskbar, có thể nằm trong mũi tên ^), bấm đúp để mở cửa sổ.', 'QLBH', 'OK', 'Information')
     exit
 }
 
 $script:AppVersion = 'v2.4'
+$script:Background = [bool] $Background
 $script:Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $script:LogQueue = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
 $script:Sync = [hashtable]::Synchronized(@{ Run = $true; Refresh = $false; ClearCache = $false; Status = $null; Ips = @(); AppUrlProposal = $null; Steps = @(); StepsStamp = ''; StepsRunning = $false; Todo = @(); Comp = [hashtable]::Synchronized(@{}); Checking = $false; Explicit = $false })
@@ -314,6 +316,11 @@ $script:MainXaml = @'
                     <TextBox x:Name="txtPort" Width="70" Text="8080" FontFamily="Consolas" Padding="6,4" VerticalContentAlignment="Center"/>
                   </StackPanel>
                   <CheckBox x:Name="chkProd" Margin="0,10,0,0" Content="Chạy thật (production, tự chạy cùng Windows, thường cổng 80)"/>
+                  <TextBlock Text="TỰ KHỞI CHẠY (chỉ chạy khi được tích)" Style="{StaticResource SectionTitle}" Margin="0,16,0,6"/>
+                  <CheckBox x:Name="chkAutoWin" Margin="0,4,0,0" Content="Mở QLBH Manager khi đăng nhập Windows (chạy ẩn dưới khay)"/>
+                  <CheckBox x:Name="chkAutoSvc" Margin="0,6,0,0" Content="Khi Manager mở, tự bật web / MySQL / Camera AI nếu đang tắt"/>
+                  <CheckBox x:Name="chkAutoWeb" Margin="0,6,0,0" Content="Tự mở trang bán hàng trên máy này"/>
+                  <CheckBox x:Name="chkAutoQr" Margin="0,6,0,0" Content="Tự hiện mã QR điện thoại (ưu tiên HTTPS)"/>
                   <Button x:Name="btnApply" Style="{StaticResource DarkBtn}" Margin="0,12,0,0" Content="↻  Áp dụng cổng &amp; cập nhật FrankenPHP"/>
                 </StackPanel>
               </Border>
@@ -548,9 +555,15 @@ $script:App = New-Object System.Windows.Application
 $script:App.ShutdownMode = 'OnExplicitShutdown'
 $script:win = New-XamlWindow $script:MainXaml
 $script:El = @{}
-foreach ($nm in ('Shell MainView HeaderBar txtVersion btnAdvanced btnMin btnClose barBusy StatusCard StatusIconBg StatusIcon StatusTitle StatusSub StatusDetail btnNext btnOpenWeb btnQr lanChip lanChipText lanUrl lanBtn httpsChip httpsChipText httpsUrl httpsBtn remoteChip remoteChipText remoteUrl remoteBtn svcCount card_web dot_web sub_web sw_web card_mysql dot_mysql sub_mysql sw_mysql card_camera dot_camera sub_camera sw_camera card_remote dot_remote sub_remote sw_remote footDot txtFooter btnTools AdvView btnAdvBack btnAdvClose btnDoctor StepsCard txtSteps chipHelper chipHelperText chipCron chipCronText chipCam chipCamText chipQueue chipQueueText btnAdvLog btnAdvLaravel btnAdvMaint svConsole txtConsole txtPort chkProd btnApply QrView btnQrClose cmbQr qrHost txtQrUrl txtQrHint btnQrCopy' -split ' ')) { if ($nm) { $script:El[$nm] = $script:win.FindName($nm) } }
+foreach ($nm in ('Shell MainView HeaderBar txtVersion btnAdvanced btnMin btnClose barBusy StatusCard StatusIconBg StatusIcon StatusTitle StatusSub StatusDetail btnNext btnOpenWeb btnQr lanChip lanChipText lanUrl lanBtn httpsChip httpsChipText httpsUrl httpsBtn remoteChip remoteChipText remoteUrl remoteBtn svcCount card_web dot_web sub_web sw_web card_mysql dot_mysql sub_mysql sw_mysql card_camera dot_camera sub_camera sw_camera card_remote dot_remote sub_remote sw_remote footDot txtFooter btnTools AdvView btnAdvBack btnAdvClose btnDoctor StepsCard txtSteps chipHelper chipHelperText chipCron chipCronText chipCam chipCamText chipQueue chipQueueText btnAdvLog btnAdvLaravel btnAdvMaint svConsole txtConsole txtPort chkProd btnApply QrView btnQrClose cmbQr qrHost txtQrUrl txtQrHint btnQrCopy chkAutoWin chkAutoSvc chkAutoWeb chkAutoQr' -split ' ')) { if ($nm) { $script:El[$nm] = $script:win.FindName($nm) } }
 $El = $script:El
 $win = $script:win
+if ($script:Background) {
+    # Chạy ngầm cùng Windows: dựng cửa sổ ngoài màn hình, không lên taskbar, rồi ẩn ngay khi nạp xong (không nháy giao diện).
+    $win.WindowStartupLocation = 'Manual'; $win.Left = -32000; $win.Top = -32000
+    $win.ShowInTaskbar = $false; $win.ShowActivated = $false
+    $script:BalloonShown = $true
+}
 $wa = [System.Windows.SystemParameters]::WorkArea
 $win.Height = [Math]::Min(740, $wa.Height - 10)
 $El.txtVersion.Text = $script:AppVersion
@@ -818,8 +831,8 @@ function Hide-Advanced { $El.AdvView.Visibility = 'Collapsed' }
 function Show-Qr {
     if (-not $script:Info) { return }
     $i = $script:Info; $opts = New-Object System.Collections.Generic.List[object]
-    if ($i.Ip -and $i.Port) { $p = if ([int] $i.Port -eq 80) { '' } else { ":$($i.Port)" }; $opts.Add([pscustomobject]@{ Label = 'Mạng nội bộ (LAN)'; Url = "http://$($i.Ip)$p" }) }
     if ($i.Https -and $i.Ip) { $hp = if ([int] $i.HttpsPort -eq 443) { '' } else { ":$($i.HttpsPort)" }; $opts.Add([pscustomobject]@{ Label = 'HTTPS (camera / điện thoại)'; Url = "https://$($i.Ip)$hp" }) }
+    if ($i.Ip -and $i.Port) { $p = if ([int] $i.Port -eq 80) { '' } else { ":$($i.Port)" }; $opts.Add([pscustomobject]@{ Label = 'Mạng nội bộ (LAN)'; Url = "http://$($i.Ip)$p" }) }
     if ($i.RemoteState -eq 'on' -and $i.RemoteUrl) { $opts.Add([pscustomobject]@{ Label = 'Truy cập từ xa'; Url = [string] $i.RemoteUrl }) }
     if ($opts.Count -eq 0) { Log 'Chưa có địa chỉ nào để tạo mã QR (web chưa chạy hoặc chưa dò được IP).' 'DarkOrange'; return }
     $script:QrOpts = $opts.ToArray()
@@ -1124,6 +1137,78 @@ foreach ($k in @('web', 'mysql', 'camera', 'remote')) {
 $win.Add_Closing({ param($s, $e) if (-not $script:Quit) { $e.Cancel = $true; Hide-ToTray } })
 
 # ---------- vòng lặp giao diện (nhẹ: chỉ đọc kết quả từ luồng nền) ----------
+# ---------- Tự khởi chạy (chỉ chạy khi được tích trong Nâng cao) ----------
+$script:SettingsFile = Join-Path $env:ProgramData 'QLBH\manager-settings.json'
+$script:Settings = [pscustomobject]@{ AutoStartServices = $false; AutoOpenWeb = $false; AutoQr = $false }
+$script:AutoState = 'new'; $script:AutoDeadline = $null
+function Load-ManagerSettings {
+    try {
+        if (Test-Path -LiteralPath $script:SettingsFile) {
+            $j = Get-Content -LiteralPath $script:SettingsFile -Raw | ConvertFrom-Json
+            foreach ($k in @('AutoStartServices', 'AutoOpenWeb', 'AutoQr')) { if ($null -ne $j.$k) { $script:Settings.$k = [bool] $j.$k } }
+        }
+    } catch { }
+    $script:El.chkAutoSvc.IsChecked = $script:Settings.AutoStartServices
+    $script:El.chkAutoWeb.IsChecked = $script:Settings.AutoOpenWeb
+    $script:El.chkAutoQr.IsChecked = $script:Settings.AutoQr
+    $script:El.chkAutoWin.IsChecked = [bool] (Get-ScheduledTask -TaskName 'QLBH Manager' -ErrorAction SilentlyContinue)
+}
+function Save-ManagerSettings {
+    $script:Settings.AutoStartServices = [bool] $script:El.chkAutoSvc.IsChecked
+    $script:Settings.AutoOpenWeb = [bool] $script:El.chkAutoWeb.IsChecked
+    $script:Settings.AutoQr = [bool] $script:El.chkAutoQr.IsChecked
+    try {
+        $dir = Split-Path -Parent $script:SettingsFile
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        [IO.File]::WriteAllText($script:SettingsFile, ($script:Settings | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+    } catch { Log ('Không lưu được cài đặt tự khởi chạy: ' + $_.Exception.Message) 'Firebrick' }
+}
+function Set-ManagerAutoStartTask([bool] $On) {
+    $name = 'QLBH Manager'
+    if (-not $On) { Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue; return }
+    $bat = Join-Path $script:Root 'QLBH-Manager.bat'
+    if (-not (Test-Path -LiteralPath $bat)) { throw "Không thấy file $bat" }
+    $user = "$env:USERDOMAIN\$env:USERNAME"
+    $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument ('/c ""{0}" -Background"' -f $bat) -WorkingDirectory $script:Root
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+    $trigger.Delay = 'PT20S'
+    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+    Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+}
+# Chạy một lần sau khi Manager dò xong trạng thái: bật dịch vụ -> chờ web sẵn sàng -> mở trang / hiện QR.
+function Invoke-AutoRun {
+    if ($script:AutoState -eq 'done' -or -not $script:Ui -or -not $script:Info -or $script:Busy) { return }
+    $cfg = $script:Settings; $u = $script:Ui
+    if ($script:AutoState -eq 'new') {
+        $script:AutoState = 'wait'; $script:AutoDeadline = (Get-Date).AddMinutes(3)
+        if ($cfg.AutoStartServices) {
+            $cmds = @()
+            if ($u.MySql -eq 'start') { $cmds += "Invoke-MySql 'start'" }
+            if ($u.Web -eq 'start') { $cmds += 'Invoke-StartWeb' }
+            if ($u.Camera -eq 'start') { $cmds += "Invoke-CameraAction 'Start'" }
+            if ($cmds.Count -gt 0) { Start-Action 'Tự khởi động dịch vụ' ($cmds -join '; ') '' 'Đang khởi động dịch vụ ...'; return }
+        }
+    }
+    if (($cfg.AutoOpenWeb -or $cfg.AutoQr) -and -not $u.WebOpen -and (Get-Date) -lt $script:AutoDeadline) { return }
+    $script:AutoState = 'done'
+    if (-not $u.WebOpen) { return }
+    if ($cfg.AutoOpenWeb) { Open-Browser '/' }
+    if ($cfg.AutoQr -and -not $script:Background) { Show-Main; Show-Qr }
+}
+$El.chkAutoWin.Add_Click({
+    $want = [bool] $script:El.chkAutoWin.IsChecked
+    try {
+        if (-not (Test-QlbhAdmin)) { throw 'Cần mở Manager bằng quyền Administrator (QLBH-Manager.bat).' }
+        Set-ManagerAutoStartTask $want
+        if ($want) { Log 'Đã bật: QLBH Manager sẽ tự chạy (ẩn dưới khay) mỗi khi đăng nhập Windows.' 'DarkGreen' } else { Log 'Đã tắt tự chạy QLBH Manager cùng Windows.' 'DarkGreen' }
+    } catch {
+        $script:El.chkAutoWin.IsChecked = -not $want
+        Log ('Không đổi được tự chạy cùng Windows: ' + $_.Exception.Message) 'Firebrick'
+    }
+})
+foreach ($n in @('chkAutoSvc', 'chkAutoWeb', 'chkAutoQr')) { $El[$n].Add_Click({ Save-ManagerSettings }) }
+
 $uiTimer = New-Object System.Windows.Threading.DispatcherTimer
 $uiTimer.Interval = [TimeSpan]::FromMilliseconds(250)
 $uiTimer.Add_Tick({
@@ -1146,15 +1231,24 @@ $uiTimer.Add_Tick({
             $script:notify.Text = $tip
             Update-StateButtons; Update-Links; Update-Chips; Update-Hero
         }
+        Invoke-AutoRun
     } catch { }
 })
 $win.Add_Loaded({
     if (-not (Test-QlbhAdmin)) { $script:win.Title += ' (quyền thường - một số nút cần Administrator, hãy mở bằng QLBH-Manager.bat)' }
     $s = Get-QlbhState; if ($s) { $script:El.txtPort.Text = [string] [int] $s.port }
     Update-StateButtons; Update-Hero
+    Load-ManagerSettings
     Log 'QLBH Server Manager sẵn sàng. Bấm vào một thẻ dịch vụ (hoặc Nâng cao > Nhật ký hệ thống) để xem chi tiết tác vụ và lỗi. Thu nhỏ hoặc đóng cửa sổ sẽ chuyển xuống khay hệ thống.' 'Black'
     $script:StatusWorker = New-Worker 'try { [void](Ensure-QlbhHelper) } catch { Log (''Lỗi tự cài trợ giúp: '' + $_.Exception.Message) ''Firebrick'' }; while ($Sync.Run) { try { $ex = $Sync.Explicit; $Sync.Explicit = $false; if ($ex) { $Sync.Checking = $true }; $Sync.Status = Get-StatusSnapshot; $Sync.Checking = $false } catch { $Sync.Checking = $false; $m = $_.Exception.Message; if ($m -ne $script:LastStatusErr) { $script:LastStatusErr = $m; Log (''Lỗi cập nhật trạng thái: '' + $m) ''Firebrick'' } }; for ($i = 0; $i -lt 20 -and $Sync.Run -and -not $Sync.Refresh; $i++) { Start-Sleep -Milliseconds 250 }; $Sync.Refresh = $false }'
     $uiTimer.Start()
+    if ($script:Background) {
+        Hide-ToTray
+        $wa = [System.Windows.SystemParameters]::WorkArea
+        $script:win.Left = $wa.Left + [Math]::Max(0, ($wa.Width - $script:win.ActualWidth) / 2)
+        $script:win.Top = $wa.Top + [Math]::Max(0, ($wa.Height - $script:win.ActualHeight) / 2)
+        $script:win.ShowInTaskbar = $true; $script:win.ShowActivated = $true
+    }
 })
 
 try { [void] $script:App.Run($win) }

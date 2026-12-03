@@ -425,9 +425,6 @@ useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments',
                                 <span class="min-w-0 truncate">{{ taxRevenueAlert.subject }}: {{ formatMoney(taxRevenueAlert.revenue) }} / {{ formatMoney(taxRevenueAlert.threshold) }}</span>
                                 <span class="shrink-0">{{ taxRevenueAlert.percent }}%</span>
                             </div>
-                            <div v-if="taxRevenueAlert.period !== 'year'" class="mt-0.5 text-[10px] text-slate-400">
-                                Ngưỡng {{ taxRevenueAlert.period_name }} chia từ ngưỡng năm {{ formatMoney(taxRevenueAlert.year_threshold) }} · cả năm {{ taxRevenueAlert.year_percent }}%
-                            </div>
                             <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
                                 <div class="h-full rounded-full transition-all duration-500" :class="taxBarClass" :style="{ width: Math.min(100, taxRevenueAlert.percent) + '%' }"></div>
                             </div>

@@ -190,10 +190,7 @@ const sort = ({ field, order }) => list.request({ sort_by: field, sort_order: or
         title="Danh mục & Thương hiệu"
     />
 
-    <CatalogTabs>
-        <ActionButton @click="openCreate"><Plus :size="16" />Thêm</ActionButton>
-        <ActionButton variant="danger" @click="openTrash"><Trash2 :size="16" />Thùng rác ({{ trashCount }})</ActionButton>
-    </CatalogTabs>
+    <CatalogTabs />
 
     <DataPanel detached>
         <template #header>
@@ -208,6 +205,10 @@ const sort = ({ field, order }) => list.request({ sort_by: field, sort_order: or
                         ...categories.map(c => ({ value: c.id, label: c.name }))
                     ]"
                 /></template>
+                <template #actions>
+                    <ActionButton @click="openCreate"><Plus :size="16" />Thêm</ActionButton>
+                    <ActionButton variant="danger" @click="openTrash"><Trash2 :size="16" />Thùng rác ({{ trashCount }})</ActionButton>
+                </template>
             </ListToolbar>
         </template>
 

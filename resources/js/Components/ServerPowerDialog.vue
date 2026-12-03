@@ -6,7 +6,7 @@ import { toast } from 'vue-sonner'
 import BaseModal from '@/Components/UI/BaseModal.vue'
 import FloatingInput from '@/Components/UI/FloatingInput.vue'
 
-// Hộp xác nhận khởi động lại / tắt máy chủ, mở từ biểu tượng trong nút chức năng nổi (FloatingActions).
+// Hộp xác nhận khởi động lại / tắt máy chủ, mở từ hai nút ở cuối menu trái (Sidebar).
 // Cần nhập lại mật khẩu; máy chủ chạy Ubuntu hoặc Windows đều dùng chung route settings.network.power.
 const props = defineProps({ action: { type: String, required: true } }) // restart | shutdown
 const emit = defineEmits(['close'])

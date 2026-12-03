@@ -28,7 +28,10 @@ import {
     Receipt,
     History,
     PanelLeftOpen,
+    Power,
+    RotateCw,
 } from 'lucide-vue-next'
+import ServerPowerDialog from '@/Components/ServerPowerDialog.vue'
 
 const emit = defineEmits(['toggle', 'navigate'])
 
@@ -43,6 +46,11 @@ const shopName = computed(() => page.props.settings?.shop_name || 'QLBH POS')
 
 /* AUTH & PERMISSIONS */
 const permissions = computed(() => page.props.auth?.permissions || [])
+
+// Khởi động lại / tắt máy chủ: chỉ hiện cho người có quyền chỉnh Cài đặt.
+const canPower = computed(() => permissions.value.includes('settings.edit'))
+const powerMenuOpen = ref(false)
+const powerAction = ref(null) // restart | shutdown
 
 const can = (permission) => {
     return !permission || permissions.value.includes(permission)
@@ -493,6 +501,34 @@ watch(() => props.collapsed, (val) => {
                 </template>
             </div>
         </nav>
+
+        <!-- 3. NGUỒN HỆ THỐNG (CỐ ĐỊNH ĐÁY): một nút, bấm mới nổi ra Khởi động lại / Tắt hệ thống -->
+        <div v-if="canPower" class="side-util-wrap" :class="{ 'is-collapsed': props.collapsed }">
+            <button
+                type="button"
+                class="side-util"
+                :class="{ 'is-open': powerMenuOpen }"
+                title="Nguồn hệ thống"
+                aria-label="Nguồn hệ thống"
+                :aria-expanded="powerMenuOpen"
+                @click="powerMenuOpen = !powerMenuOpen"
+            >
+                <Power :size="16" class="shrink-0" />
+                <span v-if="!props.collapsed" class="min-w-0 flex-1 truncate text-left">Nguồn hệ thống</span>
+            </button>
+        </div>
+
+        <Teleport to="body">
+            <div v-if="powerMenuOpen">
+                <div class="side-power-backdrop" @click="powerMenuOpen = false" />
+                <div class="side-power-menu" :style="{ left: props.collapsed ? '78px' : '12px', bottom: props.collapsed ? '12px' : '64px' }">
+                    <button type="button" @click="powerMenuOpen = false; powerAction = 'restart'"><RotateCw :size="16" /> Khởi động lại</button>
+                    <button type="button" class="is-danger" @click="powerMenuOpen = false; powerAction = 'shutdown'"><Power :size="16" /> Tắt hệ thống</button>
+                </div>
+            </div>
+        </Teleport>
+
+        <ServerPowerDialog v-if="powerAction" :action="powerAction" @close="powerAction = null" />
 
         <!-- FLYOUT MỤC CON (thu gọn): đưa ra <body> để không bị cắt bởi vùng cuộn / overflow của thanh bên -->
         <Teleport to="body">

@@ -413,8 +413,14 @@ const openImeiList = (row) => {
         <template #search-end><BarcodeCameraButton class="absolute right-8 top-1/2 z-10 -translate-y-1/2" @scanned="(code) => search = code" /></template>
         <template #actions>
             <ActionButton @click="openCreate"><Plus :size="16" />Thêm sản phẩm</ActionButton>
-            <ActionButton variant="secondary" @click="openImport"><Upload :size="16" />Nhập file</ActionButton>
-            <ActionButton variant="secondary" @click="openExport"><Download :size="16" />Xuất file</ActionButton>
+            <!-- Gộp Nhập & Xuất Excel vào một menu cho gọn -->
+            <details class="app-menu">
+                <summary class="app-menu__trigger">Nhập / Xuất ▾</summary>
+                <div class="app-menu__panel" @click="$event.currentTarget.closest('details').open = false">
+                    <button type="button" @click="openImport"><Upload :size="16" />Nhập từ file Excel</button>
+                    <button type="button" @click="openExport"><Download :size="16" />Xuất ra file Excel</button>
+                </div>
+            </details>
             <ActionButton variant="danger" @click="openTrash"><Trash2 :size="16" />Thùng rác ({{ trashCount }})</ActionButton>
         </template>
     </ListToolbar>

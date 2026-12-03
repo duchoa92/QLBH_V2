@@ -264,19 +264,20 @@ onBeforeUnmount(() => {
                     v-for="item in filteredNotifications"
                     :key="item.id"
                     @click="openNotification(item)"
-                    class="group relative flex cursor-pointer items-center gap-2.5 rounded-xl border-l-4 p-2 transition-all"
-                    :class="[levelOf(item).bar, item.read ? 'bg-white hover:bg-slate-50' : levelOf(item).row]"
+                    class="group relative flex cursor-pointer items-center gap-2.5 rounded-xl p-2 transition-all"
+                    :class="item.read ? 'bg-white opacity-70 hover:bg-slate-50 hover:opacity-100' : levelOf(item).row"
                 >
                     <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg shadow-xs" :class="levelOf(item).icon">
                         <component :is="getIcon(item)" :size="16" />
                     </div>
 
                     <div class="min-w-0 flex-1">
-                        <p class="truncate leading-snug text-slate-900" :class="item.read ? 'font-semibold' : 'font-bold'">{{ item.title }}</p>
-                        <p class="truncate leading-snug text-slate-600">{{ summaryOf(item) }}</p>
+                        <p class="truncate leading-snug" :class="item.read ? 'font-medium text-slate-500' : 'font-bold text-slate-900'">{{ item.title }}</p>
+                        <p class="truncate leading-snug" :class="item.read ? 'text-slate-400' : 'text-slate-600'">{{ summaryOf(item) }}</p>
                         <p class="mt-0.5 text-[10px] font-medium text-slate-400">{{ item.time }}</p>
                     </div>
 
+                    <span v-if="!item.read" class="h-2 w-2 shrink-0 rounded-full bg-blue-500" title="Chưa đọc"></span>
                     <button
                         v-if="!item.live"
                         type="button"

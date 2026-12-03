@@ -686,3 +686,33 @@ summary,
 .base-modal-scroll {
     overscroll-behavior: contain;
 }
+
+/* ---- Nút chức năng của trang nằm trên thanh công cụ (không còn nút nổi) ---- */
+.app-menu { position: relative; }
+.app-menu__trigger { display: inline-flex; cursor: pointer; list-style: none; align-items: center; justify-content: center; gap: .5rem; border-radius: .5rem; border: 1px solid #cbd5e1; background: #fff; padding: .5rem .875rem; font-size: .875rem; line-height: 1.25rem; font-weight: 600; color: #334155; user-select: none; transition: background .15s; }
+.app-menu__trigger::-webkit-details-marker { display: none; }
+.app-menu__trigger:hover, .app-menu[open] .app-menu__trigger { background: #f8fafc; }
+.app-menu__panel { position: absolute; right: 0; top: 100%; z-index: 40; margin-top: .375rem; display: flex; min-width: 12rem; flex-direction: column; gap: .125rem; border-radius: .75rem; border: 1px solid #e2e8f0; background: #fff; padding: .375rem; box-shadow: 0 10px 25px -5px rgb(15 23 42 / .15); }
+.app-menu__panel button { display: flex; width: 100%; align-items: center; gap: .625rem; border-radius: .5rem; padding: .5rem .75rem; text-align: left; font-size: .75rem; font-weight: 600; color: #334155; }
+.app-menu__panel button:hover { background: #f1f5f9; }
+@media (max-width: 639px) { .app-menu__panel { left: 0; right: auto; } }
+
+/* ---- Tiện ích hệ thống ở cuối menu trái: tìm kiếm, khởi động lại, tắt hệ thống ---- */
+.side-util-wrap { display: flex; flex-shrink: 0; flex-direction: column; gap: .25rem; border-top: 1px solid rgb(255 255 255 / .1); padding: .75rem; padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
+.side-util-wrap.is-collapsed { align-items: center; }
+.side-util { display: flex; height: 2.25rem; width: 100%; align-items: center; gap: .75rem; border-radius: .75rem; padding: 0 .875rem; font-size: .75rem; font-weight: 600; color: rgb(203 213 225); transition: background .15s, color .15s; }
+.side-util-wrap.is-collapsed .side-util { width: 2.5rem; justify-content: center; padding: 0; }
+.side-util:hover { background: rgb(255 255 255 / .1); color: #fff; }
+.side-util--danger:hover { background: rgb(244 63 94 / .15); color: rgb(251 113 133); }
+.side-util__kbd { border-radius: .25rem; border: 1px solid rgb(51 65 85); background: rgb(15 23 42 / .6); padding: .0625rem .375rem; font-size: 10px; color: rgb(148 163 184); }
+
+/* ---- Nút nguồn gộp ở cuối menu trái + menu nổi (kiểu Windows) ---- */
+.side-util.is-open { background: rgb(255 255 255 / .1); color: #fff; }
+.side-power-backdrop { position: fixed; inset: 0; z-index: 1099; }
+.side-power-menu { position: fixed; z-index: 1100; min-width: 12rem; display: flex; flex-direction: column; gap: .125rem; border-radius: .75rem; border: 1px solid rgb(255 255 255 / .12); background: #083344; padding: .375rem; box-shadow: 0 20px 40px -10px rgb(0 0 0 / .5); }
+.side-power-menu button { display: flex; width: 100%; align-items: center; gap: .625rem; border-radius: .5rem; padding: .5rem .75rem; text-align: left; font-size: .75rem; font-weight: 600; color: rgb(226 232 240); transition: background .15s, color .15s; }
+.side-power-menu button:hover { background: rgb(255 255 255 / .1); color: #fff; }
+.side-power-menu button.is-danger:hover { background: rgb(244 63 94 / .2); color: rgb(251 113 133); }
+
+/* ---- Điện thoại / máy tính bảng: thanh tìm kiếm + nút của bảng trượt theo trang ---- */
+@media (max-width: 1023px) { .app-sticky-toolbar { position: static !important; } }

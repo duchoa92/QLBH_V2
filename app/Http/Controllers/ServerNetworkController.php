@@ -25,17 +25,45 @@ class ServerNetworkController extends Controller
             return response()->json(['installed' => false, 'enabled' => false, 'url' => null]);
         }
 
-        $process = new Process([$binary, 'funnel', 'status', '--json']);
-        $process->setTimeout(4);
-        try {
-            $process->run();
-        } catch (\Throwable) {
-            return response()->json(['installed' => true, 'enabled' => false, 'url' => null]);
-        }
-        $output = $process->getOutput().' '.$process->getErrorOutput();
-        preg_match('~https://[a-zA-Z0-9.-]+\\.ts\\.net~', $output, $match);
+        $run = function (array $args) use ($binary): array {
+            $process = new Process([$binary, ...$args]);
+            $process->setTimeout(5);
+            try {
+                $process->run();
+            } catch (\Throwable) {
+                return [false, '', ''];
+            }
 
-        return response()->json(['installed' => true, 'enabled' => $process->isSuccessful() && isset($match[0]), 'url' => $match[0] ?? null]);
+            return [$process->isSuccessful(), $process->getOutput(), $process->getErrorOutput()];
+        };
+
+        // Chưa đăng nhập Tailscale thì không thể có Funnel.
+        [$statusOk, $statusOut] = $run(['status', '--json']);
+        $status = $statusOk ? json_decode($statusOut, true) : null;
+        $backend = is_array($status) ? (string) ($status['BackendState'] ?? '') : '';
+        if ($backend !== '' && $backend !== 'Running') {
+            return response()->json(['installed' => true, 'enabled' => false, 'url' => null, 'state' => 'login']);
+        }
+
+        // Bản văn bản của "funnel status" có dòng "https://<tên>.ts.net ... (Funnel on)"; bản --json chỉ có "<tên>.ts.net:443" nên không thể tìm "https://" trong đó.
+        [$ok, $out, $err] = $run(['funnel', 'status']);
+        $text = $out."\n".$err;
+        $url = preg_match('~https://[a-zA-Z0-9.-]+\.ts\.net~', $text, $match) ? $match[0] : null;
+        $enabled = $ok && $url !== null && (bool) preg_match('~Funnel on~i', $text);
+
+        if (! $enabled) {
+            [$jsonOk, $jsonOut] = $run(['funnel', 'status', '--json']);
+            $config = $jsonOk ? json_decode($jsonOut, true) : null;
+            foreach ((is_array($config) ? ($config['AllowFunnel'] ?? []) : []) as $hostPort => $allowed) {
+                if ($allowed) {
+                    $enabled = true;
+                    $url = 'https://'.preg_replace('~:\d+$~', '', (string) $hostPort);
+                    break;
+                }
+            }
+        }
+
+        return response()->json(['installed' => true, 'enabled' => $enabled, 'url' => $enabled ? $url : null, 'state' => $enabled ? 'on' : 'off']);
     }
 
     /** Máy chủ đã sẵn sàng chưa? Không cần đăng nhập, cho phép trang ở địa chỉ cũ gọi sang (CORS) để biết khi nào chuyển trang. */

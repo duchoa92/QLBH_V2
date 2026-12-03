@@ -3,7 +3,6 @@ import { computed, Fragment, onBeforeUnmount, onMounted, ref, useSlots, watch } 
 import { ChevronLeft, FilterX, Globe, LoaderCircle, Search, SlidersHorizontal, X } from 'lucide-vue-next'
 import GlobalSearchResults from '@/Components/GlobalSearchResults.vue'
 import { useGlobalSearch } from '@/Composables/useGlobalSearch'
-import { floatingActionsCount, floatingActionsTarget } from '@/Stores/floatingActions'
 
 const props = defineProps({
     modelValue: { type: [String, Number], default: '' },
@@ -57,11 +56,6 @@ const closeIfOutside = (event) => { if (!searchRoot.value?.contains(event.target
 onMounted(() => document.addEventListener('mousedown', closeIfOutside))
 onBeforeUnmount(() => document.removeEventListener('mousedown', closeIfOutside))
 
-/* NÚT CHỨC NĂNG: slot `actions` được đưa vào nút nổi của layout thay vì chiếm một hàng riêng trên trang. */
-const hasActions = Boolean(slots.actions)
-onMounted(() => { if (hasActions) floatingActionsCount.value += 1 })
-onBeforeUnmount(() => { if (hasActions) floatingActionsCount.value = Math.max(0, floatingActionsCount.value - 1) })
-
 /* BỘ LỌC: ẩn sau nút bên cạnh ô tìm kiếm; bấm để hiện các ô lọc ngay bên dưới. */
 const flatten = nodes => (nodes || []).flatMap(node => (node?.type === Fragment ? flatten(node.children) : [node]))
 const isFilled = value => value !== '' && value !== null && value !== undefined && value !== false
@@ -93,11 +87,6 @@ const toggleFilters = () => { manualOpen.value = !filtersOpen.value }
 
 <template>
     <div class="app-list-toolbar-wrap">
-        <!-- Nút Tạo mới / Thêm mới... của trang: gom vào nút nổi ở góc màn hình (xem FloatingActions.vue) -->
-        <Teleport v-if="$slots.actions && floatingActionsTarget" :to="floatingActionsTarget">
-            <slot name="actions" />
-        </Teleport>
-
         <div class="app-list-toolbar">
             <div class="app-list-toolbar__row">
                 <div ref="searchRoot" class="app-list-toolbar__search" :class="searchClass">
@@ -163,6 +152,9 @@ const toggleFilters = () => { manualOpen.value = !filtersOpen.value }
                     <FilterX class="h-4 w-4" />
                     <span class="hidden sm:inline">Xóa lọc</span>
                 </button>
+
+                <!-- NÚT CHỨC NĂNG của trang: nằm ngay trên thanh công cụ (điện thoại: xuống hàng riêng bên dưới ô tìm kiếm) -->
+                <div v-if="$slots.actions" class="app-list-toolbar__actions"><slot name="actions" /></div>
             </div>
 
             <!-- v-show (không v-if) để các ô lọc giữ nguyên trạng thái khi đóng/mở -->
@@ -187,11 +179,16 @@ const toggleFilters = () => { manualOpen.value = !filtersOpen.value }
     background: rgb(248 250 252 / 0.97);
 }
 .app-list-toolbar-wrap:focus-within { z-index: 29; }
+/* Điện thoại / máy tính bảng: thanh tìm kiếm + nút trượt theo trang, không dính đỉnh (chiếm quá nhiều chỗ khi có hàng nút). */
+@media (max-width: 1023px) { .app-list-toolbar-wrap { position: static; margin-block: 0; padding-block: 0; } }
 .app-list-toolbar__input::-webkit-search-cancel-button,
 .app-list-toolbar__input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
 .app-list-toolbar { @apply flex w-full flex-col items-stretch gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm sm:p-4; }
-.app-list-toolbar__row { @apply flex w-full items-center gap-2; }
-.app-list-toolbar__search { @apply relative min-w-0 flex-1; }
+
+.app-list-toolbar__row { @apply flex w-full flex-wrap items-center gap-2; }
+.app-list-toolbar__search { @apply relative min-w-0; flex: 1 1 11rem; }
+.app-list-toolbar__actions { @apply flex flex-wrap items-center gap-2; }
+@media (max-width: 639px) { .app-list-toolbar__actions { @apply w-full border-t border-slate-100 pt-2.5; } }
 .app-list-toolbar__input { @apply w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-10 text-sm font-normal text-slate-800 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-100; }
 .app-list-toolbar__clear { @apply absolute right-3 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full bg-slate-200 text-slate-500 transition hover:bg-slate-300; }
 .app-list-toolbar__filter-btn { @apply relative inline-flex h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 active:scale-95; }

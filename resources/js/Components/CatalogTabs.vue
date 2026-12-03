@@ -1,7 +1,6 @@
 <script setup>
 import { Link, usePage } from '@inertiajs/vue3'
 import { computed } from 'vue'
-import PageActions from '@/Components/UI/PageActions.vue'
 
 const page = usePage()
 const currentPath = computed(() => page.url.split('?')[0])
@@ -32,6 +31,5 @@ const isActive = (tab) => tab.paths.some(path => currentPath.value.startsWith(pa
                 {{ tab.label }}
             </Link>
         </nav>
-        <PageActions><slot /></PageActions>
     </div>
 </template>

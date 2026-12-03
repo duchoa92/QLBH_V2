@@ -1,14 +1,9 @@
 <script setup>
-import { onBeforeUnmount, onMounted } from 'vue'
-import { floatingActionsCount, floatingActionsTarget } from '@/Stores/floatingActions'
-
-// Đưa các nút chức năng đặt tự do trong trang vào nút nổi của layout (xem FloatingActions.vue).
-onMounted(() => { floatingActionsCount.value += 1 })
-onBeforeUnmount(() => { floatingActionsCount.value = Math.max(0, floatingActionsCount.value - 1) })
+// Các nút chức năng đặt tự do trong trang: hiện ngay tại chỗ dưới dạng một hàng nút gọn.
 </script>
 
 <template>
-    <Teleport v-if="floatingActionsTarget" :to="floatingActionsTarget">
+    <div class="flex flex-wrap items-center gap-2">
         <slot />
-    </Teleport>
+    </div>
 </template>

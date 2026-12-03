@@ -339,8 +339,8 @@ onBeforeUnmount(() => { stopPolling(); document.removeEventListener('mousedown',
                     <button type="button" class="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-bold text-indigo-800 hover:bg-indigo-100" :disabled="remoteLoading" @click="loadRemoteAccess"><RefreshCw :size="13" :class="remoteLoading ? 'animate-spin' : ''" /> Làm mới</button>
                 </div>
                 <a v-if="remoteAccess?.enabled && remoteAccess.url" :href="remoteAccess.url" target="_blank" rel="noopener noreferrer" class="break-all font-semibold text-blue-700 underline">{{ remoteAccess.url }}</a>
-                <p v-else-if="remoteAccess?.installed">Tailscale đã cài nhưng Funnel chưa bật. Chạy lại bộ cài và chọn “Cài đặt truy cập từ xa”, sau đó đăng nhập và duyệt Funnel một lần.</p>
-                <p v-else>Chưa cài Tailscale Funnel. Chạy bộ cài QLBH và chọn “Cài đặt truy cập từ xa”; sau khi thiết lập, điện thoại mở địa chỉ HTTPS tại đây mà không cần cài Tailscale.</p>
+                <p v-else-if="remoteAccess?.installed">{{ remoteAccess.state === 'login' ? 'Tailscale đã cài nhưng chưa đăng nhập. Trên máy chủ, mở QLBH Manager và bật công tắc “Truy cập từ xa” để đăng nhập.' : 'Tailscale đã cài nhưng Funnel chưa bật. Trên máy chủ, mở QLBH Manager và bật công tắc “Truy cập từ xa” (chế độ chạy thật; đăng nhập và duyệt Funnel một lần).' }}</p>
+                <p v-else>Chưa cài Tailscale. Trên máy chủ, mở QLBH Manager và bật công tắc “Truy cập từ xa” để tự cài; sau đó điện thoại mở địa chỉ HTTPS tại đây mà không cần cài Tailscale.</p>
             </section>
 
             <!-- Đang đổi IP: phủ toàn trang, chặn mọi thao tác -->

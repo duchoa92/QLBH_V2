@@ -20,7 +20,7 @@ import CloudStorageSettings from './CloudStorageSettings.vue'
 import MailSettings from './MailSettings.vue'
 import NetworkSettings from './NetworkSettings.vue'
 import { mergeLabelTemplate } from '@/utils/printLabels'
-import { Plus, Save, Trash2, Mail, Store, DatabaseBackup, Cloud, ChevronRight, CreditCard, Boxes, Printer, QrCode, HardDrive, RefreshCw, Volume2, Award, Network, Camera as CameraIcon, AlertTriangle, Pencil, ChevronDown, Bell as BellIcon } from 'lucide-vue-next'
+import { Plus, Save, Trash2, Mail, Store, DatabaseBackup, Cloud, ChevronRight, CreditCard, Boxes, Printer, QrCode, HardDrive, RefreshCw, Volume2, Award, Network, Camera as CameraIcon, AlertTriangle, Pencil, Bell as BellIcon } from 'lucide-vue-next'
 import BackupsIndex from '@/Pages/Backups/Index.vue'
 import { liveBackupState } from '@/Services/backupState'
 import { VIET_QR_THEMES } from '@/Modules/POS/Payment/Utils/qrThemes'
@@ -338,6 +338,10 @@ const mapFaceCameras = (list = liveSettings.value.face_cameras) => (Array.isArra
     auth: camera.auth || 'none', username: camera.username || '', password: '', has_password: Boolean(camera.has_password),
 }))
 
+// Giá trị bật/tắt từ máy chủ có thể là true/1/'1' hoặc false/0/'0'. flagOn: chỉ bật khi được đặt rõ; !flagOff: mặc định bật.
+const flagOn = value => value === true || value === 1 || value === '1'
+const flagOff = value => value === false || value === 0 || value === '0'
+
 const buildFormValues = () => ({
     shop_name: liveSettings.value.shop_name || '',
     currency_symbol: liveSettings.value.currency_symbol || '₫',
@@ -346,9 +350,7 @@ const buildFormValues = () => ({
     app_timezone: liveSettings.value.app_timezone || 'Asia/Ho_Chi_Minh',
     date_format: liveSettings.value.date_format || 'd/m/Y',
     allow_negative_stock: liveSettings.value.allow_negative_stock || false,
-    inventory_alert_enabled: liveSettings.value.inventory_alert_enabled !== false
-        && liveSettings.value.inventory_alert_enabled !== 0
-        && liveSettings.value.inventory_alert_enabled !== '0',
+    inventory_alert_enabled: !flagOff(liveSettings.value.inventory_alert_enabled),
     inventory_alert_threshold: Number(liveSettings.value.inventory_alert_threshold ?? 5),
     stock_import_vat_default: Boolean(liveSettings.value.stock_import_vat_default),
     stock_import_vat_rate: Number(liveSettings.value.stock_import_vat_rate ?? 10),
@@ -357,43 +359,23 @@ const buildFormValues = () => ({
     pos_vat_rate: Number(liveSettings.value.pos_vat_rate ?? 10),
     pos_vat_used_enabled: Boolean(liveSettings.value.pos_vat_used_enabled),
     pos_vat_used_default: Boolean(liveSettings.value.pos_vat_used_default),
-    pos_cost_price_suggestion_enabled: liveSettings.value.pos_cost_price_suggestion_enabled !== false
-        && liveSettings.value.pos_cost_price_suggestion_enabled !== 0
-        && liveSettings.value.pos_cost_price_suggestion_enabled !== '0',
-    tax_revenue_alert_enabled: liveSettings.value.tax_revenue_alert_enabled === true
-        || liveSettings.value.tax_revenue_alert_enabled === 1
-        || liveSettings.value.tax_revenue_alert_enabled === '1',
+    pos_cost_price_suggestion_enabled: !flagOff(liveSettings.value.pos_cost_price_suggestion_enabled),
+    tax_revenue_alert_enabled: flagOn(liveSettings.value.tax_revenue_alert_enabled),
     tax_revenue_threshold: Number(liveSettings.value.tax_revenue_threshold) || '',
     tax_revenue_warn_percent: Number(liveSettings.value.tax_revenue_warn_percent ?? 80),
     tax_revenue_period: ['day', 'week', 'month', 'year'].includes(liveSettings.value.tax_revenue_period) ? liveSettings.value.tax_revenue_period : 'year',
     tax_revenue_source: liveSettings.value.tax_revenue_source === 'bank' ? 'bank' : 'all',
     tax_revenue_accounts: Array.isArray(liveSettings.value.tax_revenue_accounts) ? liveSettings.value.tax_revenue_accounts.map(String) : [],
-    notice_banner_default_collapsed: liveSettings.value.notice_banner_default_collapsed === true
-        || liveSettings.value.notice_banner_default_collapsed === 1
-        || liveSettings.value.notice_banner_default_collapsed === '1',
-    notice_bell_enabled: liveSettings.value.notice_bell_enabled !== false
-        && liveSettings.value.notice_bell_enabled !== 0
-        && liveSettings.value.notice_bell_enabled !== '0',
-    notice_show_expenses: liveSettings.value.notice_show_expenses !== false
-        && liveSettings.value.notice_show_expenses !== 0
-        && liveSettings.value.notice_show_expenses !== '0',
-    notice_show_todos: liveSettings.value.notice_show_todos !== false
-        && liveSettings.value.notice_show_todos !== 0
-        && liveSettings.value.notice_show_todos !== '0',
-    work_shift_opening_count_enabled: liveSettings.value.work_shift_opening_count_enabled !== false
-        && liveSettings.value.work_shift_opening_count_enabled !== 0
-        && liveSettings.value.work_shift_opening_count_enabled !== '0',
-    work_shift_auto_open_enabled: liveSettings.value.work_shift_auto_open_enabled !== false
-        && liveSettings.value.work_shift_auto_open_enabled !== 0
-        && liveSettings.value.work_shift_auto_open_enabled !== '0',
-    customer_points_enabled: liveSettings.value.customer_points_enabled !== false
-        && liveSettings.value.customer_points_enabled !== 0
-        && liveSettings.value.customer_points_enabled !== '0',
+    notice_banner_default_collapsed: flagOn(liveSettings.value.notice_banner_default_collapsed),
+    notice_bell_enabled: !flagOff(liveSettings.value.notice_bell_enabled),
+    notice_show_expenses: !flagOff(liveSettings.value.notice_show_expenses),
+    notice_show_todos: !flagOff(liveSettings.value.notice_show_todos),
+    work_shift_opening_count_enabled: !flagOff(liveSettings.value.work_shift_opening_count_enabled),
+    work_shift_auto_open_enabled: !flagOff(liveSettings.value.work_shift_auto_open_enabled),
+    customer_points_enabled: !flagOff(liveSettings.value.customer_points_enabled),
     customer_points_amount_per_point: Number(liveSettings.value.customer_points_amount_per_point ?? 10000),
     customer_points_basis: liveSettings.value.customer_points_basis || 'revenue',
-    customer_points_debt_enabled: liveSettings.value.customer_points_debt_enabled !== false
-        && liveSettings.value.customer_points_debt_enabled !== 0
-        && liveSettings.value.customer_points_debt_enabled !== '0',
+    customer_points_debt_enabled: !flagOff(liveSettings.value.customer_points_debt_enabled),
     customer_points_debt_mode: liveSettings.value.customer_points_debt_mode || 'same',
     customer_points_debt_percent: Number(liveSettings.value.customer_points_debt_percent ?? 50),
     print_paper_size: liveSettings.value.print_paper_size || 'a4',
@@ -405,37 +387,19 @@ const buildFormValues = () => ({
     label_template: mergeLabelTemplate(liveSettings.value.label_template),
     purchase_contract_title: liveSettings.value.purchase_contract_title || 'Hợp đồng mua bán điện thoại',
     purchase_contract_content: liveSettings.value.purchase_contract_content || '',
-    bank_bin: liveSettings.value.bank_bin || '',
-    bank_account: liveSettings.value.bank_account || '',
-    bank_account_name: liveSettings.value.bank_account_name || '',
-    bank_transfer_content: liveSettings.value.bank_transfer_content || 'Thanh toan don hang',
     bank_qr_theme: liveSettings.value.bank_qr_theme || 'classic',
     payment_voice_language: liveSettings.value.payment_voice_language || 'vi-VN',
-    face_recognition_enabled: liveSettings.value.face_recognition_enabled === true
-        || liveSettings.value.face_recognition_enabled === 1
-        || liveSettings.value.face_recognition_enabled === '1',
-    face_pos_enabled: liveSettings.value.face_pos_enabled !== false
-        && liveSettings.value.face_pos_enabled !== 0
-        && liveSettings.value.face_pos_enabled !== '0',
-    face_notify_modal_enabled: liveSettings.value.face_notify_modal_enabled === true
-        || liveSettings.value.face_notify_modal_enabled === 1
-        || liveSettings.value.face_notify_modal_enabled === '1',
-    face_visit_tracking_enabled: liveSettings.value.face_visit_tracking_enabled === true
-        || liveSettings.value.face_visit_tracking_enabled === 1
-        || liveSettings.value.face_visit_tracking_enabled === '1',
-    face_door_camera_enabled: liveSettings.value.face_door_camera_enabled === true
-        || liveSettings.value.face_door_camera_enabled === 1
-        || liveSettings.value.face_door_camera_enabled === '1',
+    face_recognition_enabled: flagOn(liveSettings.value.face_recognition_enabled),
+    face_pos_enabled: !flagOff(liveSettings.value.face_pos_enabled),
+    face_notify_modal_enabled: flagOn(liveSettings.value.face_notify_modal_enabled),
+    face_visit_tracking_enabled: flagOn(liveSettings.value.face_visit_tracking_enabled),
+    face_door_camera_enabled: flagOn(liveSettings.value.face_door_camera_enabled),
     face_visit_retention_days: Number(liveSettings.value.face_visit_retention_days) || 30,
-    face_auto_learn_enabled: liveSettings.value.face_auto_learn_enabled !== false
-        && liveSettings.value.face_auto_learn_enabled !== 0
-        && liveSettings.value.face_auto_learn_enabled !== '0',
+    face_auto_learn_enabled: !flagOff(liveSettings.value.face_auto_learn_enabled),
     face_auto_learn_min_percent: Number(liveSettings.value.face_auto_learn_min_percent ?? 75),
     face_auto_learn_margin_percent: Number(liveSettings.value.face_auto_learn_margin_percent ?? 15),
     face_auto_learn_cooldown_minutes: Number(liveSettings.value.face_auto_learn_cooldown_minutes ?? 120),
-    payment_voice_enabled: liveSettings.value.payment_voice_enabled !== false
-        && liveSettings.value.payment_voice_enabled !== 0
-        && liveSettings.value.payment_voice_enabled !== '0',
+    payment_voice_enabled: !flagOff(liveSettings.value.payment_voice_enabled),
     bank_accounts: mapBankAccounts(),
 })
 const form = useForm(buildFormValues())
@@ -478,7 +442,6 @@ const newCameraIds = ref({})        // id -> true khi camera vừa thêm, chưa 
 const cameraSnapshots = {}          // id -> bản sao lúc bấm Sửa, để Hủy trả về như cũ
 const cameraFormErrors = ref({})    // id -> thông báo lỗi nhập liệu của block
 const cameraTests = ref({})         // id -> kết quả kiểm tra gần nhất {status, at}
-const openProblems = ref({})        // id -> true khi mở phần "Cách khắc phục"
 const isEditingCamera = camera => Boolean(editingCameras.value[camera.id])
 
 const clearCameraEditing = () => {
@@ -550,7 +513,6 @@ const comparableCamera = camera => JSON.stringify([camera.name, camera.enabled, 
 const savedCameras = computed(() => new Map(savedCameraList.value.map(camera => [camera.id, comparableCamera(camera)])))
 const isCameraUnsaved = camera => savedCameras.value.get(camera.id) !== comparableCamera(camera)
 const markCameraTested = (camera, info) => { cameraTests.value = { ...cameraTests.value, [camera.id]: info } }
-const toggleProblem = camera => { openProblems.value = { ...openProblems.value, [camera.id]: !openProblems.value[camera.id] } }
 const cameraBusy = ref({})          // id -> true khi camera đang gửi lên máy chủ
 const cameraApiErrors = ref({})     // id -> { trường: lỗi } từ máy chủ
 const cameraError = (camera, field) => cameraApiErrors.value[camera.id]?.[field] || ''
@@ -686,74 +648,20 @@ const cameraBadge = (camera) => {
     return BADGES[tone.key]
 }
 
-// Lỗi của từng camera + cách khắc phục, hiện ngay dưới thanh tab. Chỉ hiện khi camera đang bật, đã lưu và chưa nhận hình.
+// Lỗi ngắn gọn của từng camera, hiện ngay trên block. Nguyên nhân chi tiết và cách sửa nằm ở nút "Kiểm tra" (modal riêng).
+// Chỉ hiện khi camera đang bật, đã lưu và liên tục chưa nhận hình.
 const cameraProblem = (camera) => {
     const status = cameraStatus.value
     if (!status || !camera.enabled) return null
     const saved = status.configured_cameras?.find(item => item.id === camera.id)
     if (!saved || (cameraBadPolls.value[camera.id] || 0) < 3) return null
     if (status.online && saved.receiving) return null
-
-    if (!status.online) {
-        if (status.auth_problem) {
-            return {
-                title: 'Dịch vụ camera bị máy chủ từ chối',
-                detail: status.auth_problem,
-                steps: ['Bấm Lưu cài đặt ở cuối hộp thoại để hệ thống nạp lại cấu hình và khóa camera.', 'Nếu vẫn báo lỗi, chạy lại trình cài camera trên máy đang chạy dịch vụ (deploy/camera-platform/install-windows.ps1 hoặc scripts/install-camera-helper.sh).'],
-            }
-        }
-        return {
-            title: 'Dịch vụ camera chưa chạy',
-            detail: 'AI chưa gửi tín hiệu về máy chủ nên chưa đọc được hình từ camera này.',
-            steps: [
-                'Bấm Lưu cài đặt: hệ thống tự khởi động lại dịch vụ camera, chờ khoảng 30 giây.',
-                'Nếu vẫn báo đỏ, khởi động lại máy chủ bằng nút Khởi động lại ở bảng chức năng.',
-                'Máy chạy AI riêng: kiểm tra máy đó đang bật và cùng mạng với máy chủ.',
-            ],
-        }
-    }
-
+    if (!status.online) return { title: status.auth_problem || 'Dịch vụ camera chưa chạy: AI chưa gửi tín hiệu về máy chủ.' }
     const message = String(saved.message || '')
-    const host = String(camera.host || '').trim()
-    if (/Missing approved model/i.test(message)) {
-        return {
-            title: 'Thiếu mô hình nhận diện của AI',
-            detail: 'Dịch vụ camera đã chạy nhưng không tìm thấy tệp mô hình khuôn mặt.',
-            steps: ['Chạy lại trình cài camera trên máy chạy dịch vụ để tải đủ mô hình (deploy/camera-platform/install-windows.ps1 hoặc scripts/install-camera-helper.sh).', 'Sau khi cài xong bấm Lưu cài đặt.'],
-            raw: message,
-        }
-    }
-    if (/Cannot match with QLBH/i.test(message)) {
-        return {
-            title: 'AI đọc được hình nhưng không gọi được về POS',
-            detail: 'Dịch vụ camera không kết nối được tới máy chủ POS để đối chiếu khách hàng.',
-            steps: ['Kiểm tra địa chỉ máy chủ POS mà dịch vụ camera đang gọi còn đúng (IP máy chủ có thể đã đổi).', 'Nếu đổi IP, chạy lại trình cài camera trên máy chạy dịch vụ rồi bấm Lưu cài đặt.'],
-            raw: message,
-        }
-    }
-    if (/Cannot update overlays/i.test(message)) {
-        return {
-            title: 'Không cập nhật được khung nhận diện trên hình',
-            detail: 'Dịch vụ phát hình (MediaMTX) có thể chưa chạy.',
-            steps: ['Khởi động lại dịch vụ phát hình camera (MediaMTX) hoặc khởi động lại máy chủ.', 'Bấm Lưu cài đặt rồi chờ khoảng 30 giây.'],
-            raw: message,
-        }
-    }
-
-    const steps = []
-    if (!host && camera.brand !== 'custom') steps.push('Ô IP / tên miền đang trống: nhập địa chỉ IP của camera (xem trên đầu ghi hoặc ứng dụng của hãng).')
-    else steps.push(`Kiểm tra camera${host ? ` ${host}` : ''} đang bật và cùng mạng với máy chủ: thử mở IP đó trên trình duyệt hoặc ping từ máy chủ.`)
-    steps.push(camera.has_password || camera.password ? 'Kiểm tra lại tài khoản và mật khẩu (mật khẩu để trống là giữ mật khẩu cũ; nếu đã đổi mật khẩu trên camera, hãy nhập mật khẩu mới).' : 'Chưa có mật khẩu: nhập tài khoản và mật khẩu đăng nhập camera.')
-    if (camera.brand !== 'custom') steps.push(`Kiểm tra số Kênh = ${Number(camera.channel) || 1}${camera.brand === 'hikvision' ? ' (camera lẻ thường là 1; đầu ghi nhiều kênh thì mỗi camera một số)' : ''}, và camera cho phép RTSP (cổng 554).`)
-    else steps.push('Kiểm tra lại đường dẫn RTSP luồng chính và luồng phụ trong mục Đường dẫn RTSP tùy chọn.')
-    steps.push('Trong cài đặt camera, đặt luồng phụ (sub-stream) sang H.264, tắt H.265+ / Smart codec.')
-    steps.push('Sửa xong bấm Lưu cài đặt, chờ khoảng 15 giây để AI kết nối lại.')
-    return {
-        title: 'Chưa nhận được hình từ camera này',
-        detail: 'Dịch vụ camera đang chạy nhưng không đọc được luồng RTSP của camera này.',
-        steps,
-        raw: message && !/^Chưa nhận được khung hình/.test(message) ? message : '',
-    }
+    if (/Missing approved model/i.test(message)) return { title: 'Thiếu mô hình nhận diện của AI.', raw: message }
+    if (/Cannot match with QLBH/i.test(message)) return { title: 'AI đọc được hình nhưng không gọi được về POS.', raw: message }
+    if (/Cannot update overlays/i.test(message)) return { title: 'Không cập nhật được khung nhận diện (MediaMTX có thể chưa chạy).', raw: message }
+    return { title: 'Chưa nhận được hình từ camera này.', raw: message && !/^Chưa nhận được khung hình/.test(message) ? message : '' }
 }
 
 watch(() => activeModal.value === 'camera' && form.face_recognition_enabled, (visible) => {
@@ -1193,7 +1101,7 @@ const bankLockedText = computed(() =>
                             <SettingSwitch
                                 v-model="form.notice_banner_default_collapsed"
                                 title="Thu gọn sẵn thanh thông báo vào quả chuông"
-                                description="Một thanh thông báo gộp chung (cảnh báo hệ thống, chi phí, ngưỡng doanh thu, việc cần làm) chạy luân phiên. Thu gọn thì mọi thông báo nằm trong quả chuông. Mỗi máy vẫn tự hiện hoặc thu gọn được."
+                                description="Gộp cảnh báo hệ thống, chi phí, ngưỡng doanh thu, việc cần làm. Thu gọn thì mọi thông báo nằm trong quả chuông; mỗi máy vẫn tự đổi được."
                             />
                         </SettingBlock>
                         <SettingBlock title="Chuông thông báo">
@@ -1623,7 +1531,7 @@ const bankLockedText = computed(() =>
                     <SettingSwitch
                         v-model="form.face_recognition_enabled"
                         title="Nhận diện khuôn mặt và camera"
-                        description="Công tắc tổng. Bật thì mới hiện và chỉnh được các mục bên dưới, dịch vụ camera tự chạy khi bấm Lưu. Tắt thì dịch vụ camera dừng."
+                        description="Bật thì hiện các mục bên dưới và dịch vụ camera tự chạy khi bấm Lưu. Tắt thì dịch vụ camera dừng."
                     />
                 </div>
 
@@ -1684,20 +1592,10 @@ const bankLockedText = computed(() =>
                                     </div>
                                 </div>
 
-                                <div v-if="!isCameraUnsaved(camera) && cameraProblem(camera)" class="border-t border-rose-100 bg-rose-50/70 px-3 py-2" role="alert">
-                                    <button type="button" class="flex w-full items-center gap-1.5 text-left text-xs font-bold text-rose-700" @click="toggleProblem(camera)">
-                                        <AlertTriangle :size="14" class="shrink-0" />
-                                        <span class="flex-1">{{ cameraProblem(camera).title }}</span>
-                                        <span class="text-[11px] font-semibold">Cách khắc phục</span>
-                                        <ChevronDown :size="14" class="shrink-0 transition" :class="openProblems[camera.id] ? 'rotate-180' : ''" />
-                                    </button>
-                                    <div v-show="openProblems[camera.id]" class="mt-1.5">
-                                        <p class="text-xs text-rose-700/90">{{ cameraProblem(camera).detail }}</p>
-                                        <ol class="mt-1.5 list-decimal space-y-0.5 pl-4 text-xs leading-relaxed text-slate-700">
-                                            <li v-for="step in cameraProblem(camera).steps" :key="step">{{ step }}</li>
-                                        </ol>
-                                        <p v-if="cameraProblem(camera).raw" class="mt-2 break-words font-mono text-[11px] text-slate-500">Chi tiết kỹ thuật: {{ cameraProblem(camera).raw }}</p>
-                                    </div>
+                                <div v-if="!isCameraUnsaved(camera) && cameraProblem(camera)" class="flex flex-wrap items-start gap-x-2 gap-y-1 border-t border-rose-100 bg-rose-50/70 px-3 py-2 text-xs text-rose-700" role="alert">
+                                    <AlertTriangle :size="14" class="mt-px shrink-0" />
+                                    <p class="min-w-0 flex-1 font-semibold">{{ cameraProblem(camera).title }} <span class="font-normal text-rose-700/80">Bấm Kiểm tra để xem nguyên nhân và cách sửa.</span></p>
+                                    <p v-if="cameraProblem(camera).raw" class="w-full break-words font-mono text-[11px] text-slate-500">{{ cameraProblem(camera).raw }}</p>
                                 </div>
 
                                 <p v-if="cameraTests[camera.id]" class="flex items-center gap-1.5 border-t border-slate-100 px-3 py-1.5 text-[11px] text-slate-500">
@@ -1719,7 +1617,7 @@ const bankLockedText = computed(() =>
                                         <div class="min-w-0 flex-1 basis-36"><FloatingInput v-model="camera.host" :name="`face_cameras.${index}.host`" label="IP / tên miền" placeholder-text="192.168.1.50" /></div>
                                         <div class="w-16 shrink-0"><FloatingInput v-model.number="camera.channel" :name="`face_cameras.${index}.channel`" type="number" min="1" max="64" label="Kênh" /></div>
                                     </div>
-                                    <p v-if="camera.brand !== 'custom'" class="text-[11px] leading-relaxed text-slate-500">Đường dẫn RTSP (luồng chính và luồng phụ) tự tạo theo hãng, IP và kênh. Camera lạ không có trong danh sách: chọn <strong>Khác / tự nhập URL</strong>.</p>
+                                    <p v-if="camera.brand !== 'custom'" class="text-[11px] leading-relaxed text-slate-500">RTSP tự tạo theo hãng, IP và kênh. Camera lạ: chọn <strong>Khác / tự nhập URL</strong>.</p>
                                     <p v-if="camera.brand !== 'custom' && (cameraError(camera, 'snapshot_url') || cameraError(camera, 'view_rtsp_url'))" class="text-xs text-rose-600">Chưa tạo được đường dẫn RTSP: kiểm tra IP/tên miền và kênh.</p>
                                     <div v-if="camera.brand !== 'custom' || camera.snapshot_url" class="grid gap-2 sm:grid-cols-3">
                                         <FloatingSelect v-if="camera.brand === 'custom' && !isRtspCamera(camera)" v-model="camera.auth" :name="`face_cameras.${index}.auth`" label="Đăng nhập" :options="faceCctvAuthOptions" :show-placeholder="false" />
@@ -1750,54 +1648,35 @@ const bankLockedText = computed(() =>
                     </div>
                 </section>
 
-                    <div class="rounded-lg border border-slate-200 bg-white p-3">
-                        <SettingSwitch
-                            v-model="form.face_door_camera_enabled"
-                            title="Camera cửa chạy nền"
-                            description="AI chạy liên tục trên máy chủ, kể cả khi không mở POS. Áp dụng khi bấm Lưu cài đặt."
-                        />
-                    </div>
-
-                    <SettingCollapse v-model="form.face_visit_tracking_enabled" switchable title="Ghi nhận lượt khách" description="Đếm khách ra vào, lưu cả khách lạ để thống kê. Bật riêng, không phụ thuộc POS.">
-                        <div v-if="form.face_visit_tracking_enabled" class="space-y-3 p-4">
-                            <div class="max-w-xs">
-                                <FloatingInput v-model="form.face_visit_retention_days" name="face_visit_retention_days" type="number" min="1" max="365" label="Tự xóa lịch sử khách sau (ngày)" />
-                                <p class="mt-1 text-xs text-slate-500">Xóa lượt đến và ảnh camera cũ. Ảnh mẫu đã đăng ký được giữ.</p>
-                                <p v-if="form.errors.face_visit_retention_days" class="text-xs text-rose-600">{{ form.errors.face_visit_retention_days }}</p>
+                    <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                        <h3 class="px-4 pb-1 pt-3 text-sm font-bold text-slate-900">Tùy chọn</h3>
+                        <div class="divide-y divide-slate-100 px-4">
+                            <div class="py-3">
+                                <SettingSwitch v-model="form.face_door_camera_enabled" title="Camera cửa chạy nền" description="AI chạy liên tục trên máy chủ, kể cả khi không mở POS. Áp dụng khi bấm Lưu cài đặt." />
                             </div>
-                            <p class="rounded-lg bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">Chỉ bật khi đã có biển báo camera tại cửa hàng.</p>
-                        </div>
-                    </SettingCollapse>
-
-                    <SettingCollapse v-model="form.face_pos_enabled" switchable title="Nhận diện tại POS" description="Nhận ra khách quen khi vào bán hàng. Bật riêng, không phụ thuộc ghi nhận lượt khách.">
-                        <div v-if="form.face_pos_enabled" class="space-y-3 p-4">
-                            <SettingSwitch
-                                v-model="form.face_notify_modal_enabled"
-                                title="Hộp thông tin khi nhận ra khách"
-                                description="Hiện tên, SĐT, công nợ để xác nhận. Tắt: chỉ gợi ý ở ô khách hàng."
-                            />
-                        </div>
-                    </SettingCollapse>
-
-                    <SettingCollapse title="Tự học mẫu khuôn mặt" description="Tự bổ sung mẫu khi nhận rõ." :default-open="false">
-                        <div class="space-y-4 p-4">
-                            <SettingSwitch
-                                v-model="form.face_auto_learn_enabled"
-                                title="Tự bổ sung mẫu khuôn mặt"
-                                description="Chỉ thêm khi nhận rõ và không nhầm với người giống."
-                            />
-                            <div v-if="form.face_auto_learn_enabled" class="grid gap-3 sm:grid-cols-3">
-                                <FloatingInput v-model.number="form.face_auto_learn_min_percent" name="face_auto_learn_min_percent" type="number" min="60" max="95" label="Độ giống tối thiểu (%)" />
-                                <FloatingInput v-model.number="form.face_auto_learn_margin_percent" name="face_auto_learn_margin_percent" type="number" min="5" max="50" label="Cách biệt tối thiểu (%)" />
-                                <FloatingInput v-model.number="form.face_auto_learn_cooldown_minutes" name="face_auto_learn_cooldown_minutes" type="number" min="10" max="1440" label="Chờ trước khi học lại (phút)" />
+                            <div class="space-y-3 py-3">
+                                <SettingSwitch v-model="form.face_visit_tracking_enabled" title="Ghi nhận lượt khách" description="Đếm khách ra vào, lưu cả khách lạ để thống kê. Chỉ bật khi đã có biển báo camera." />
+                                <div v-if="form.face_visit_tracking_enabled" class="max-w-xs">
+                                    <FloatingInput v-model="form.face_visit_retention_days" name="face_visit_retention_days" type="number" min="1" max="365" label="Tự xóa lịch sử khách sau (ngày)" />
+                                    <p v-if="form.errors.face_visit_retention_days" class="mt-1 text-xs text-rose-600">{{ form.errors.face_visit_retention_days }}</p>
+                                </div>
                             </div>
-                            <p class="text-[11px] text-slate-500">Dùng YuNet + SFace/OpenVINO cố định để mẫu luôn tương thích.</p>
+                            <div class="space-y-3 py-3">
+                                <SettingSwitch v-model="form.face_pos_enabled" title="Nhận diện tại POS" description="Nhận ra khách quen khi vào bán hàng." />
+                                <SettingSwitch v-if="form.face_pos_enabled" v-model="form.face_notify_modal_enabled" title="Hộp thông tin khi nhận ra khách" description="Hiện tên, SĐT, công nợ. Tắt: chỉ gợi ý ở ô khách hàng." />
+                            </div>
+                            <div class="space-y-3 py-3">
+                                <SettingSwitch v-model="form.face_auto_learn_enabled" title="Tự bổ sung mẫu khuôn mặt" description="Chỉ thêm khi nhận rõ và không nhầm với người giống." />
+                                <div v-if="form.face_auto_learn_enabled" class="grid gap-3 sm:grid-cols-3">
+                                    <FloatingInput v-model.number="form.face_auto_learn_min_percent" name="face_auto_learn_min_percent" type="number" min="60" max="95" label="Độ giống tối thiểu (%)" />
+                                    <FloatingInput v-model.number="form.face_auto_learn_margin_percent" name="face_auto_learn_margin_percent" type="number" min="5" max="50" label="Cách biệt tối thiểu (%)" />
+                                    <FloatingInput v-model.number="form.face_auto_learn_cooldown_minutes" name="face_auto_learn_cooldown_minutes" type="number" min="10" max="1440" label="Chờ trước khi học lại (phút)" />
+                                </div>
+                            </div>
                         </div>
-                    </SettingCollapse>
+                    </section>
 
-                    <p class="rounded-lg bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
-                        Khuôn mặt là dữ liệu sinh trắc học: chỉ đăng ký khi khách <strong>đồng ý</strong> và biết mục đích. Hệ thống chỉ lưu dữ liệu đặc trưng, không lưu ảnh. Tắt công tắc tổng thì dịch vụ camera dừng; dữ liệu đã đăng ký vẫn giữ và xóa được ở trang Khách hàng.
-                    </p>
+                    <p class="text-[11px] leading-relaxed text-slate-500">Khuôn mặt là dữ liệu sinh trắc học: chỉ đăng ký khi khách đồng ý. Hệ thống chỉ lưu dữ liệu đặc trưng, không lưu ảnh; xóa được ở trang Khách hàng.</p>
                 </template>
             </template>
         </div>

@@ -1,1 +1,0 @@
-import{a as e,f as o}from"./floatingActions-C6RzYBuF.js";import{C as n,H as s,b as a,o as r,c,q as u,a0 as l,k as m}from"./app-CKt25T1Y.js";const d={__name:"PageActions",setup(f){return n(()=>{e.value+=1}),s(()=>{e.value=Math.max(0,e.value-1)}),(t,i)=>a(o)?(r(),c(l,{key:0,to:a(o)},[u(t.$slots,"default")],8,["to"])):m("",!0)}};export{d as _};

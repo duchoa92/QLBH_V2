@@ -9,12 +9,13 @@ import {
     LogOut,
     ChevronDown,
     Shield,
-    Wrench
+    Wrench,
+    Search
 } from 'lucide-vue-next'
+import { openGlobalSearchDialog } from '@/Stores/globalSearch'
 
 import Sidebar from '@/Components/Sidebar.vue'
 import ConfirmBox from '@/Components/ConfirmBox.vue'
-import FloatingActions from '@/Components/FloatingActions.vue'
 import GlobalSearchDialog from '@/Components/GlobalSearchDialog.vue'
 import { globalSearchDialogOpen } from '@/Stores/globalSearch'
 // Thông báo
@@ -252,6 +253,17 @@ onBeforeUnmount(() => {
                         <!-- GÓC PHẢI: NÚT TÁC VỤ & USER -->
                         <div class="flex items-center justify-end gap-1.5 sm:gap-3 min-w-0 flex-1">
 
+                            <!-- TÌM KIẾM TOÀN HỆ THỐNG (Ctrl+K) -->
+                            <button
+                                type="button"
+                                class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:bg-slate-100 active:scale-95 sm:h-auto sm:w-auto sm:p-2"
+                                title="Tìm toàn hệ thống (Ctrl+K)"
+                                aria-label="Tìm toàn hệ thống"
+                                @click="openGlobalSearchDialog"
+                            >
+                                <Search :size="16" />
+                            </button>
+
                             <!-- NÚT 1: TIẾP NHẬN MÁY SỬA -->
                             <button
                                 v-if="can('repairs.create')"
@@ -362,7 +374,6 @@ onBeforeUnmount(() => {
 </div>
 
 <ConfirmBox />
-<FloatingActions />
 <GlobalSearchDialog />
 <WorkShiftAutoOpen />
 </template>

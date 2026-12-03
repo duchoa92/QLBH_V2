@@ -100,20 +100,17 @@ const bankAccountSelectOptions = computed(() => [
     <Head title="Khai thuế" />
     <div class="space-y-3">
         <PageHeader title="Khai thuế" />
-        <div class="flex flex-wrap items-center justify-end gap-2">
-            <select v-model.number="period" aria-label="Kỳ kê khai" class="rounded-xl border-slate-200 text-sm font-medium">
-                <option :value="1">Quý 1</option><option :value="2">Quý 2</option><option :value="3">Quý 3</option><option :value="4">Quý 4</option>
-            </select>
-            <select v-model.number="year" aria-label="Năm kê khai" class="rounded-xl border-slate-200 text-sm font-medium">
-                <option v-for="item in years" :key="item" :value="item">Năm {{ item }}</option>
-            </select>
-        </div>
-
         <ListToolbar v-model="search" placeholder="Tìm mã hóa đơn, khách hàng, sản phẩm, SKU, IMEI..." :loading="loading">
             <template #actions>
                 <a :href="exportUrl" class="inline-flex h-[42px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-3.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700" title="Tải file Excel theo kỳ và bộ lọc đang chọn"><FileSpreadsheet :size="16" /> Xuất Excel</a>
             </template>
             <template #filters>
+                <select v-model.number="period" aria-label="Kỳ kê khai" class="app-filter-control w-full sm:w-[120px]">
+                    <option :value="1">Quý 1</option><option :value="2">Quý 2</option><option :value="3">Quý 3</option><option :value="4">Quý 4</option>
+                </select>
+                <select v-model.number="year" aria-label="Năm kê khai" class="app-filter-control w-full sm:w-[130px]">
+                    <option v-for="item in years" :key="item" :value="item">Năm {{ item }}</option>
+                </select>
                 <ListFilterSelect v-model="vat" label="VAT" :options="vatOptions" />
                 <ListFilterSelect v-model="receipt" label="Hình thức nhận tiền" :options="receiptOptions" width="sm:w-[200px]" />
                 <ListFilterSelect v-model="bankAccount" label="Nhận tiền vào tài khoản" :options="bankAccountSelectOptions" width="sm:w-[220px]" />
