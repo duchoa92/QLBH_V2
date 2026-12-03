@@ -46,7 +46,16 @@ class SendDebtReminders extends Command
                 $message,
                 'warning',
                 route($path, ['open_reminder' => $party->id], false),
-                ['reminder_key' => $key, 'reminder_kind' => 'debt', 'party_type' => $type, 'party_id' => $party->id, 'required_permission' => $permission]
+                [
+                    'reminder_key' => $key, 'reminder_kind' => 'debt', 'party_type' => $type, 'party_id' => $party->id, 'required_permission' => $permission,
+                    'level' => 'warning',
+                    'short' => ($name ?: 'Đối tác') . " còn nợ {$balance} đ",
+                    'details' => [
+                        ['label' => $type === 'customer' ? 'Khách hàng' : 'Nhà cung cấp', 'value' => (string) ($name ?: 'Đối tác')],
+                        ['label' => 'Công nợ', 'value' => "{$balance} đ"],
+                    ],
+                    'action_label' => 'Mở công nợ',
+                ]
             ));
         }
     }

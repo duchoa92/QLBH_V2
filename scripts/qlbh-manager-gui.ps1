@@ -1,40 +1,533 @@
 ﻿<#
 .SYNOPSIS
-    QLBH Server Manager - cửa sổ có nút bấm (co giãn theo màn hình, thu xuống khay hệ thống).
-    Mỗi nút điều khiển tự đổi chức năng theo trạng thái (chưa cài -> Cài, đang dừng -> Chạy, đang chạy -> Dừng ...).
-    Khung "Bước tiếp theo" hướng dẫn cụ thể việc cần làm khi chưa cấu hình xong.
-    Mọi việc nặng chạy ở luồng nền nên cửa sổ không bị đơ. Mở bằng QLBH-Manager.bat (tự xin quyền Administrator).
+    QLBH Server Manager v2.4 - giao diện thẻ hiện đại (WPF): trạng thái tổng quát, địa chỉ truy cập, công tắc dịch vụ, mã QR điện thoại.
+    Khung "Nâng cao" chứa chẩn đoán & tự sửa lỗi, tác vụ nền, nhật ký/bảo trì, cổng web và khởi động cùng Windows.
+    Mọi việc nặng chạy ở luồng nền nên cửa sổ không bị đơ. Thu nhỏ/đóng cửa sổ thì thu xuống khay hệ thống.
+    Mở bằng QLBH-Manager.bat (tự xin quyền Administrator). Phần xử lý nằm ở qlbh-manager-core.ps1.
 #>
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Continue'
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-try { Add-Type -Namespace QlbhNative -Name Dpi -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'; [void][QlbhNative.Dpi]::SetProcessDPIAware() } catch { }
-[System.Windows.Forms.Application]::EnableVisualStyles()
 
 # Chỉ cho chạy một bản; bấm .bat lần nữa thì báo thay vì mở thêm cửa sổ.
 $script:Mutex = New-Object System.Threading.Mutex($false, 'Global\QLBHManagerGui')
 if (-not $script:Mutex.WaitOne(0)) {
-    [void][System.Windows.Forms.MessageBox]::Show('QLBH Manager đang chạy. Xem biểu tượng QLBH ở khay hệ thống (góc phải thanh taskbar, có thể nằm trong mũi tên ^), bấm đúp để mở cửa sổ.', 'QLBH', 'OK', 'Information')
+    [void][System.Windows.MessageBox]::Show('QLBH Manager đang chạy. Xem biểu tượng QLBH ở khay hệ thống (góc phải thanh taskbar, có thể nằm trong mũi tên ^), bấm đúp để mở cửa sổ.', 'QLBH', 'OK', 'Information')
     exit
 }
 
+$script:AppVersion = 'v2.4'
 $script:Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $script:LogQueue = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
 $script:Sync = [hashtable]::Synchronized(@{ Run = $true; Refresh = $false; ClearCache = $false; Status = $null; Ips = @(); AppUrlProposal = $null; Steps = @(); StepsStamp = ''; StepsRunning = $false; Todo = @(); Comp = [hashtable]::Synchronized(@{}); Checking = $false; Explicit = $false })
 . (Join-Path $PSScriptRoot 'qlbh-manager-core.ps1')
-$script:Busy = $false; $script:Current = $null; $script:Quit = $false; $script:LastStamp = ''; $script:BalloonShown = $false
-$script:Ui = $null; $script:Next = $null; $script:LastNext = ''; $script:LastStepsStamp = ''; $script:ActionErrors = 0
-# Nhật ký đầy đủ (xem được bằng cửa sổ "Nhật ký" hoặc bấm vào từng dòng trạng thái) + ghi ra file để xem lại sau khi mở lại Manager.
+$script:Busy = $false; $script:BusyTitle = ''; $script:Current = $null; $script:Quit = $false; $script:LastStamp = ''; $script:BalloonShown = $false
+$script:Ui = $null; $script:Next = $null; $script:Info = $null; $script:LastOverall = ''; $script:LastStepsStamp = ''; $script:ActionErrors = 0
+# Nhật ký đầy đủ (xem bằng cửa sổ "Nhật ký" hoặc bấm vào từng thẻ dịch vụ) + ghi ra file để xem lại sau khi mở lại Manager.
 $script:History = New-Object 'System.Collections.Generic.List[object]'
 $script:HistSeq = 0; $script:OpId = 0; $script:CurOpId = 0; $script:CurOpTitle = ''; $script:LastErrText = ''; $script:SpinI = 0
 $script:HistFile = 'C:\ProgramData\QLBH\manager-history.log'
-$script:SnapRows = @{}; $script:RowShown = @{}
+$script:SnapRows = @{}; $script:SvcOn = @{ web = $false; mysql = $false; camera = $false; remote = $false }
 $script:CompLabels = [ordered]@{ all = 'Tất cả'; web = 'Web (FrankenPHP)'; https = 'HTTPS LAN'; remote = 'Truy cập từ xa'; mysql = 'MySQL'; camera = 'Camera AI'; tasks = 'Tác vụ nền'; general = 'Hệ thống / chung' }
 function Get-LevelOf([string] $Color) { switch ($Color) { 'Firebrick' { return 'Lỗi' } 'DarkOrange' { return 'Cảnh báo' } 'DarkGreen' { return 'OK' } 'SeaGreen' { return 'OK' } 'RoyalBlue' { return 'Đang làm' } default { return 'Thông tin' } } }
 
-# ---------- luồng nền ----------
+# ---------- màu / tiện ích giao diện ----------
+$script:BrushCache = @{}
+function Get-Brush([string] $Hex) {
+    if (-not $script:BrushCache.ContainsKey($Hex)) {
+        $b = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.ColorConverter]::ConvertFromString($Hex))
+        $b.Freeze(); $script:BrushCache[$Hex] = $b
+    }
+    return $script:BrushCache[$Hex]
+}
+# Tên màu do phần lõi dùng (RoyalBlue, SeaGreen ...) -> màu chấm trạng thái / chữ trên nền sáng / chữ trên nền tối (console).
+function ConvertTo-DotHex([string] $Name) {
+    switch ($Name) { 'SeaGreen' { return '#10B981' } 'DarkGreen' { return '#059669' } 'Firebrick' { return '#EF4444' } 'DarkOrange' { return '#F59E0B' } 'RoyalBlue' { return '#3B82F6' } 'Gray' { return '#94A3B8' } 'DimGray' { return '#64748B' } default { return '#0F172A' } }
+}
+function ConvertTo-TextHex([string] $Name) {
+    switch ($Name) { 'SeaGreen' { return '#059669' } 'DarkGreen' { return '#047857' } 'Firebrick' { return '#DC2626' } 'DarkOrange' { return '#D97706' } 'RoyalBlue' { return '#2563EB' } 'Gray' { return '#64748B' } 'DimGray' { return '#64748B' } default { return '#0F172A' } }
+}
+function ConvertTo-ConsoleHex([string] $Name) {
+    switch ($Name) { 'SeaGreen' { return '#6EE7B7' } 'DarkGreen' { return '#6EE7B7' } 'Firebrick' { return '#FCA5A5' } 'DarkOrange' { return '#FCD34D' } 'RoyalBlue' { return '#93C5FD' } 'Gray' { return '#94A3B8' } 'DimGray' { return '#94A3B8' } default { return '#E2E8F0' } }
+}
+
+# ====================================================================================================
+# GIAO DIỆN (XAML) - nền sáng, thẻ trắng bo góc, nút xanh/đen, công tắc dịch vụ (theo bản demo).
+# ====================================================================================================
+$script:ResXaml = @'
+<SolidColorBrush x:Key="Muted" Color="#64748B"/>
+<SolidColorBrush x:Key="Line" Color="#E6EBF3"/>
+<ControlTemplate x:Key="BtnTemplate" TargetType="Button">
+  <Grid>
+    <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10"/>
+    <Border x:Name="hv" Background="#0F172A" Opacity="0" CornerRadius="10" IsHitTestVisible="False"/>
+    <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False"/>
+  </Grid>
+  <ControlTemplate.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hv" Property="Opacity" Value="0.07"/></Trigger>
+    <Trigger Property="IsPressed" Value="True"><Setter TargetName="hv" Property="Opacity" Value="0.14"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+  </ControlTemplate.Triggers>
+</ControlTemplate>
+<Style x:Key="OutlineBtn" TargetType="Button">
+  <Setter Property="Template" Value="{StaticResource BtnTemplate}"/>
+  <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#DCE3EE"/><Setter Property="BorderThickness" Value="1"/>
+  <Setter Property="Foreground" Value="#0F172A"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="12,0"/>
+  <Setter Property="Height" Value="38"/><Setter Property="Cursor" Value="Hand"/>
+</Style>
+<Style x:Key="PrimaryBtn" TargetType="Button" BasedOn="{StaticResource OutlineBtn}">
+  <Setter Property="Background" Value="#2563EB"/><Setter Property="BorderBrush" Value="#2563EB"/><Setter Property="Foreground" Value="White"/>
+</Style>
+<Style x:Key="DarkBtn" TargetType="Button" BasedOn="{StaticResource OutlineBtn}">
+  <Setter Property="Background" Value="#0F172A"/><Setter Property="BorderBrush" Value="#0F172A"/><Setter Property="Foreground" Value="White"/>
+</Style>
+<Style x:Key="GhostBtn" TargetType="Button" BasedOn="{StaticResource OutlineBtn}">
+  <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="#475569"/>
+  <Setter Property="FontWeight" Value="Medium"/><Setter Property="Height" Value="30"/>
+</Style>
+<Style x:Key="SectionTitle" TargetType="TextBlock">
+  <Setter Property="FontSize" Value="11"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="#94A3B8"/>
+</Style>
+<Style x:Key="SwitchStyle" TargetType="ToggleButton">
+  <Setter Property="Cursor" Value="Hand"/><Setter Property="Width" Value="42"/><Setter Property="Height" Value="24"/>
+  <Setter Property="Template">
+    <Setter.Value>
+      <ControlTemplate TargetType="ToggleButton">
+        <Grid Background="Transparent">
+          <Border x:Name="track" CornerRadius="12" Background="#CBD5E1"/>
+          <Ellipse x:Name="thumb" Width="18" Height="18" Fill="White" HorizontalAlignment="Left" Margin="3,0,0,0"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsChecked" Value="True">
+            <Setter TargetName="track" Property="Background" Value="#2563EB"/>
+            <Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/>
+            <Setter TargetName="thumb" Property="Margin" Value="0,0,3,0"/>
+          </Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value>
+  </Setter>
+</Style>
+'@
+
+# Một thẻ dịch vụ: chấm trạng thái + tên + dòng mô tả + công tắc. @@K@@ = khóa, @@T@@ = tên hiển thị, @@C@@ = cột.
+$script:CardXaml = @'
+<Border x:Name="card_@@K@@" Grid.Column="@@C@@" Margin="@@M@@" Background="White" BorderBrush="#E6EBF3" BorderThickness="1" CornerRadius="12" Padding="12,10" Cursor="Hand">
+  <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+      <StackPanel Orientation="Horizontal">
+        <TextBlock x:Name="dot_@@K@@" Text="●" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,6,0"/>
+        <TextBlock Text="@@T@@" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
+      </StackPanel>
+      <TextBlock x:Name="sub_@@K@@" Text="Đang kiểm tra ..." FontSize="11" Foreground="#64748B" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+    </StackPanel>
+    <ToggleButton x:Name="sw_@@K@@" Grid.Column="1" Style="{StaticResource SwitchStyle}" IsEnabled="False" VerticalAlignment="Center"/>
+  </Grid>
+</Border>
+'@
+
+# Một dòng địa chỉ truy cập: biểu tượng + tên + chip trạng thái + địa chỉ + nút. @@N@@ = tiền tố tên phần tử.
+$script:LinkXaml = @'
+<Grid Margin="12,9">
+  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+  <StackPanel Margin="0,0,10,0" VerticalAlignment="Center">
+    <StackPanel Orientation="Horizontal">
+      <TextBlock Text="@@T@@" FontWeight="SemiBold" FontSize="12.5"/>
+      <Border x:Name="@@N@@Chip" CornerRadius="6" Padding="6,1" Margin="8,0,0,0" Background="#F1F5F9" VerticalAlignment="Center">
+        <TextBlock x:Name="@@N@@ChipText" Text="..." FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B"/>
+      </Border>
+    </StackPanel>
+    <TextBlock x:Name="@@N@@Url" Text="Đang kiểm tra ..." FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="#64748B" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+  </StackPanel>
+  <Button x:Name="@@N@@Btn" Grid.Column="1" Style="{StaticResource OutlineBtn}" Height="32" MinWidth="76" Padding="10,0" FontSize="12" Content="⧉  Chép" VerticalAlignment="Center"/>
+</Grid>
+'@
+
+$script:ChipXaml = @'
+<Border Grid.Column="@@C@@" Margin="@@M@@" Background="#F8FAFC" BorderBrush="#E6EBF3" BorderThickness="1" CornerRadius="10" Padding="12,9">
+  <Grid><TextBlock Text="@@T@@" FontSize="12.5" VerticalAlignment="Center"/>
+    <Border x:Name="chip@@K@@" HorizontalAlignment="Right" CornerRadius="6" Padding="6,1" Background="#F1F5F9"><TextBlock x:Name="chip@@K@@Text" Text="..." FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B"/></Border></Grid>
+</Border>
+'@
+
+$cardsRow1 = ($script:CardXaml.Replace('@@K@@', 'web').Replace('@@T@@', 'Web Server').Replace('@@C@@', '0').Replace('@@M@@', '0,0,5,0')) + ($script:CardXaml.Replace('@@K@@', 'mysql').Replace('@@T@@', 'Cơ sở dữ liệu').Replace('@@C@@', '1').Replace('@@M@@', '5,0,0,0'))
+$cardsRow2 = ($script:CardXaml.Replace('@@K@@', 'camera').Replace('@@T@@', 'Camera AI').Replace('@@C@@', '0').Replace('@@M@@', '0,0,5,0')) + ($script:CardXaml.Replace('@@K@@', 'remote').Replace('@@T@@', 'Truy cập từ xa').Replace('@@C@@', '1').Replace('@@M@@', '5,0,0,0'))
+$linkLan = $script:LinkXaml.Replace('@@N@@', 'lan').Replace('@@T@@', 'Mạng nội bộ (LAN)')
+$linkHttps = $script:LinkXaml.Replace('@@N@@', 'https').Replace('@@T@@', 'HTTPS (camera / điện thoại)')
+$linkRemote = $script:LinkXaml.Replace('@@N@@', 'remote').Replace('@@T@@', 'Truy cập từ xa')
+$chipsA = ($script:ChipXaml.Replace('@@K@@', 'Helper').Replace('@@T@@', 'Helper Service').Replace('@@C@@', '0').Replace('@@M@@', '0,0,5,8')) + ($script:ChipXaml.Replace('@@K@@', 'Cron').Replace('@@T@@', 'Lịch nền (Cron)').Replace('@@C@@', '1').Replace('@@M@@', '5,0,0,8'))
+$chipsB = ($script:ChipXaml.Replace('@@K@@', 'Cam').Replace('@@T@@', 'Camera AI Worker').Replace('@@C@@', '0').Replace('@@M@@', '0,0,5,0')) + ($script:ChipXaml.Replace('@@K@@', 'Queue').Replace('@@T@@', 'Queue Worker').Replace('@@C@@', '1').Replace('@@M@@', '5,0,0,0'))
+
+$script:MainXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="QLBH Server Manager" Width="560" Height="740" MinHeight="460"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="13" Foreground="#0F172A"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <Window.Resources>@@RES@@</Window.Resources>
+  <Border x:Name="Shell" Margin="12" CornerRadius="16" Background="#F7F9FD" BorderBrush="#DCE3EF" BorderThickness="1">
+    <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.28" Color="#0F172A"/></Border.Effect>
+    <Grid>
+
+      <!-- ================= MÀN HÌNH CHÍNH ================= -->
+      <Grid x:Name="MainView">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="3"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+        <Border x:Name="HeaderBar" Grid.Row="0" Padding="18,14,12,10" Background="Transparent">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Border Width="34" Height="34" CornerRadius="10" Background="#2563EB" VerticalAlignment="Center">
+              <TextBlock Text="▤" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+              <TextBlock Text="QLBH Server Manager" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              <Border Background="#EEF1F6" CornerRadius="6" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center"><TextBlock x:Name="txtVersion" Text="v2.4" FontSize="11" Foreground="#64748B"/></Border>
+            </StackPanel>
+            <Button x:Name="btnAdvanced" Grid.Column="2" Style="{StaticResource GhostBtn}" Content="⚙  Nâng cao" VerticalAlignment="Center"/>
+            <Button x:Name="btnMin" Grid.Column="3" Style="{StaticResource GhostBtn}" Width="34" Padding="0" Content="—" ToolTip="Thu xuống khay hệ thống" VerticalAlignment="Center"/>
+            <Button x:Name="btnClose" Grid.Column="4" Style="{StaticResource GhostBtn}" Width="34" Padding="0" Content="✕" ToolTip="Đóng (thu xuống khay, web vẫn chạy)" VerticalAlignment="Center"/>
+          </Grid>
+        </Border>
+
+        <ProgressBar x:Name="barBusy" Grid.Row="1" IsIndeterminate="True" Foreground="#2563EB" Background="Transparent" BorderThickness="0" Height="3" Visibility="Hidden"/>
+
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="20,8,20,14">
+
+            <!-- Thẻ trạng thái tổng quát -->
+            <Border x:Name="StatusCard" CornerRadius="14" BorderThickness="1" BorderBrush="#BFDBFE" Background="#EFF6FF" Padding="16">
+              <StackPanel>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Border x:Name="StatusIconBg" Width="44" Height="44" CornerRadius="12" Background="#3B82F6" VerticalAlignment="Top">
+                    <TextBlock x:Name="StatusIcon" Text="…" FontSize="22" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="StatusTitle" Text="Đang kiểm tra hệ thống ..." FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="StatusSub" Text="Vui lòng chờ trong giây lát." FontSize="12.5" Foreground="#475569" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                  </StackPanel>
+                </Grid>
+                <TextBlock x:Name="StatusDetail" Visibility="Collapsed" FontSize="12" Foreground="#475569" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                <Button x:Name="btnNext" Style="{StaticResource DarkBtn}" Content="➜  Làm ngay" Margin="0,12,0,0" Visibility="Collapsed"/>
+                <Border Height="1" Background="#1A0F172A" Margin="0,14,0,14"/>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+                  <Button x:Name="btnOpenWeb" Grid.Column="0" Style="{StaticResource PrimaryBtn}" Height="42" Content="↗  Mở trang bán hàng"/>
+                  <Button x:Name="btnQr" Grid.Column="2" Style="{StaticResource OutlineBtn}" Height="42" Content="▦  Mã QR điện thoại"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <!-- Địa chỉ truy cập -->
+            <TextBlock Text="ĐỊA CHỈ TRUY CẬP" Style="{StaticResource SectionTitle}" Margin="2,20,0,8"/>
+            <Border CornerRadius="12" BorderThickness="1" BorderBrush="#E6EBF3" Background="White">
+              <StackPanel>
+                @@LAN@@
+                <Border Height="1" Background="#F1F5F9"/>
+                @@HTTPS@@
+                <Border Height="1" Background="#F1F5F9"/>
+                @@REMOTE@@
+              </StackPanel>
+            </Border>
+
+            <!-- Dịch vụ hệ thống -->
+            <Grid Margin="2,20,0,8">
+              <TextBlock Text="DỊCH VỤ HỆ THỐNG" Style="{StaticResource SectionTitle}"/>
+              <TextBlock x:Name="svcCount" Text="" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right"/>
+            </Grid>
+            <Grid Margin="0,0,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>@@CARDS1@@</Grid>
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>@@CARDS2@@</Grid>
+          </StackPanel>
+        </ScrollViewer>
+
+        <Border Grid.Row="3" Background="#F1F5F9" CornerRadius="0,0,15,15" Padding="20,10">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock x:Name="footDot" Text="●" Foreground="#94A3B8" FontSize="10" VerticalAlignment="Center" Margin="0,0,6,0"/>
+              <TextBlock x:Name="txtFooter" Text="Đang kiểm tra ..." FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="260"/>
+            </StackPanel>
+            <Button x:Name="btnTools" Grid.Column="1" Style="{StaticResource OutlineBtn}" Height="32" FontSize="12" Content="⚒  Công cụ &amp; Sửa lỗi  ▴"/>
+          </Grid>
+        </Border>
+      </Grid>
+
+      <!-- ================= KHUNG NÂNG CAO ================= -->
+      <Border x:Name="AdvView" Visibility="Collapsed" CornerRadius="16" Background="#F7F9FD">
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Border Padding="14,12" Background="#F1F5F9" CornerRadius="16,16,0,0">
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Button x:Name="btnAdvBack" Style="{StaticResource GhostBtn}" Width="36" Padding="0" Content="←" FontSize="16"/>
+              <TextBlock Grid.Column="1" Text="Cài đặt &amp; Xử lý sự cố nâng cao" FontWeight="Bold" FontSize="14" VerticalAlignment="Center" Margin="6,0,0,0"/>
+              <Button x:Name="btnAdvClose" Grid.Column="2" Style="{StaticResource GhostBtn}" Content="Đóng"/>
+            </Grid>
+          </Border>
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="18,14,18,16">
+              <Border CornerRadius="12" BorderThickness="1" BorderBrush="#BFDBFE" Background="#EFF6FF" Padding="14">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock Text="Chẩn đoán &amp; Tự sửa lỗi" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="Tự động kiểm tra cổng mạng, SSL, PHP, MySQL, giao diện và tự sửa phần thiếu." FontSize="12" Foreground="#475569" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                  </StackPanel>
+                  <Button x:Name="btnDoctor" Grid.Column="1" Style="{StaticResource PrimaryBtn}" Height="38" Content="✚  Kiểm tra ngay" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+              <Border x:Name="StepsCard" Visibility="Collapsed" Margin="0,10,0,0" CornerRadius="12" BorderThickness="1" BorderBrush="#E6EBF3" Background="White" Padding="14,12">
+                <TextBlock x:Name="txtSteps" TextWrapping="Wrap" FontSize="12.5" LineHeight="19"/>
+              </Border>
+
+              <TextBlock Text="TÁC VỤ NỀN (BACKGROUND WORKERS)" Style="{StaticResource SectionTitle}" Margin="2,18,0,8"/>
+              <Border CornerRadius="12" BorderThickness="1" BorderBrush="#E6EBF3" Background="White" Padding="10,10,10,10">
+                <StackPanel>
+                  <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>@@CHIPS_A@@</Grid>
+                  <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>@@CHIPS_B@@</Grid>
+                </StackPanel>
+              </Border>
+
+              <TextBlock Text="NHẬT KÝ &amp; BẢO TRÌ" Style="{StaticResource SectionTitle}" Margin="2,18,0,8"/>
+              <UniformGrid Columns="3">
+                <Button x:Name="btnAdvLog" Style="{StaticResource OutlineBtn}" Margin="0,0,5,0" FontSize="12" Content="☰  Nhật ký hệ thống"/>
+                <Button x:Name="btnAdvLaravel" Style="{StaticResource OutlineBtn}" Margin="5,0,5,0" FontSize="12" Content="Mở laravel.log"/>
+                <Button x:Name="btnAdvMaint" Style="{StaticResource OutlineBtn}" Margin="5,0,0,0" FontSize="12" Content="Bảo trì  ▾"/>
+              </UniformGrid>
+              <Border Margin="0,10,0,0" CornerRadius="10" Background="#0F172A" Padding="10,8">
+                <ScrollViewer x:Name="svConsole" Height="150" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <TextBlock x:Name="txtConsole" FontFamily="Cascadia Mono, Consolas" FontSize="11" Foreground="#E2E8F0" TextWrapping="Wrap"/>
+                </ScrollViewer>
+              </Border>
+
+              <TextBlock Text="CẤU HÌNH WEB &amp; KHỞI ĐỘNG" Style="{StaticResource SectionTitle}" Margin="2,18,0,8"/>
+              <Border CornerRadius="12" BorderThickness="1" BorderBrush="#E6EBF3" Background="White" Padding="14">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="Cổng HTTP:" VerticalAlignment="Center" FontWeight="Medium" Margin="0,0,8,0"/>
+                    <TextBox x:Name="txtPort" Width="70" Text="8080" FontFamily="Consolas" Padding="6,4" VerticalContentAlignment="Center"/>
+                  </StackPanel>
+                  <CheckBox x:Name="chkProd" Margin="0,10,0,0" Content="Chạy thật (production, tự chạy cùng Windows, thường cổng 80)"/>
+                  <Button x:Name="btnApply" Style="{StaticResource DarkBtn}" Margin="0,12,0,0" Content="↻  Áp dụng cổng &amp; cập nhật FrankenPHP"/>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+
+      <!-- ================= MÃ QR ================= -->
+      <Border x:Name="QrView" Visibility="Collapsed" CornerRadius="16" Background="#B30F172A">
+        <Border Width="340" CornerRadius="16" Background="White" BorderBrush="#E6EBF3" BorderThickness="1" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="20">
+          <StackPanel>
+            <Grid>
+              <TextBlock Text="Kết nối nhanh trên điện thoại" FontSize="14" FontWeight="Bold" VerticalAlignment="Center"/>
+              <Button x:Name="btnQrClose" Style="{StaticResource GhostBtn}" Width="30" Height="28" Padding="0" Content="✕" HorizontalAlignment="Right"/>
+            </Grid>
+            <ComboBox x:Name="cmbQr" Margin="0,12,0,0" Padding="8,5"/>
+            <Border Margin="0,12,0,0" Background="#F8FAFC" BorderBrush="#E6EBF3" BorderThickness="1" CornerRadius="12" Padding="14">
+              <StackPanel>
+                <ContentControl x:Name="qrHost" HorizontalAlignment="Center" Height="220" Width="220"/>
+                <TextBlock x:Name="txtQrUrl" FontFamily="Cascadia Mono, Consolas" FontSize="11.5" Foreground="#2563EB" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,10,0,0"/>
+              </StackPanel>
+            </Border>
+            <TextBlock x:Name="txtQrHint" Text="Mở Camera trên điện thoại (cùng Wi-Fi cửa hàng) và quét mã để vào trang bán hàng." FontSize="11.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,10,0,0"/>
+            <Button x:Name="btnQrCopy" Style="{StaticResource PrimaryBtn}" Margin="0,12,0,0" Content="⧉  Sao chép đường dẫn"/>
+          </StackPanel>
+        </Border>
+      </Border>
+
+    </Grid>
+  </Border>
+</Window>
+'@
+$script:MainXaml = $script:MainXaml.Replace('@@LAN@@', $linkLan).Replace('@@HTTPS@@', $linkHttps).Replace('@@REMOTE@@', $linkRemote).Replace('@@CARDS1@@', $cardsRow1).Replace('@@CARDS2@@', $cardsRow2).Replace('@@CHIPS_A@@', $chipsA).Replace('@@CHIPS_B@@', $chipsB)
+
+$script:LogXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="QLBH - Nhật ký" Width="1000" Height="660" MinWidth="640" MinHeight="420"
+        WindowStartupLocation="CenterScreen" Background="#F7F9FD" FontFamily="Segoe UI" FontSize="13" Foreground="#0F172A">
+  <Window.Resources>@@RES@@</Window.Resources>
+  <Grid Margin="14">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="8"/><RowDefinition Height="190"/></Grid.RowDefinitions>
+    <WrapPanel Grid.Row="0" Margin="0,0,0,10">
+      <TextBlock Text="Thành phần:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+      <ComboBox x:Name="cmbComp" Width="170" Margin="0,0,12,0"/>
+      <CheckBox x:Name="chkBad" Content="Chỉ lỗi / cảnh báo" VerticalAlignment="Center" Margin="0,0,12,0"/>
+      <Button x:Name="btnLogCopy" Style="{StaticResource OutlineBtn}" Height="30" FontSize="12" Content="Chép nhật ký đang xem" Margin="0,0,6,0"/>
+      <Button x:Name="btnLogFile" Style="{StaticResource OutlineBtn}" Height="30" FontSize="12" Content="Mở file nhật ký" Margin="0,0,6,0"/>
+      <Button x:Name="btnLogClear" Style="{StaticResource OutlineBtn}" Height="30" FontSize="12" Content="Xóa màn hình" Margin="0,0,10,0"/>
+      <TextBlock x:Name="lblLogCount" VerticalAlignment="Center" Foreground="#64748B"/>
+    </WrapPanel>
+    <ListView x:Name="lvLog" Grid.Row="1" BorderBrush="#E6EBF3" FontSize="12">
+      <ListView.ItemContainerStyle>
+        <Style TargetType="ListViewItem">
+          <Setter Property="Foreground" Value="#334155"/>
+          <Style.Triggers>
+            <DataTrigger Binding="{Binding Level}" Value="Lỗi"><Setter Property="Foreground" Value="#DC2626"/><Setter Property="Background" Value="#FEF2F2"/></DataTrigger>
+            <DataTrigger Binding="{Binding Level}" Value="Cảnh báo"><Setter Property="Foreground" Value="#B45309"/></DataTrigger>
+            <DataTrigger Binding="{Binding Level}" Value="OK"><Setter Property="Foreground" Value="#047857"/></DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </ListView.ItemContainerStyle>
+      <ListView.View>
+        <GridView>
+          <GridViewColumn Header="Giờ" Width="70" DisplayMemberBinding="{Binding TimeText}"/>
+          <GridViewColumn Header="Thành phần" Width="125" DisplayMemberBinding="{Binding CompLabel}"/>
+          <GridViewColumn Header="Mức" Width="70" DisplayMemberBinding="{Binding Level}"/>
+          <GridViewColumn Header="Tác vụ" Width="170" DisplayMemberBinding="{Binding OpTitle}"/>
+          <GridViewColumn Header="Nội dung" Width="520" DisplayMemberBinding="{Binding First}"/>
+        </GridView>
+      </ListView.View>
+    </ListView>
+    <TextBox x:Name="txtDetail" Grid.Row="3" IsReadOnly="True" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Padding="8" BorderBrush="#E6EBF3"/>
+  </Grid>
+</Window>
+'@
+
+# ====================================================================================================
+# MÃ QR (byte mode, mức sửa lỗi L, phiên bản 1-5 = tối đa 106 byte, mặt nạ 0) - tự tạo, không cần thư viện ngoài.
+# ====================================================================================================
+$script:QrData = @(0, 19, 34, 55, 80, 108); $script:QrEcN = @(0, 7, 10, 15, 20, 26); $script:QrAlign = @(0, 0, 18, 22, 26, 30)
+$script:GfExp = New-Object 'int[]' 512; $script:GfLog = New-Object 'int[]' 256
+$gx = 1
+for ($gi = 0; $gi -lt 255; $gi++) { $script:GfExp[$gi] = $gx; $script:GfLog[$gx] = $gi; $gx = $gx -shl 1; if ($gx -band 256) { $gx = $gx -bxor 0x11D } }
+for ($gi = 255; $gi -lt 512; $gi++) { $script:GfExp[$gi] = $script:GfExp[$gi - 255] }
+function Qr-Mul([int] $A, [int] $B) { if ($A -eq 0 -or $B -eq 0) { return 0 }; return $script:GfExp[$script:GfLog[$A] + $script:GfLog[$B]] }
+function Qr-Ec([int[]] $Data, [int] $N) {
+    $g = New-Object 'int[]' 1; $g[0] = 1
+    for ($i = 0; $i -lt $N; $i++) {
+        $ng = New-Object 'int[]' ($g.Length + 1)
+        for ($j = 0; $j -lt $g.Length; $j++) {
+            $ng[$j] = $ng[$j] -bxor $g[$j]
+            $ng[$j + 1] = $ng[$j + 1] -bxor (Qr-Mul $g[$j] $script:GfExp[$i])
+        }
+        $g = $ng
+    }
+    $r = New-Object 'int[]' $N
+    foreach ($d in $Data) {
+        $f = $d -bxor $r[0]
+        for ($j = 0; $j -lt ($N - 1); $j++) { $r[$j] = $r[$j + 1] }
+        $r[$N - 1] = 0
+        for ($j = 0; $j -lt $N; $j++) { $r[$j] = $r[$j] -bxor (Qr-Mul $g[$j + 1] $f) }
+    }
+    return , $r
+}
+function Qr-SetF([int] $X, [int] $Y, [bool] $Dark) {
+    $n = $script:QrN
+    if ($X -ge 0 -and $X -lt $n -and $Y -ge 0 -and $Y -lt $n) {
+        if ($Dark) { $script:QrM[$Y, $X] = 1 } else { $script:QrM[$Y, $X] = 0 }
+        $script:QrF[$Y, $X] = 1
+    }
+}
+# Trả về ma trận [hàng, cột] (1 = ô tối) hoặc $null nếu nội dung quá dài (> 106 byte).
+function New-QrMatrix([string] $Text) {
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Text)
+    $v = 0
+    for ($i = 1; $i -le 5; $i++) { if ($bytes.Length -le ($script:QrData[$i] - 2)) { $v = $i; break } }
+    if ($v -eq 0) { return $null }
+    $bits = New-Object 'System.Collections.Generic.List[int]'
+    $put = { param($val, $count) for ($k = $count - 1; $k -ge 0; $k--) { [void] $bits.Add(($val -shr $k) -band 1) } }
+    & $put 4 4
+    & $put $bytes.Length 8
+    foreach ($b in $bytes) { & $put ([int] $b) 8 }
+    $cap = $script:QrData[$v] * 8
+    & $put 0 ([Math]::Min(4, $cap - $bits.Count))
+    while (($bits.Count % 8) -ne 0) { [void] $bits.Add(0) }
+    $cwList = New-Object 'System.Collections.Generic.List[int]'
+    for ($i = 0; $i -lt $bits.Count; $i += 8) {
+        $val = 0
+        for ($k = 0; $k -lt 8; $k++) { $val = ($val -shl 1) -bor $bits[$i + $k] }
+        [void] $cwList.Add($val)
+    }
+    $padIdx = 0
+    while ($cwList.Count -lt $script:QrData[$v]) { if (($padIdx % 2) -eq 0) { [void] $cwList.Add(0xEC) } else { [void] $cwList.Add(0x11) }; $padIdx++ }
+    $ecw = Qr-Ec ([int[]] $cwList.ToArray()) $script:QrEcN[$v]
+    foreach ($e in $ecw) { [void] $cwList.Add([int] $e) }
+    $n = 17 + 4 * $v
+    $script:QrN = $n
+    $script:QrM = New-Object 'int[,]' $n, $n
+    $script:QrF = New-Object 'int[,]' $n, $n
+    # 3 góc định vị + dải phân cách
+    foreach ($c in @(@(0, 0), @(($n - 7), 0), @(0, ($n - 7)))) {
+        for ($dy = -1; $dy -le 7; $dy++) {
+            for ($dx = -1; $dx -le 7; $dx++) {
+                $dark = ($dx -ge 0 -and $dx -le 6 -and $dy -ge 0 -and $dy -le 6 -and ($dx -eq 0 -or $dx -eq 6 -or $dy -eq 0 -or $dy -eq 6 -or ($dx -ge 2 -and $dx -le 4 -and $dy -ge 2 -and $dy -le 4)))
+                Qr-SetF ($c[0] + $dx) ($c[1] + $dy) $dark
+            }
+        }
+    }
+    # đường timing
+    for ($i = 8; $i -lt ($n - 8); $i++) { Qr-SetF $i 6 (($i % 2) -eq 0); Qr-SetF 6 $i (($i % 2) -eq 0) }
+    # ô căn chỉnh (từ phiên bản 2)
+    if ($v -ge 2) {
+        $ac = $script:QrAlign[$v]
+        for ($dy = -2; $dy -le 2; $dy++) { for ($dx = -2; $dx -le 2; $dx++) { Qr-SetF ($ac + $dx) ($ac + $dy) ([Math]::Max([Math]::Abs($dx), [Math]::Abs($dy)) -ne 1) } }
+    }
+    # giữ chỗ vùng thông tin định dạng + ô tối cố định
+    for ($i = 0; $i -lt 9; $i++) { $script:QrF[$i, 8] = 1; $script:QrF[8, $i] = 1 }
+    for ($i = 0; $i -lt 8; $i++) { $script:QrF[8, ($n - 1 - $i)] = 1; $script:QrF[($n - 1 - $i), 8] = 1 }
+    Qr-SetF 8 ($n - 8) $true
+    # dữ liệu theo đường zigzag
+    $all = New-Object 'System.Collections.Generic.List[int]'
+    foreach ($cw in $cwList) { for ($k = 7; $k -ge 0; $k--) { [void] $all.Add(($cw -shr $k) -band 1) } }
+    if ($v -ge 2) { for ($k = 0; $k -lt 7; $k++) { [void] $all.Add(0) } }
+    $idx = 0; $right = $n - 1
+    while ($right -ge 1) {
+        if ($right -eq 6) { $right = 5 }
+        $upward = ((($right + 1) -band 2) -eq 0)
+        for ($vert = 0; $vert -lt $n; $vert++) {
+            for ($j = 0; $j -lt 2; $j++) {
+                $x = $right - $j
+                if ($upward) { $y = $n - 1 - $vert } else { $y = $vert }
+                if ($script:QrF[$y, $x] -eq 0 -and $idx -lt $all.Count) { $script:QrM[$y, $x] = $all[$idx]; $idx++ }
+            }
+        }
+        $right -= 2
+    }
+    # mặt nạ 0: đảo ô (x + y) chẵn
+    for ($y = 0; $y -lt $n; $y++) { for ($x = 0; $x -lt $n; $x++) { if ($script:QrF[$y, $x] -eq 0 -and ((($x + $y) % 2) -eq 0)) { $script:QrM[$y, $x] = $script:QrM[$y, $x] -bxor 1 } } }
+    # thông tin định dạng: mức L (01) + mặt nạ 0
+    $d = 8; $r = $d -shl 10
+    for ($i = 14; $i -ge 10; $i--) { if ((($r -shr $i) -band 1) -eq 1) { $r = $r -bxor (0x537 -shl ($i - 10)) } }
+    $fb = (($d -shl 10) -bor $r) -bxor 0x5412
+    for ($i = 0; $i -lt 6; $i++) { $script:QrM[$i, 8] = ($fb -shr $i) -band 1 }
+    $script:QrM[7, 8] = ($fb -shr 6) -band 1; $script:QrM[8, 8] = ($fb -shr 7) -band 1; $script:QrM[8, 7] = ($fb -shr 8) -band 1
+    for ($i = 9; $i -lt 15; $i++) { $script:QrM[8, (14 - $i)] = ($fb -shr $i) -band 1 }
+    for ($i = 0; $i -lt 8; $i++) { $script:QrM[8, ($n - 1 - $i)] = ($fb -shr $i) -band 1 }
+    for ($i = 8; $i -lt 15; $i++) { $script:QrM[($n - 15 + $i), 8] = ($fb -shr $i) -band 1 }
+    $script:QrM[($n - 8), 8] = 1
+    return , $script:QrM
+}
+# Vẽ ma trận thành một hình WPF (1 đường vẽ duy nhất, co giãn theo khung).
+function New-QrVisual([string] $Text) {
+    $m = New-QrMatrix $Text
+    if ($null -eq $m) { return $null }
+    $n = $script:QrN
+    $sb = New-Object System.Text.StringBuilder
+    for ($y = 0; $y -lt $n; $y++) { for ($x = 0; $x -lt $n; $x++) { if ($script:QrM[$y, $x] -eq 1) { [void] $sb.Append(('M{0},{1}h1v1h-1z' -f ($x + 4), ($y + 4))) } } }
+    $path = New-Object System.Windows.Shapes.Path
+    $path.Data = [System.Windows.Media.Geometry]::Parse($sb.ToString())
+    $path.Fill = Get-Brush '#0F172A'
+    [System.Windows.Media.RenderOptions]::SetEdgeMode($path, [System.Windows.Media.EdgeMode]::Aliased)
+    $grid = New-Object System.Windows.Controls.Grid
+    $grid.Width = $n + 8; $grid.Height = $n + 8; $grid.Background = [System.Windows.Media.Brushes]::White
+    [void] $grid.Children.Add($path)
+    $vb = New-Object System.Windows.Controls.Viewbox
+    $vb.Width = 220; $vb.Height = 220; $vb.Stretch = 'Uniform'; $vb.Child = $grid
+    return $vb
+}
+
+# ====================================================================================================
+# LUỒNG NỀN + TÁC VỤ (mọi việc nặng chạy ở runspace riêng, giao diện chỉ đọc kết quả)
+# ====================================================================================================
 function New-Worker([string] $Code) {
     $rs = [runspacefactory]::CreateRunspace(); $rs.ApartmentState = 'MTA'; $rs.Open()
     $rs.SessionStateProxy.SetVariable('Root', $script:Root)
@@ -45,22 +538,60 @@ function New-Worker([string] $Code) {
     [void] $ps.AddScript($prefix + $Code)
     return [pscustomobject]@{ PS = $ps; RS = $rs; Handle = $ps.BeginInvoke() }
 }
+
+# ---------- dựng cửa sổ từ XAML ----------
+function New-XamlWindow([string] $Xaml) {
+    $x = $Xaml.Replace('@@RES@@', $script:ResXaml)
+    return [System.Windows.Markup.XamlReader]::Parse($x)
+}
+$script:App = New-Object System.Windows.Application
+$script:App.ShutdownMode = 'OnExplicitShutdown'
+$script:win = New-XamlWindow $script:MainXaml
+$script:El = @{}
+foreach ($nm in ('Shell MainView HeaderBar txtVersion btnAdvanced btnMin btnClose barBusy StatusCard StatusIconBg StatusIcon StatusTitle StatusSub StatusDetail btnNext btnOpenWeb btnQr lanChip lanChipText lanUrl lanBtn httpsChip httpsChipText httpsUrl httpsBtn remoteChip remoteChipText remoteUrl remoteBtn svcCount card_web dot_web sub_web sw_web card_mysql dot_mysql sub_mysql sw_mysql card_camera dot_camera sub_camera sw_camera card_remote dot_remote sub_remote sw_remote footDot txtFooter btnTools AdvView btnAdvBack btnAdvClose btnDoctor StepsCard txtSteps chipHelper chipHelperText chipCron chipCronText chipCam chipCamText chipQueue chipQueueText btnAdvLog btnAdvLaravel btnAdvMaint svConsole txtConsole txtPort chkProd btnApply QrView btnQrClose cmbQr qrHost txtQrUrl txtQrHint btnQrCopy' -split ' ')) { if ($nm) { $script:El[$nm] = $script:win.FindName($nm) } }
+$El = $script:El
+$win = $script:win
+$wa = [System.Windows.SystemParameters]::WorkArea
+$win.Height = [Math]::Min(740, $wa.Height - 10)
+$El.txtVersion.Text = $script:AppVersion
+
+function Confirm-Box([string] $Text, [string] $Icon = 'Question') { return ([System.Windows.MessageBox]::Show($Text, 'QLBH', 'YesNo', $Icon) -eq 'Yes') }
+function Set-Clip([string] $Text) { try { [System.Windows.Clipboard]::SetText($Text); return $true } catch { return $false } }
+
+# ---------- biểu tượng khay ----------
+function New-DotIcon([string] $ColorName) {
+    $bmp = New-Object System.Drawing.Bitmap 16, 16
+    $g = [System.Drawing.Graphics]::FromImage($bmp); $g.SmoothingMode = 'AntiAlias'; $g.Clear([System.Drawing.Color]::Transparent)
+    $brush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromName($ColorName))
+    $g.FillEllipse($brush, 1, 1, 14, 14); $brush.Dispose(); $g.Dispose()
+    $h = $bmp.GetHicon(); return [System.Drawing.Icon]::FromHandle($h)
+}
+
+# ---------- trạng thái bận ----------
 function Set-Busy([bool] $Value, [string] $Title = '') {
-    $script:Busy = $Value
-    $script:form.UseWaitCursor = $Value
-    $script:lblBusy.Text = if ($Value) { "Đang xử lý: $Title ..." } else { 'Sẵn sàng' }
+    $script:Busy = $Value; $script:BusyTitle = $Title
+    if ($Value) { $El.barBusy.Visibility = 'Visible' } else { $El.barBusy.Visibility = 'Hidden' }
     Update-StateButtons
+    Update-Hero
 }
 function Start-Action([string] $Title, [string] $Code, [string] $Comp = '', [string] $Working = '') {
     if ($script:Busy) { Log 'Đang xử lý việc trước, vui lòng chờ ...' 'DarkOrange'; return }
-    Set-Busy $true $Title
     $script:ActionErrors = 0; $script:LastErrText = ''
     $script:OpId++; $script:CurOpId = $script:OpId; $script:CurOpTitle = $Title
-    # Dòng trạng thái tương ứng báo ngay "đang làm ..." (không chờ vòng dò trạng thái 5 giây).
     if ($Comp) { Set-Comp $Comp 'working' $(if ($Working) { $Working } else { "Đang $Title ..." }) }
     Log "▶ $Title ..." 'Black' $(if ($Comp) { $Comp } else { 'general' })
     $w = New-Worker $Code
     $script:Current = [pscustomobject]@{ PS = $w.PS; RS = $w.RS; Handle = $w.Handle; Title = $Title; Code = $Code; Comp = $Comp }
+    Set-Busy $true $Title
+}
+
+# ---------- nhật ký: lịch sử + console nhỏ ở khung Nâng cao ----------
+function Add-ConsoleLine([string] $Text, [string] $Color) {
+    $tb = $El.txtConsole
+    $r = New-Object System.Windows.Documents.Run ($Text)
+    $r.Foreground = Get-Brush (ConvertTo-ConsoleHex $Color)
+    [void] $tb.Inlines.Add($r); [void] $tb.Inlines.Add((New-Object System.Windows.Documents.LineBreak))
+    while ($tb.Inlines.Count -gt 800) { $tb.Inlines.Remove($tb.Inlines.FirstInline); $tb.Inlines.Remove($tb.Inlines.FirstInline) }
 }
 function Drain-Log {
     $item = $null; $n = 0; $sb = $null
@@ -69,15 +600,15 @@ function Drain-Log {
         if ($item.Color -eq 'Firebrick') { $script:ActionErrors++; $script:LastErrText = [string] $item.Text }
         $script:HistSeq++
         $comp = [string] $item.Comp; if (-not $comp) { $comp = 'general' }
-        $entry = [pscustomobject]@{ Seq = $script:HistSeq; Time = $item.Time; Comp = $comp; Level = (Get-LevelOf $item.Color); Color = $item.Color; Text = [string] $item.Text; OpId = $script:CurOpId; OpTitle = $script:CurOpTitle }
+        $label = $script:CompLabels[$comp]; if (-not $label) { $label = $comp }
+        $first = (([string] $item.Text) -split "`r?`n")[0].Trim()
+        $entry = [pscustomobject]@{ Seq = $script:HistSeq; Time = $item.Time; TimeText = $item.Time.ToString('HH:mm:ss'); Comp = $comp; CompLabel = $label; Level = (Get-LevelOf $item.Color); Color = $item.Color; Text = [string] $item.Text; First = $first; OpId = $script:CurOpId; OpTitle = $script:CurOpTitle }
         $script:History.Add($entry)
         if ($null -eq $sb) { $sb = New-Object System.Text.StringBuilder }
         [void] $sb.AppendLine(('{0:yyyy-MM-dd HH:mm:ss} [{1}] [{2}] {3}' -f $entry.Time, $comp, $entry.Level, ($entry.Text -replace '\r?\n', ' | ')))
-        $script:rtb.SelectionStart = $script:rtb.TextLength
-        $script:rtb.SelectionColor = [System.Drawing.Color]::FromName($item.Color)
-        $script:rtb.AppendText(('{0}  {1}{2}' -f $item.Time.ToString('HH:mm:ss'), $item.Text, "`r`n"))
+        Add-ConsoleLine ('{0}  {1}' -f $entry.TimeText, $item.Text) ([string] $item.Color)
     }
-    if ($n -gt 0) { $script:rtb.ScrollToCaret() }
+    if ($n -gt 0) { $El.svConsole.ScrollToEnd() }
     if ($script:History.Count -gt 6000) { $script:History.RemoveRange(0, 1000) }
     if ($sb) {
         try {
@@ -98,7 +629,6 @@ function Complete-Action {
     elseif ($script:ActionErrors -gt 0) { Log "■ $($c.Title): KẾT THÚC NHƯNG CÓ LỖI - chưa hoàn thành. Đọc các dòng đỏ ở trên để biết nguyên nhân." 'Firebrick' }
     else { Log "■ $($c.Title) xong." 'DarkGreen' }
     Drain-Log; $script:CurOpId = 0; $script:CurOpTitle = ''
-    # Dọn trạng thái "đang làm"; nếu việc có lỗi thì dòng liên quan báo lỗi (giữ lại) kèm lý do.
     foreach ($k in @($script:Sync.Comp.Keys)) {
         $ov = $script:Sync.Comp[$k]
         if ($ov -and -not $ov.Sticky) {
@@ -112,146 +642,56 @@ function Complete-Action {
     $p = $script:Sync.AppUrlProposal
     if ($p) {
         $script:Sync.AppUrlProposal = $null
-        $ask = [System.Windows.Forms.MessageBox]::Show("Đổi APP_URL từ:`n$($p.Old)`nsang:`n$($p.New) ?", 'QLBH', 'YesNo', 'Question')
-        if ($ask -eq 'Yes') { Start-Action 'Đổi APP_URL' ("Set-EnvValue 'APP_URL' '" + $p.New + "'; Invoke-ArtisanAction 'config:clear'; Request-Refresh") }
+        if (Confirm-Box "Đổi APP_URL từ:`n$($p.Old)`nsang:`n$($p.New) ?") { Start-Action 'Đổi APP_URL' ("Set-EnvValue 'APP_URL' '" + $p.New + "'; Invoke-ArtisanAction 'config:clear'; Request-Refresh") }
     }
 }
-function Confirm-Box([string] $Text, [string] $Icon = 'Question') { return ([System.Windows.Forms.MessageBox]::Show($Text, 'QLBH', 'YesNo', $Icon) -eq 'Yes') }
 
-# ---------- biểu tượng khay ----------
-function New-DotIcon([string] $ColorName) {
-    $bmp = New-Object System.Drawing.Bitmap 16, 16
-    $g = [System.Drawing.Graphics]::FromImage($bmp); $g.SmoothingMode = 'AntiAlias'; $g.Clear([System.Drawing.Color]::Transparent)
-    $brush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromName($ColorName))
-    $g.FillEllipse($brush, 1, 1, 14, 14); $brush.Dispose(); $g.Dispose()
-    $h = $bmp.GetHicon(); $icon = [System.Drawing.Icon]::FromHandle($h); return $icon
-}
-
-# ---------- giao diện (Dock/Flow nên co giãn theo cửa sổ và màn hình) ----------
-$script:form = New-Object System.Windows.Forms.Form
-$form = $script:form
-$form.Text = 'QLBH Server Manager'
-$form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
-$wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-$form.StartPosition = 'Manual'
-$form.Size = New-Object System.Drawing.Size([Math]::Min(980, $wa.Width - 40), [Math]::Min(840, $wa.Height - 40))
-$form.Location = New-Object System.Drawing.Point(($wa.Left + [int](($wa.Width - $form.Width) / 2)), ($wa.Top + [int](($wa.Height - $form.Height) / 2)))
-$form.MinimumSize = New-Object System.Drawing.Size([Math]::Min(640, $wa.Width - 20), [Math]::Min(560, $wa.Height - 20))
-$form.Icon = New-DotIcon 'Gray'
-$boldFont = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
-
-$main = New-Object System.Windows.Forms.TableLayoutPanel
-$main.Dock = 'Fill'; $main.ColumnCount = 1; $main.RowCount = 8; $main.Padding = New-Object System.Windows.Forms.Padding(8)
-[void] $main.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 100)))
-for ($i = 0; $i -lt 6; $i++) { [void] $main.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('AutoSize'))) }
-[void] $main.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Percent', 100)))
-[void] $main.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('AutoSize')))
-$form.Controls.Add($main)
-
-# Trạng thái (5 dòng + địa chỉ truy cập)
-$status = New-Object System.Windows.Forms.TableLayoutPanel
-$status.Dock = 'Fill'; $status.AutoSize = $true; $status.ColumnCount = 3; $status.RowCount = 7
-[void] $status.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Absolute', 26)))
-[void] $status.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Absolute', 130)))
-[void] $status.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 100)))
-$script:dots = @{}; $script:texts = @{}; $script:caps = @{}
-$script:tip = New-Object System.Windows.Forms.ToolTip; $script:tip.AutoPopDelay = 20000; $script:tip.InitialDelay = 300
-$names = @(@('web', 'Web (FrankenPHP)'), @('https', 'HTTPS LAN'), @('remote', 'Truy cập từ xa'), @('mysql', 'MySQL'), @('camera', 'Camera AI'), @('tasks', 'Tác vụ nền'))
-for ($i = 0; $i -lt $names.Count; $i++) {
-    [void] $status.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Absolute', 25)))
-    $dot = New-Object System.Windows.Forms.Label; $dot.Text = '●'; $dot.ForeColor = [System.Drawing.Color]::Gray; $dot.Dock = 'Fill'; $dot.TextAlign = 'MiddleCenter'
-    $cap = New-Object System.Windows.Forms.Label; $cap.Text = $names[$i][1]; $cap.Dock = 'Fill'; $cap.TextAlign = 'MiddleLeft'; $cap.Font = $boldFont
-    $txt = New-Object System.Windows.Forms.Label; $txt.Text = 'Đang kiểm tra ...'; $txt.ForeColor = [System.Drawing.Color]::RoyalBlue; $txt.Dock = 'Fill'; $txt.TextAlign = 'MiddleLeft'; $txt.AutoEllipsis = $true
-    $status.Controls.Add($dot, 0, $i); $status.Controls.Add($cap, 1, $i); $status.Controls.Add($txt, 2, $i)
-    $script:dots[$names[$i][0]] = $dot; $script:texts[$names[$i][0]] = $txt; $script:caps[$names[$i][0]] = $cap
-    # Bấm vào bất kỳ chỗ nào của dòng -> mở Nhật ký đã lọc theo thành phần đó.
-    foreach ($c in @($dot, $cap, $txt)) { $c.Tag = $names[$i][0]; $c.Cursor = [System.Windows.Forms.Cursors]::Hand; $c.Add_Click({ param($sender, $e) Show-LogWindow ([string] $sender.Tag) }) }
-    $cap.Text = $names[$i][1] + '  ›'
-}
-[void] $status.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Absolute', 58)))
-$capUrl = New-Object System.Windows.Forms.Label; $capUrl.Text = 'Địa chỉ truy cập'; $capUrl.Dock = 'Fill'; $capUrl.TextAlign = 'TopLeft'; $capUrl.Font = $boldFont
-$script:txtUrls = New-Object System.Windows.Forms.TextBox; $script:txtUrls.Multiline = $true; $script:txtUrls.ReadOnly = $true; $script:txtUrls.Dock = 'Fill'; $script:txtUrls.ScrollBars = 'Vertical'
-$status.Controls.Add($capUrl, 1, $names.Count); $status.Controls.Add($script:txtUrls, 2, $names.Count)
-$main.Controls.Add($status, 0, 0)
-
-# Khung "Bước tiếp theo" (hướng dẫn cấu hình cụ thể theo trạng thái hiện tại)
-$pnlNext = New-Object System.Windows.Forms.TableLayoutPanel
-$pnlNext.Dock = 'Fill'; $pnlNext.Height = 92; $pnlNext.ColumnCount = 2; $pnlNext.RowCount = 1; $pnlNext.Margin = New-Object System.Windows.Forms.Padding(0, 8, 0, 0)
-[void] $pnlNext.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 100)))
-[void] $pnlNext.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Absolute', 120)))
-[void] $pnlNext.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Percent', 100)))
-$script:rtbNext = New-Object System.Windows.Forms.RichTextBox
-$script:rtbNext.Dock = 'Fill'; $script:rtbNext.ReadOnly = $true; $script:rtbNext.BorderStyle = 'None'; $script:rtbNext.ScrollBars = 'Vertical'; $script:rtbNext.BackColor = [System.Drawing.Color]::FromArgb(240, 240, 240)
-$script:rtbNext.Text = 'Đang kiểm tra trạng thái ...'
-$script:btnNext = New-Object System.Windows.Forms.Button
-$script:btnNext.Text = 'Làm ngay'; $script:btnNext.Dock = 'Fill'; $script:btnNext.Font = $boldFont; $script:btnNext.Margin = New-Object System.Windows.Forms.Padding(8, 0, 0, 0); $script:btnNext.Enabled = $false
-$pnlNext.Controls.Add($script:rtbNext, 0, 0); $pnlNext.Controls.Add($script:btnNext, 1, 0)
-$main.Controls.Add($pnlNext, 0, 2)
-
-# Khung tiến trình kiểm tra (hàng 1): chỉ hiện các bước ĐÃ bắt đầu chạy. Bước đang chạy có thêm "kiểm tra gì" và "đang làm gì";
-# bước đã xong gọn một dòng (✓ ổn / ! chú ý / ✗ lỗi); cuối cùng là danh sách việc cần làm tiếp. Chi tiết từng dòng xem ở nhật ký bên dưới.
-$script:rtbSteps = New-Object System.Windows.Forms.RichTextBox
-$script:rtbSteps.Dock = 'Fill'; $script:rtbSteps.Height = 170; $script:rtbSteps.ReadOnly = $true; $script:rtbSteps.BorderStyle = 'FixedSingle'; $script:rtbSteps.ScrollBars = 'Vertical'
-$script:rtbSteps.BackColor = [System.Drawing.Color]::FromArgb(250, 250, 252); $script:rtbSteps.Margin = New-Object System.Windows.Forms.Padding(0, 8, 0, 0); $script:rtbSteps.Visible = $false
-$main.Controls.Add($script:rtbSteps, 0, 1)
-function Add-Run($Rtb, [string] $Text, [string] $Color, [bool] $Bold = $false) {
-    $Rtb.SelectionStart = $Rtb.TextLength; $Rtb.SelectionLength = 0
-    $Rtb.SelectionColor = [System.Drawing.Color]::FromName($Color)
-    $Rtb.SelectionFont = $(if ($Bold) { $boldFont } else { $form.Font })
-    $Rtb.AppendText($Text)
+# ---------- khung tiến trình kiểm tra (trong Nâng cao) ----------
+function Add-Run($Tb, [string] $Text, [string] $Color, [bool] $Bold = $false) {
+    $r = New-Object System.Windows.Documents.Run ($Text)
+    $r.Foreground = Get-Brush (ConvertTo-TextHex $Color)
+    if ($Bold) { $r.FontWeight = [System.Windows.FontWeights]::SemiBold }
+    [void] $Tb.Inlines.Add($r)
 }
 function Update-StepsPanel {
     $stamp = [string] $script:Sync.StepsStamp
     if (-not $stamp -or $stamp -eq $script:LastStepsStamp) { return }
     $script:LastStepsStamp = $stamp
     $steps = @($script:Sync.Steps | Where-Object { $_ })
-    $r = $script:rtbSteps
-    if ($steps.Count -eq 0) { $r.Visible = $false; return }
-    $r.Visible = $true
-    $r.Clear()
+    $tb = $El.txtSteps
+    if ($steps.Count -eq 0) { $El.StepsCard.Visibility = 'Collapsed'; return }
+    $El.StepsCard.Visibility = 'Visible'
+    $tb.Inlines.Clear()
     foreach ($st in $steps) {
         $icon = '✗'; $col = 'Firebrick'
         switch ([string] $st.State) { 'running' { $icon = '▶'; $col = 'RoyalBlue' } 'ok' { $icon = '✓'; $col = 'SeaGreen' } 'warn' { $icon = '!'; $col = 'DarkOrange' } }
-        Add-Run $r ("{0}  [{1}/{2}] {3}" -f $icon, $st.N, $st.Total, $st.Title) $col $true
+        Add-Run $tb ("{0}  [{1}/{2}] {3}" -f $icon, $st.N, $st.Total, $st.Title) $col $true
         if ($st.State -eq 'running') {
-            Add-Run $r ("`r`n        Kiểm tra: " + $st.Check) 'DimGray'
-            Add-Run $r ("`r`n        " + $st.Detail) 'RoyalBlue'
-        } else { Add-Run $r (' - ' + $st.Detail) $col }
-        Add-Run $r "`r`n" 'Black'
+            Add-Run $tb ("`n        Kiểm tra: " + $st.Check) 'DimGray'
+            Add-Run $tb ("`n        " + $st.Detail) 'RoyalBlue'
+        } else { Add-Run $tb (' - ' + $st.Detail) $col }
+        Add-Run $tb "`n" 'Black'
     }
     if (-not $script:Sync.StepsRunning) {
         $todo = @($script:Sync.Todo | Where-Object { $_ })
         if ($todo.Count -gt 0) {
-            Add-Run $r "`r`n➜  CẦN LÀM TIẾP (theo thứ tự):`r`n" 'Firebrick' $true
+            Add-Run $tb "`n➜  CẦN LÀM TIẾP (theo thứ tự):`n" 'Firebrick' $true
             $i = 0
             foreach ($t in $todo) {
                 $i++; $lines = @(([string] $t) -split "`r?`n" | Where-Object { $_.Trim() })
-                Add-Run $r ("  $i. " + $lines[0] + "`r`n") 'Firebrick' $true
-                foreach ($l in @($lines | Select-Object -Skip 1)) { Add-Run $r ("       → $l`r`n") 'DarkOrange' }
+                Add-Run $tb ("  $i. " + $lines[0] + "`n") 'Firebrick' $true
+                foreach ($l in @($lines | Select-Object -Skip 1)) { Add-Run $tb ("       → $l`n") 'DarkOrange' }
             }
-        } else { Add-Run $r "`r`n✓  Không còn việc cần làm.`r`n" 'SeaGreen' $true }
+        } else { Add-Run $tb "`n✓  Không còn việc cần làm.`n" 'SeaGreen' $true }
     }
-    $r.SelectionStart = $r.TextLength; $r.ScrollToCaret()
 }
 
-function New-Row([string] $Title) {
-    $f = New-Object System.Windows.Forms.FlowLayoutPanel
-    $f.Dock = 'Fill'; $f.AutoSize = $true; $f.AutoSizeMode = 'GrowAndShrink'; $f.WrapContents = $true; $f.Margin = New-Object System.Windows.Forms.Padding(0, 6, 0, 0)
-    $l = New-Object System.Windows.Forms.Label; $l.Text = $Title; $l.AutoSize = $true; $l.Padding = New-Object System.Windows.Forms.Padding(0, 8, 8, 0); $l.Font = $boldFont
-    $f.Controls.Add($l); return $f
-}
-function Add-Btn($Row, [string] $Text, [scriptblock] $OnClick, [bool] $Bold = $false, [int] $MinWidth = 120) {
-    $b = New-Object System.Windows.Forms.Button
-    $b.Text = $Text; $b.AutoSize = $true; $b.AutoSizeMode = 'GrowAndShrink'; $b.MinimumSize = New-Object System.Drawing.Size($MinWidth, 32); $b.Padding = New-Object System.Windows.Forms.Padding(6, 0, 6, 0); $b.UseMnemonic = $false
-    if ($Bold) { $b.Font = $boldFont }
-    $b.Add_Click($OnClick); $Row.Controls.Add($b)
-    return $b
-}
-
-# ---- các việc bấm nút (mỗi nút chọn việc theo trạng thái hiện tại $script:Ui) ----
+# ---------- các việc bấm nút (mỗi nút chọn việc theo trạng thái hiện tại $script:Ui) ----------
+function Get-PortInput { $p = 0; if ([int]::TryParse($El.txtPort.Text.Trim(), [ref] $p) -and $p -ge 1 -and $p -le 65535) { return $p }; return 0 }
 function Invoke-InstallClick {
-    $port = [int] $script:nudPort.Value
-    $prod = $script:chkProd.Checked
+    $port = Get-PortInput
+    if ($port -eq 0) { [void][System.Windows.MessageBox]::Show('Cổng HTTP phải là số từ 1 đến 65535.', 'QLBH', 'OK', 'Warning'); return }
+    $prod = [bool] $El.chkProd.IsChecked
     if ($prod) {
         if (-not (Confirm-Box "Chế độ production sẽ: đặt APP_ENV=production, APP_DEBUG=false, tạo tác vụ tự chạy cùng Windows và cài lịch nền.`nTiếp tục với cổng $port ?")) { return }
     }
@@ -262,7 +702,7 @@ function Copy-PhoneLink {
     $s = Get-QlbhState; $ip = @($script:Sync.Ips) | Select-Object -First 1
     if ($s -and $ip) {
         $u = "http://${ip}:$($s.port)/huong-dan.html"
-        [System.Windows.Forms.Clipboard]::SetText($u)
+        [void](Set-Clip $u)
         Log "Đã chép: $u" 'DarkGreen'
         Log '  Trên điện thoại (cùng Wi-Fi): dán link vào trình duyệt, tải và cài chứng chỉ theo hướng dẫn, rồi vào https://' 'Black'
         Log '  iPhone: Cài đặt > Đã tải về hồ sơ > Cài đặt; rồi Cài đặt chung > Giới thiệu > Cài đặt tin cậy chứng nhận > bật.' 'Gray'
@@ -313,15 +753,16 @@ function Click-Camera {
         }
     }
 }
-function Click-Log {
-    if ($script:Ui -and $script:Ui.Log -eq 'view') { Start-Action 'Đọc lỗi mới nhất' 'Show-LastError' }
+function Click-Laravel {
+    if ($script:Ui -and $script:Ui.Log -eq 'view') { Show-Advanced; Start-Action 'Đọc lỗi mới nhất' 'Show-LastError' }
     else { $p = Join-Path $script:Root 'storage\logs\laravel.log'; if (Test-Path -LiteralPath $p) { Start-Process notepad.exe $p } else { Log 'Chưa có laravel.log (chưa có lỗi nào được ghi).' 'DarkGreen' } }
 }
+function Click-Doctor { Show-Advanced; Start-Action 'Kiểm tra & tự sửa lỗi' 'Invoke-Doctor' }
 function Click-Next {
     if (-not $script:Next) { return }
     switch ($script:Next.Action) {
         'install-web' { Invoke-InstallClick }
-        'doctor' { Start-Action 'Kiểm tra & tự sửa lỗi' 'Invoke-Doctor' }
+        'doctor' { Click-Doctor }
         'start-web' { Start-Action 'Chạy web' 'Invoke-StartWeb' 'web' 'Đang mở web ...' }
         'start-mysql' { Start-Action 'Bật MySQL' "Invoke-MySql 'start'" 'mysql' 'Đang bật MySQL ...' }
         'enable-https' { Start-Action 'Bật / cập nhật HTTPS' 'Enable-Https' 'https' 'Đang bật HTTPS ...' }
@@ -330,114 +771,131 @@ function Click-Next {
     }
 }
 
-# Hàng điều khiển: mỗi nút đổi chữ + việc theo trạng thái
-$rowCtl = New-Row 'Điều khiển:'
-$script:btnWeb = Add-Btn $rowCtl 'Web' { Click-Web } $true 150
-$script:btnMySql = Add-Btn $rowCtl 'MySQL' { Click-MySql } $true 150
-$script:btnHttps = Add-Btn $rowCtl 'HTTPS' { Click-Https } $true 190
-$script:btnRemote = Add-Btn $rowCtl 'Truy cập từ xa' { Click-Remote } $true 190
-$script:btnCamera = Add-Btn $rowCtl 'Camera AI' { Click-Camera } $true 170
-$script:btnOpen = Add-Btn $rowCtl 'Mở trang web' { Open-Browser '/' } $false 110
-$main.Controls.Add($rowCtl, 0, 3)
-
-# Hàng công cụ
-$rowTools = New-Row 'Công cụ:'
-$script:btnDoctor = Add-Btn $rowTools 'Kiểm tra & tự sửa lỗi' { Start-Action 'Kiểm tra & tự sửa lỗi' 'Invoke-Doctor' } $true 190
-$script:btnHistory = Add-Btn $rowTools '📋  Nhật ký' { Show-LogWindow 'all' } $true 120
-$script:btnLog = Add-Btn $rowTools 'Mở laravel.log' { Click-Log } $false 170
-$script:btnMaint = Add-Btn $rowTools 'Bảo trì  ▾' { $script:menuMaint.Show($script:btnMaint, 0, $script:btnMaint.Height) } $false 110
-$main.Controls.Add($rowTools, 0, 4)
-
-# Menu Bảo trì (các việc ít dùng, gom vào một chỗ)
-$script:menuMaint = New-Object System.Windows.Forms.ContextMenuStrip
-[void] $script:menuMaint.Items.Add('Khởi động lại web', $null, { Start-Action 'Khởi động lại web' 'Invoke-RestartWeb' 'web' 'Đang khởi động lại web ...' })
-[void] $script:menuMaint.Items.Add('Khởi động lại tác vụ nền', $null, { Start-Action 'Khởi động lại tác vụ nền' 'Restart-BgTasks' 'tasks' 'Đang khởi động lại tác vụ nền ...' })
-[void] $script:menuMaint.Items.Add('-')
-[void] $script:menuMaint.Items.Add('Xóa cache', $null, { Start-Action 'Xóa cache' "Invoke-ArtisanAction 'optimize:clear'" })
-[void] $script:menuMaint.Items.Add('Migrate (cập nhật cấu trúc CSDL)', $null, { if (Confirm-Box 'Chạy migrate sẽ cập nhật cấu trúc CSDL. Nên sao lưu trước. Tiếp tục?') { Start-Action 'Migrate' "Invoke-ArtisanAction 'migrate','--force','--no-interaction'" } })
-[void] $script:menuMaint.Items.Add('Sửa / cài lại MySQL (giữ dữ liệu)', $null, { Start-Action 'Sửa / cài lại MySQL' 'Invoke-RepairMySql' 'mysql' 'Đang sửa / cài lại MySQL ...' })
-[void] $script:menuMaint.Items.Add('-')
-[void] $script:menuMaint.Items.Add('Cài lại thư viện PHP (composer)', $null, { Start-Action 'Cài lại thư viện PHP' 'Invoke-ReinstallVendor' })
-[void] $script:menuMaint.Items.Add('Build lại giao diện (Node.js + npm)', $null, { Start-Action 'Build lại giao diện' 'Invoke-RebuildFrontend' })
-[void] $script:menuMaint.Items.Add('-')
-[void] $script:menuMaint.Items.Add('Xuất lại chứng chỉ cho điện thoại', $null, { Start-Action 'Xuất chứng chỉ' 'Export-Cert' })
-[void] $script:menuMaint.Items.Add('Tin cậy chứng chỉ trên máy chủ này', $null, { Start-Action 'Tin cậy chứng chỉ' 'Trust-Local' })
-[void] $script:menuMaint.Items.Add('Mở cổng tường lửa', $null, { Start-Action 'Mở tường lửa' 'Open-Firewall; Request-Refresh' })
-[void] $script:menuMaint.Items.Add('-')
-[void] $script:menuMaint.Items.Add('Gỡ tác vụ camera cũ (Camera Stack)', $null, { if (Confirm-Box "Gỡ tác vụ cũ 'QLBH Camera Stack'? Chỉ nên gỡ nếu bạn không dùng Docker cho camera.") { Start-Action 'Gỡ tác vụ camera cũ' 'Remove-LegacyCameraStack' 'camera' 'Đang gỡ tác vụ camera cũ ...' } })
-[void] $script:menuMaint.Items.Add('Mở thư mục QLBH', $null, { Start-Process explorer.exe $script:Root })
-[void] $script:menuMaint.Items.Add('Mở laravel.log', $null, { $p = Join-Path $script:Root 'storage\logs\laravel.log'; if (Test-Path -LiteralPath $p) { Start-Process notepad.exe $p } else { Log 'Chưa có laravel.log.' 'Gray' } })
-[void] $script:menuMaint.Items.Add('Làm mới trạng thái', $null, { foreach ($k in @($script:Sync.Comp.Keys)) { $script:Sync.Comp.Remove($k) }; Request-Refresh; Log 'Đang làm mới trạng thái ...' 'Gray' })
-
-# Hàng cài đặt web
-$rowInstall = New-Row 'Cài đặt web:'
-$lblPort = New-Object System.Windows.Forms.Label; $lblPort.Text = 'Cổng HTTP'; $lblPort.AutoSize = $true; $lblPort.Padding = New-Object System.Windows.Forms.Padding(0, 8, 0, 0)
-$script:nudPort = New-Object System.Windows.Forms.NumericUpDown; $script:nudPort.Minimum = 1; $script:nudPort.Maximum = 65535; $script:nudPort.Value = 8080; $script:nudPort.Width = 70
-$script:chkProd = New-Object System.Windows.Forms.CheckBox; $script:chkProd.Text = 'Chạy thật (production, tự chạy cùng Windows, thường cổng 80)'; $script:chkProd.AutoSize = $true; $script:chkProd.Padding = New-Object System.Windows.Forms.Padding(0, 4, 0, 0)
-$script:chkProd.Add_CheckedChanged({ if ($script:chkProd.Checked -and $script:nudPort.Value -eq 8080) { $script:nudPort.Value = 80 } elseif (-not $script:chkProd.Checked -and $script:nudPort.Value -eq 80) { $script:nudPort.Value = 8080 } })
-$rowInstall.Controls.AddRange(@($lblPort, $script:nudPort, $script:chkProd))
-$script:btnInstall = Add-Btn $rowInstall 'Cài web (FrankenPHP)' { Invoke-InstallClick } $false 190
-$main.Controls.Add($rowInstall, 0, 5)
-$script:btnNext.Add_Click({ Click-Next })
-
-$script:rtb = New-Object System.Windows.Forms.RichTextBox
-$script:rtb.Dock = 'Fill'; $script:rtb.ReadOnly = $true; $script:rtb.HideSelection = $false; $script:rtb.BackColor = [System.Drawing.Color]::White; $script:rtb.Font = New-Object System.Drawing.Font('Consolas', 9.5); $script:rtb.Margin = New-Object System.Windows.Forms.Padding(0, 8, 0, 0)
-$main.Controls.Add($script:rtb, 0, 6)
-$script:lblBusy = New-Object System.Windows.Forms.Label; $script:lblBusy.Text = 'Sẵn sàng'; $script:lblBusy.AutoSize = $true; $script:lblBusy.ForeColor = [System.Drawing.Color]::DimGray
-$main.Controls.Add($script:lblBusy, 0, 7)
-
-# ---- đổi chữ và bật/tắt nút theo trạng thái ----
-function Update-StateButtons {
-    $u = $script:Ui
-    $idle = -not $script:Busy
-    if (-not $u) {
-        foreach ($b in @($script:btnWeb, $script:btnMySql, $script:btnHttps, $script:btnRemote, $script:btnCamera, $script:btnOpen, $script:btnNext, $script:btnInstall)) { $b.Enabled = $false }
-        $script:btnDoctor.Enabled = $idle
-        return
+# ---------- menu Công cụ & Bảo trì (ContextMenu) ----------
+function New-MenuItem([string] $Header, [scriptblock] $OnClick) {
+    $mi = New-Object System.Windows.Controls.MenuItem; $mi.Header = $Header; $mi.Add_Click($OnClick); return $mi
+}
+function New-ToolsMenu {
+    $m = New-Object System.Windows.Controls.ContextMenu
+    $add = { param($h, $a) [void] $m.Items.Add((New-MenuItem $h $a)) }
+    $sep = { [void] $m.Items.Add((New-Object System.Windows.Controls.Separator)) }
+    & $add 'Kiểm tra & tự sửa lỗi' { Click-Doctor }
+    & $add 'Xem nhật ký hệ thống' { Show-LogWindow 'all' }
+    & $add 'Mở laravel.log' { Click-Laravel }
+    & $sep
+    & $add 'Khởi động lại web' { Start-Action 'Khởi động lại web' 'Invoke-RestartWeb' 'web' 'Đang khởi động lại web ...' }
+    & $add 'Bật / tắt Queue Worker (xuất file chạy nền)' {
+        $qm = Get-QueueWorkerMode
+        if ($qm.Installed) { if (Confirm-Box 'Tắt Queue Worker? Xuất sản phẩm sẽ chạy trực tiếp trong web như trước (có thể làm web chậm khi xuất file lớn).') { Start-Action 'Gỡ Queue Worker' "Invoke-QueueWorker 'Remove'" 'tasks' 'Đang gỡ Queue Worker ...' } }
+        else { Start-Action 'Cài Queue Worker' "Invoke-QueueWorker 'Install'" 'tasks' 'Đang cài Queue Worker ...' }
     }
-    $script:btnWeb.Text = switch ($u.Web) { 'install' { '⚙  Cài web' } 'start' { '▶  Chạy web' } 'stop' { '■  Dừng web' } 'conflict' { '⚠  Giải phóng cổng web' } default { 'Web' } }
-    $script:btnMySql.Text = switch ($u.MySql) { 'install' { '⚙  Cài MySQL' } 'start' { '▶  Bật MySQL' } 'stop' { '■  Dừng MySQL' } default { 'MySQL' } }
-    $script:btnHttps.Text = switch ($u.Https) { 'enable' { '↑  Bật HTTPS' } 'update' { '↻  Cập nhật HTTPS' } 'export' { '↑  Xuất chứng chỉ' } 'share' { '⧉  Chép link điện thoại' } default { 'HTTPS' } }
-    $script:btnRemote.Text = switch ($u.Remote) { 'disable' { '■  Tắt truy cập từ xa' } default { '☁  Bật truy cập từ xa' } }
-    $script:btnCamera.Text = switch ($u.Camera) { 'install' { '⚙  Cài Camera AI' } 'start' { '▶  Chạy Camera AI' } 'stop' { '■  Dừng Camera AI' } 'settings' { '⚙  Bật trong Cài đặt' } default { 'Camera AI' } }
-    $script:btnLog.Text = if ($u.Log -eq 'view') { "⚠  Xem lỗi mới nhất ($($u.ErrCount))" } else { 'Mở laravel.log' }
-    $script:btnInstall.Text = if ($u.HasState) { 'Áp dụng cổng / cập nhật FrankenPHP' } else { 'Cài web (FrankenPHP)' }
-    $script:btnWeb.Enabled = $idle
-    $script:btnMySql.Enabled = $idle
-    # "Chép link điện thoại" và "Bật trong Cài đặt" không chạy việc nền nên dùng được cả khi đang bận
-    $script:btnHttps.Enabled = $u.HasState -and ($idle -or $u.Https -eq 'share')
-    $script:btnRemote.Enabled = $u.HasState -and $idle -and $u.Admin
-    $script:btnCamera.Enabled = ($u.Camera -ne 'none') -and ($idle -or $u.Camera -eq 'settings')
-    $script:btnOpen.Enabled = [bool] $u.WebOpen
-    $script:btnDoctor.Enabled = $idle
-    $script:btnHistory.Enabled = $true
-    $script:btnLog.Enabled = ($idle -or $u.Log -ne 'view')
-    $script:btnInstall.Enabled = $idle
-    $script:btnNext.Enabled = $idle -and $script:Next -and ($script:Next.Action -ne 'none')
+    & $add 'Khởi động lại tác vụ nền' { Start-Action 'Khởi động lại tác vụ nền' 'Restart-BgTasks' 'tasks' 'Đang khởi động lại tác vụ nền ...' }
+    & $sep
+    & $add 'Xóa cache' { Start-Action 'Xóa cache' "Invoke-ArtisanAction 'optimize:clear'" }
+    & $add 'Migrate (cập nhật cấu trúc CSDL)' { if (Confirm-Box 'Chạy migrate sẽ cập nhật cấu trúc CSDL. Nên sao lưu trước. Tiếp tục?') { Start-Action 'Migrate' "Invoke-ArtisanAction 'migrate','--force','--no-interaction'" } }
+    & $add 'Sửa / cài lại MySQL (giữ dữ liệu)' { Start-Action 'Sửa / cài lại MySQL' 'Invoke-RepairMySql' 'mysql' 'Đang sửa / cài lại MySQL ...' }
+    & $sep
+    & $add 'Cài lại thư viện PHP (composer)' { Start-Action 'Cài lại thư viện PHP' 'Invoke-ReinstallVendor' }
+    & $add 'Build lại giao diện (Node.js + npm)' { Start-Action 'Build lại giao diện' 'Invoke-RebuildFrontend' }
+    & $sep
+    & $add 'Xuất lại chứng chỉ cho điện thoại' { Start-Action 'Xuất chứng chỉ' 'Export-Cert' }
+    & $add 'Tin cậy chứng chỉ trên máy chủ này' { Start-Action 'Tin cậy chứng chỉ' 'Trust-Local' }
+    & $add 'Mở cổng tường lửa' { Start-Action 'Mở tường lửa' 'Open-Firewall; Request-Refresh' }
+    & $sep
+    & $add 'Gỡ tác vụ camera cũ (Camera Stack)' { if (Confirm-Box "Gỡ tác vụ cũ 'QLBH Camera Stack'? Chỉ nên gỡ nếu bạn không dùng Docker cho camera.") { Start-Action 'Gỡ tác vụ camera cũ' 'Remove-LegacyCameraStack' 'camera' 'Đang gỡ tác vụ camera cũ ...' } }
+    & $add 'Mở thư mục QLBH' { Start-Process explorer.exe $script:Root }
+    & $add 'Làm mới trạng thái' { foreach ($k in @($script:Sync.Comp.Keys)) { $script:Sync.Comp.Remove($k) }; Request-Refresh; Log 'Đang làm mới trạng thái ...' 'Gray' }
+    return $m
 }
-function Set-NextBanner($n) {
-    if (-not $n) { return }
-    $key = [string] $n.Title + '|' + [string] $n.Steps + '|' + [string] $n.Action
-    if ($key -eq $script:LastNext) { return }
-    $script:LastNext = $key
-    $r = $script:rtbNext
-    $r.Clear()
-    if ($n.Level -eq 'ok') { $r.BackColor = [System.Drawing.Color]::FromArgb(232, 245, 233); $mark = '✓  ' } else { $r.BackColor = [System.Drawing.Color]::FromArgb(255, 248, 225); $mark = '➜  ' }
-    $r.SelectionFont = $boldFont
-    $r.AppendText($mark + $n.Title + "`r`n")
-    $r.SelectionFont = $form.Font
-    $r.AppendText([string] $n.Steps)
-    $r.SelectionStart = 0; $r.ScrollToCaret()
+function Show-Menu($Button) {
+    $m = New-ToolsMenu
+    $m.PlacementTarget = $Button; $m.Placement = 'Top'; $m.IsOpen = $true
 }
 
-# ---------- hiển thị trạng thái từng dòng theo thời gian thực ----------
-# Thứ tự ưu tiên: trạng thái tạm (đang mở/dừng/cài, lỗi vừa xảy ra) > "đang kiểm tra lại" > kết quả dò gần nhất.
+# ---------- chuyển màn hình ----------
+function Show-Advanced { $El.AdvView.Visibility = 'Visible'; $El.QrView.Visibility = 'Collapsed' }
+function Hide-Advanced { $El.AdvView.Visibility = 'Collapsed' }
+function Show-Qr {
+    if (-not $script:Info) { return }
+    $i = $script:Info; $opts = New-Object System.Collections.Generic.List[object]
+    if ($i.Ip -and $i.Port) { $p = if ([int] $i.Port -eq 80) { '' } else { ":$($i.Port)" }; $opts.Add([pscustomobject]@{ Label = 'Mạng nội bộ (LAN)'; Url = "http://$($i.Ip)$p" }) }
+    if ($i.Https -and $i.Ip) { $hp = if ([int] $i.HttpsPort -eq 443) { '' } else { ":$($i.HttpsPort)" }; $opts.Add([pscustomobject]@{ Label = 'HTTPS (camera / điện thoại)'; Url = "https://$($i.Ip)$hp" }) }
+    if ($i.RemoteState -eq 'on' -and $i.RemoteUrl) { $opts.Add([pscustomobject]@{ Label = 'Truy cập từ xa'; Url = [string] $i.RemoteUrl }) }
+    if ($opts.Count -eq 0) { Log 'Chưa có địa chỉ nào để tạo mã QR (web chưa chạy hoặc chưa dò được IP).' 'DarkOrange'; return }
+    $script:QrOpts = $opts.ToArray()
+    $cb = $El.cmbQr; $cb.Items.Clear()
+    foreach ($o in $script:QrOpts) { [void] $cb.Items.Add($o.Label) }
+    $cb.SelectedIndex = 0
+    Update-QrImage
+    $El.QrView.Visibility = 'Visible'
+}
+function Update-QrImage {
+    $idx = $El.cmbQr.SelectedIndex; if ($idx -lt 0 -or -not $script:QrOpts) { return }
+    $url = [string] $script:QrOpts[$idx].Url
+    $El.txtQrUrl.Text = $url
+    $vis = $null
+    try { $vis = New-QrVisual $url } catch { Log ('Lỗi tạo mã QR: ' + $_.Exception.Message) 'Firebrick' }
+    if ($vis) { $El.qrHost.Content = $vis } else { $El.qrHost.Content = (New-Object System.Windows.Controls.TextBlock -Property @{ Text = 'Địa chỉ quá dài để tạo mã QR. Hãy dùng nút Chép.'; TextWrapping = 'Wrap'; Foreground = (Get-Brush '#64748B'); VerticalAlignment = 'Center' }) }
+}
+
+# ---------- hiển thị: chip, thẻ dịch vụ, thẻ trạng thái ----------
+function Set-Chip($Chip, $Text, [string] $Kind, [string] $Label) {
+    $map = @{ ok = @('#D1FAE5', '#047857'); warn = @('#FEF3C7', '#B45309'); bad = @('#FFE4E6', '#BE123C'); off = @('#F1F5F9', '#64748B'); busy = @('#DBEAFE', '#1D4ED8') }
+    $c = $map[$Kind]; if (-not $c) { $c = $map['off'] }
+    $Chip.Background = Get-Brush $c[0]; $Text.Foreground = Get-Brush $c[1]; $Text.Text = $Label
+}
+function Get-TaskChip([string] $TaskName) {
+    $t = $script:Info.Tasks
+    if (-not $t -or -not $t.ContainsKey($TaskName)) { return @('off', 'Chưa cài') }
+    switch ([string] $t[$TaskName]) { 'Running' { return @('ok', 'Đang chạy') } 'Ready' { return @('ok', 'Sẵn sàng') } 'Disabled' { return @('off', 'Tắt') } 'Queued' { return @('warn', 'Chờ') } default { return @('warn', [string] $t[$TaskName]) } }
+}
+function Update-Chips {
+    if (-not $script:Info) { return }
+    $map = @(@('Helper', 'QLBH Helper'), @('Cron', 'QLBH Laravel Scheduler'), @('Cam', 'QLBH Camera Intelligence'), @('Queue', 'QLBH Queue Worker'))
+    foreach ($m in $map) { $r = Get-TaskChip $m[1]; Set-Chip $El["chip$($m[0])"] $El["chip$($m[0])Text"] $r[0] $r[1] }
+}
+function Update-Links {
+    $i = $script:Info; $u = $script:Ui
+    if (-not $i -or -not $u) { return }
+    $webOk = ($script:SnapRows['web'] -and [string] $script:SnapRows['web'][0] -eq 'SeaGreen')
+    # LAN
+    if ($i.Ip -and $i.Port) {
+        $p = if ([int] $i.Port -eq 80) { '' } else { ":$($i.Port)" }
+        $El.lanUrl.Text = "http://$($i.Ip)$p"; $El.lanBtn.IsEnabled = $true
+    } elseif ($i.Port) { $El.lanUrl.Text = "http://127.0.0.1:$($i.Port)  (chưa dò được IP mạng)"; $El.lanBtn.IsEnabled = $true }
+    else { $El.lanUrl.Text = 'Chưa cài web'; $El.lanBtn.IsEnabled = $false }
+    if ($webOk) { Set-Chip $El.lanChip $El.lanChipText 'ok' 'Online' } else { Set-Chip $El.lanChip $El.lanChipText 'bad' 'Offline' }
+    # HTTPS
+    $El.httpsBtn.IsEnabled = $true
+    if (-not $u.HasState) { $El.httpsUrl.Text = '-'; Set-Chip $El.httpsChip $El.httpsChipText 'off' 'Chưa cài'; $El.httpsBtn.Content = '⚙  Bật'; $El.httpsBtn.IsEnabled = $false }
+    else {
+        $hp = if ([int] $i.HttpsPort -eq 443) { '' } else { ":$($i.HttpsPort)" }
+        if ($i.Https -and $i.Ip) { $El.httpsUrl.Text = "https://$($i.Ip)$hp" } else { $El.httpsUrl.Text = 'Chưa bật - camera trên điện thoại cần HTTPS' }
+        switch ([string] $u.Https) {
+            'enable' { Set-Chip $El.httpsChip $El.httpsChipText 'off' 'Chưa bật'; $El.httpsBtn.Content = '↑  Bật' }
+            'update' { Set-Chip $El.httpsChip $El.httpsChipText 'warn' 'Cần cập nhật'; $El.httpsBtn.Content = '↻  Cập nhật' }
+            'export' { Set-Chip $El.httpsChip $El.httpsChipText 'warn' 'Chưa xuất chứng chỉ'; $El.httpsBtn.Content = '↑  Xuất' }
+            'share' { Set-Chip $El.httpsChip $El.httpsChipText 'ok' 'Sẵn sàng'; $El.httpsBtn.Content = '⧉  Chép link' }
+        }
+    }
+    # Truy cập từ xa
+    $rs = [string] $i.RemoteState
+    if ($rs -eq 'on' -and $i.RemoteUrl) { $El.remoteUrl.Text = [string] $i.RemoteUrl; $El.remoteBtn.Content = '⧉  Chép'; $El.remoteBtn.IsEnabled = $true; Set-Chip $El.remoteChip $El.remoteChipText 'ok' 'Online' }
+    else {
+        $El.remoteBtn.Content = '☁  Bật'; $El.remoteBtn.IsEnabled = $true
+        switch ($rs) {
+            'none' { $El.remoteUrl.Text = 'Chưa bật (Tailscale Funnel)'; Set-Chip $El.remoteChip $El.remoteChipText 'off' 'Tắt' }
+            'login' { $El.remoteUrl.Text = 'Tailscale chưa đăng nhập'; Set-Chip $El.remoteChip $El.remoteChipText 'warn' 'Chưa đăng nhập' }
+            default { $El.remoteUrl.Text = 'Funnel đang tắt'; Set-Chip $El.remoteChip $El.remoteChipText 'off' 'Tắt' }
+        }
+    }
+}
+$script:RowShown = @{}
 function Update-StatusRows {
     $frames = @('◐', '◓', '◑', '◒'); $frame = $frames[$script:SpinI % 4]
-    foreach ($k in @($script:dots.Keys)) {
+    foreach ($k in @('web', 'mysql', 'camera', 'remote')) {
         $snap = $script:SnapRows[$k]
         $ov = $script:Sync.Comp[$k]
-        # Lỗi giữ lại tự mất khi thành phần đã chạy tốt trở lại một lúc (30 giây).
         if ($ov -and $ov.Sticky -and $snap -and $snap[0] -eq 'SeaGreen' -and ((Get-Date) - $ov.At).TotalSeconds -gt 30) { $script:Sync.Comp.Remove($k); $ov = $null }
         $color = 'RoyalBlue'; $text = 'Đang kiểm tra ...'; $spin = $true
         if ($snap) { $color = [string] $snap[0]; $text = [string] $snap[1]; $spin = $false }
@@ -452,195 +910,257 @@ function Update-StatusRows {
             }
         }
         elseif ($script:Sync.Checking) { $color = 'RoyalBlue'; $text = 'Đang kiểm tra lại ...'; $spin = $true }
-        $glyph = if ($spin) { $frame } else { '●' }
-        $dot = $script:dots[$k]; $txt = $script:texts[$k]
+        $El["dot_$k"].Text = $(if ($spin) { $frame } else { '●' })
+        $El["dot_$k"].Foreground = Get-Brush (ConvertTo-DotHex $color)
         $sig = "$color|$text"
         if ($script:RowShown[$k] -ne $sig) {
             $script:RowShown[$k] = $sig
-            $c = [System.Drawing.Color]::FromName($color)
-            $txt.Text = $text; $txt.ForeColor = $c
-            $script:tip.SetToolTip($txt, $text + "`r`n(Bấm để xem nhật ký chi tiết)")
+            $El["sub_$k"].Text = $text
+            $El["sub_$k"].Foreground = Get-Brush $(if ($color -eq 'Firebrick') { '#DC2626' } else { '#64748B' })
+            $El["card_$k"].ToolTip = $text + "`n(Bấm vào thẻ để xem nhật ký chi tiết)"
         }
-        $dot.Text = $glyph; $dot.ForeColor = [System.Drawing.Color]::FromName($color)
     }
+}
+function Update-StateButtons {
+    $u = $script:Ui; $idle = -not $script:Busy
+    $keys = @('web', 'mysql', 'camera', 'remote')
+    if (-not $u) {
+        foreach ($k in $keys) { $El["sw_$k"].IsEnabled = $false }
+        foreach ($b in @($El.btnNext, $El.btnOpenWeb, $El.btnQr, $El.httpsBtn, $El.remoteBtn, $El.lanBtn, $El.btnApply)) { $b.IsEnabled = $false }
+        $El.btnDoctor.IsEnabled = $idle
+        return
+    }
+    $on = @{ web = ($u.Web -eq 'stop'); mysql = ($u.MySql -eq 'stop'); camera = ($u.Camera -eq 'stop'); remote = ($u.Remote -eq 'disable') }
+    $n = 0
+    foreach ($k in $keys) { $script:SvcOn[$k] = [bool] $on[$k]; $El["sw_$k"].IsChecked = [bool] $on[$k]; if ($on[$k]) { $n++ } }
+    $El.sw_web.IsEnabled = $idle; $El.sw_mysql.IsEnabled = $idle
+    $El.sw_camera.IsEnabled = ($u.Camera -ne 'none') -and ($idle -or $u.Camera -eq 'settings')
+    $El.sw_remote.IsEnabled = $u.HasState -and $idle -and $u.Admin
+    $El.svcCount.Text = "$n/4 đang chạy"
+    $El.svcCount.Foreground = Get-Brush $(if ($n -eq 4) { '#059669' } else { '#64748B' })
+    $El.btnOpenWeb.IsEnabled = [bool] $u.WebOpen
+    $El.btnQr.IsEnabled = [bool] $u.HasState
+    $El.httpsBtn.IsEnabled = $u.HasState -and ($idle -or $u.Https -eq 'share')
+    $El.remoteBtn.IsEnabled = ($idle -and $u.Admin -and $u.HasState) -or ($script:Info -and $script:Info.RemoteState -eq 'on')
+    $El.btnDoctor.IsEnabled = $idle
+    $El.btnApply.IsEnabled = $idle
+    $El.btnApply.Content = if ($u.HasState) { '↻  Áp dụng cổng & cập nhật FrankenPHP' } else { '⚙  Cài web (FrankenPHP)' }
+    $El.btnAdvLaravel.Content = if ($u.Log -eq 'view') { "⚠  Xem lỗi mới nhất ($($u.ErrCount))" } else { 'Mở laravel.log' }
+    $El.btnNext.IsEnabled = $idle -and $script:Next -and ($script:Next.Action -ne 'none')
+}
+# Thẻ trạng thái tổng quát: xanh = ổn, vàng = cần chú ý, đỏ = web/MySQL đang dừng, xanh dương = đang xử lý.
+function Set-Hero([string] $Kind, [string] $Icon, [string] $Title, [string] $Sub) {
+    $map = @{ ok = @('#ECFDF5', '#A7F3D0', '#10B981'); warn = @('#FFFBEB', '#FDE68A', '#F59E0B'); bad = @('#FEF2F2', '#FECACA', '#EF4444'); busy = @('#EFF6FF', '#BFDBFE', '#3B82F6') }
+    $c = $map[$Kind]
+    $El.StatusCard.Background = Get-Brush $c[0]; $El.StatusCard.BorderBrush = Get-Brush $c[1]; $El.StatusIconBg.Background = Get-Brush $c[2]
+    $El.StatusIcon.Text = $Icon; $El.StatusTitle.Text = $Title; $El.StatusSub.Text = $Sub
+    $dotColor = @{ ok = '#10B981'; warn = '#F59E0B'; bad = '#EF4444'; busy = '#3B82F6' }[$Kind]
+    $El.footDot.Foreground = Get-Brush $dotColor
+}
+function Update-Hero {
+    $u = $script:Ui; $n = $script:Next
+    $webOk = ($script:SnapRows['web'] -and [string] $script:SnapRows['web'][0] -eq 'SeaGreen')
+    $dbOk = ($script:SnapRows['mysql'] -and [string] $script:SnapRows['mysql'][0] -eq 'SeaGreen')
+    $detail = ''
+    if ($script:Busy) { Set-Hero 'busy' '⟳' ("Đang xử lý: " + $script:BusyTitle) 'Vui lòng chờ, cửa sổ vẫn dùng được bình thường.'; $El.txtFooter.Text = 'Đang xử lý ...' }
+    elseif (-not $u) { Set-Hero 'busy' '…' 'Đang kiểm tra hệ thống ...' 'Vui lòng chờ trong giây lát.'; $El.txtFooter.Text = 'Đang kiểm tra ...' }
+    elseif (-not $u.HasState) { Set-Hero 'warn' '!' 'Chưa cài web server' $(if ($n) { [string] $n.Title } else { '' }); $El.txtFooter.Text = 'Chưa cài đặt' }
+    elseif ($webOk -and $dbOk) {
+        $remoteOn = ($script:Info -and $script:Info.RemoteState -eq 'on')
+        $sub = if ($remoteOn) { 'Sẵn sàng bán hàng tại quầy và truy cập từ xa qua Internet.' } else { 'Đang chạy mạng nội bộ (LAN). Truy cập từ xa đang tắt.' }
+        if ($n -and $n.Level -ne 'ok') { $sub = 'Gợi ý: ' + [string] $n.Title }
+        Set-Hero 'ok' '✓' 'Hệ thống đang hoạt động bình thường' $sub
+        $El.txtFooter.Text = "Sẵn sàng • Cổng HTTP $($script:Info.Port)"
+    }
+    else {
+        $missing = @(); if (-not $webOk) { $missing += 'Web Server' }; if (-not $dbOk) { $missing += 'MySQL' }
+        $kind = if ($script:LastOverall -eq 'Firebrick') { 'bad' } else { 'warn' }
+        Set-Hero $kind '!' ('Trang bán hàng đang tạm dừng (' + ($missing -join ' & ') + ')') $(if ($n) { [string] $n.Title } else { 'Nhân viên chưa vào được phần mềm.' })
+        $El.txtFooter.Text = 'Cần xử lý dịch vụ cốt lõi'
+    }
+    if ($u -and $n -and $n.Level -ne 'ok' -and -not $script:Busy) {
+        $El.StatusDetail.Text = (([string] $n.Steps) -replace "`r`n", "`n"); $El.StatusDetail.Visibility = 'Visible'
+    } else { $El.StatusDetail.Visibility = 'Collapsed' }
+    if ($u -and $n -and $n.Level -ne 'ok' -and $n.Action -ne 'none') { $El.btnNext.Visibility = 'Visible' } else { $El.btnNext.Visibility = 'Collapsed' }
 }
 
 # ---------- cửa sổ Nhật ký ----------
-$script:LogFilter = 'all'; $script:LogOnlyBad = $false; $script:LogLastSeq = 0; $script:logForm = $null
+$script:LogFilter = 'all'; $script:LogOnlyBad = $false; $script:LogLastSeq = 0; $script:logWin = $null; $script:LEl = @{}
 function Test-EntryVisible($e) {
     if ($script:LogFilter -ne 'all' -and $e.Comp -ne $script:LogFilter) { return $false }
     if ($script:LogOnlyBad -and $e.Level -ne 'Lỗi' -and $e.Level -ne 'Cảnh báo') { return $false }
     return $true
 }
-function Add-LogRow($e) {
-    $label = $script:CompLabels[[string] $e.Comp]; if (-not $label) { $label = [string] $e.Comp }
-    $first = (([string] $e.Text) -split "`r?`n")[0]
-    $it = New-Object System.Windows.Forms.ListViewItem($e.Time.ToString('HH:mm:ss'))
-    [void] $it.SubItems.Add($label); [void] $it.SubItems.Add([string] $e.Level); [void] $it.SubItems.Add([string] $e.OpTitle); [void] $it.SubItems.Add($first.Trim())
-    $col = [string] $e.Color; if ($col -eq 'Gray') { $col = 'DimGray' }
-    $it.ForeColor = [System.Drawing.Color]::FromName($col)
-    if ($e.Level -eq 'Lỗi') { $it.BackColor = [System.Drawing.Color]::FromArgb(255, 238, 238) }
-    $it.Tag = $e
-    [void] $script:lvLog.Items.Add($it)
-}
+function Update-LogCount { $script:LEl.lblLogCount.Text = ('{0} dòng' -f $script:LEl.lvLog.Items.Count) }
+function Scroll-LogEnd { $lv = $script:LEl.lvLog; if ($lv.Items.Count -gt 0) { $lv.ScrollIntoView($lv.Items[$lv.Items.Count - 1]) } }
 function Rebuild-LogRows {
-    if (-not $script:logForm) { return }
-    $script:lvLog.BeginUpdate(); $script:lvLog.Items.Clear()
-    $rows = @($script:History | Where-Object { Test-EntryVisible $_ } | Select-Object -Last 3000)
-    foreach ($e in $rows) { Add-LogRow $e }
+    if (-not $script:logWin) { return }
+    $lv = $script:LEl.lvLog; $lv.Items.Clear()
+    foreach ($e in @($script:History | Where-Object { Test-EntryVisible $_ } | Select-Object -Last 3000)) { [void] $lv.Items.Add($e) }
     $script:LogLastSeq = $script:HistSeq
-    $script:lvLog.EndUpdate()
-    if ($script:lvLog.Items.Count -gt 0) { $script:lvLog.EnsureVisible($script:lvLog.Items.Count - 1) }
-    $script:lblLogCount.Text = ('{0} dòng' -f $script:lvLog.Items.Count)
+    Update-LogCount; Scroll-LogEnd
 }
 function Refresh-LogWindow {
-    if (-not $script:logForm -or -not $script:logForm.Visible) { return }
+    if (-not $script:logWin -or -not $script:logWin.IsVisible) { return }
     $new = @($script:History | Where-Object { $_.Seq -gt $script:LogLastSeq })
     if ($new.Count -eq 0) { return }
-    $stick = ($script:lvLog.Items.Count -eq 0) -or ($script:lvLog.Items[$script:lvLog.Items.Count - 1].Selected) -or ($script:lvLog.SelectedItems.Count -eq 0)
-    $script:lvLog.BeginUpdate()
-    foreach ($e in $new) { if (Test-EntryVisible $e) { Add-LogRow $e } }
+    foreach ($e in $new) { if (Test-EntryVisible $e) { [void] $script:LEl.lvLog.Items.Add($e) } }
     $script:LogLastSeq = $script:HistSeq
-    $script:lvLog.EndUpdate()
-    if ($stick -and $script:lvLog.Items.Count -gt 0) { $script:lvLog.EnsureVisible($script:lvLog.Items.Count - 1) }
-    $script:lblLogCount.Text = ('{0} dòng' -f $script:lvLog.Items.Count)
+    Update-LogCount; Scroll-LogEnd
 }
 function Show-LogDetail {
-    $r = $script:rtbDetail; $r.Clear()
-    if ($script:lvLog.SelectedItems.Count -eq 0) { return }
-    $e = $script:lvLog.SelectedItems[0].Tag
-    $label = $script:CompLabels[[string] $e.Comp]; if (-not $label) { $label = [string] $e.Comp }
+    $tb = $script:LEl.txtDetail; $tb.Text = ''
+    $e = $script:LEl.lvLog.SelectedItem
+    if (-not $e) { return }
+    $sb = New-Object System.Text.StringBuilder
     if ($e.OpId -gt 0) {
-        Add-Run $r ("Tác vụ: {0}   (toàn bộ nhật ký của tác vụ này)`r`n" -f $e.OpTitle) 'Black' $true
+        [void] $sb.AppendLine(("Tác vụ: {0}   (toàn bộ nhật ký của tác vụ này)" -f $e.OpTitle))
         foreach ($x in $script:History) {
             if ($x.OpId -ne $e.OpId) { continue }
-            $c = [string] $x.Color; if ($c -eq 'Gray') { $c = 'DimGray' }
             $mark = if ($x.Seq -eq $e.Seq) { '►' } else { ' ' }
-            Add-Run $r ("{0} {1}  {2}`r`n" -f $mark, $x.Time.ToString('HH:mm:ss'), $x.Text) $c ($x.Seq -eq $e.Seq)
+            [void] $sb.AppendLine(("{0} {1}  {2}" -f $mark, $x.TimeText, $x.Text))
         }
     } else {
-        Add-Run $r ("{0}  |  {1}  |  {2}`r`n" -f $e.Time.ToString('yyyy-MM-dd HH:mm:ss'), $label, $e.Level) 'DimGray' $true
-        $c = [string] $e.Color; if ($c -eq 'Gray') { $c = 'DimGray' }
-        Add-Run $r ([string] $e.Text) $c
+        [void] $sb.AppendLine(("{0}  |  {1}  |  {2}" -f $e.Time.ToString('yyyy-MM-dd HH:mm:ss'), $e.CompLabel, $e.Level))
+        [void] $sb.AppendLine([string] $e.Text)
     }
-    $r.SelectionStart = 0; $r.ScrollToCaret()
+    $tb.Text = $sb.ToString()
 }
 function Initialize-LogWindow {
-    $f = New-Object System.Windows.Forms.Form
-    $f.Text = 'QLBH - Nhật ký'; $f.Font = $form.Font; $f.StartPosition = 'CenterParent'
-    $f.Size = New-Object System.Drawing.Size([Math]::Min(1000, $wa.Width - 60), [Math]::Min(680, $wa.Height - 60)); $f.MinimumSize = New-Object System.Drawing.Size(640, 420)
-    $f.ShowInTaskbar = $true
-    $tl = New-Object System.Windows.Forms.TableLayoutPanel; $tl.Dock = 'Fill'; $tl.ColumnCount = 1; $tl.RowCount = 3; $tl.Padding = New-Object System.Windows.Forms.Padding(8)
-    [void] $tl.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle('Percent', 100)))
-    [void] $tl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('AutoSize')))
-    [void] $tl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Percent', 62)))
-    [void] $tl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Percent', 38)))
-    $f.Controls.Add($tl)
-    # thanh lọc
-    $bar = New-Object System.Windows.Forms.FlowLayoutPanel; $bar.Dock = 'Fill'; $bar.AutoSize = $true; $bar.WrapContents = $true
-    $lbl = New-Object System.Windows.Forms.Label; $lbl.Text = 'Thành phần:'; $lbl.AutoSize = $true; $lbl.Padding = New-Object System.Windows.Forms.Padding(0, 6, 4, 0)
-    $script:cmbComp = New-Object System.Windows.Forms.ComboBox; $script:cmbComp.DropDownStyle = 'DropDownList'; $script:cmbComp.Width = 170
-    foreach ($kv in $script:CompLabels.GetEnumerator()) { [void] $script:cmbComp.Items.Add($kv.Value) }
-    $script:chkBad = New-Object System.Windows.Forms.CheckBox; $script:chkBad.Text = 'Chỉ lỗi / cảnh báo'; $script:chkBad.AutoSize = $true; $script:chkBad.Padding = New-Object System.Windows.Forms.Padding(8, 4, 8, 0)
-    $btnCopy = New-Object System.Windows.Forms.Button; $btnCopy.Text = 'Chép nhật ký đang xem'; $btnCopy.AutoSize = $true
-    $btnFile = New-Object System.Windows.Forms.Button; $btnFile.Text = 'Mở file nhật ký'; $btnFile.AutoSize = $true
-    $btnClear = New-Object System.Windows.Forms.Button; $btnClear.Text = 'Xóa màn hình'; $btnClear.AutoSize = $true
-    $script:lblLogCount = New-Object System.Windows.Forms.Label; $script:lblLogCount.AutoSize = $true; $script:lblLogCount.ForeColor = [System.Drawing.Color]::DimGray; $script:lblLogCount.Padding = New-Object System.Windows.Forms.Padding(8, 6, 0, 0)
-    $bar.Controls.AddRange(@($lbl, $script:cmbComp, $script:chkBad, $btnCopy, $btnFile, $btnClear, $script:lblLogCount))
-    $tl.Controls.Add($bar, 0, 0)
-    # danh sách
-    $script:lvLog = New-Object System.Windows.Forms.ListView
-    $script:lvLog.Dock = 'Fill'; $script:lvLog.View = 'Details'; $script:lvLog.FullRowSelect = $true; $script:lvLog.GridLines = $true; $script:lvLog.HideSelection = $false; $script:lvLog.MultiSelect = $false
-    [void] $script:lvLog.Columns.Add('Giờ', 70); [void] $script:lvLog.Columns.Add('Thành phần', 125); [void] $script:lvLog.Columns.Add('Mức', 70); [void] $script:lvLog.Columns.Add('Tác vụ', 170); [void] $script:lvLog.Columns.Add('Nội dung', 520)
-    $tl.Controls.Add($script:lvLog, 0, 1)
-    # chi tiết
-    $script:rtbDetail = New-Object System.Windows.Forms.RichTextBox
-    $script:rtbDetail.Dock = 'Fill'; $script:rtbDetail.ReadOnly = $true; $script:rtbDetail.BackColor = [System.Drawing.Color]::White; $script:rtbDetail.Font = New-Object System.Drawing.Font('Consolas', 9.5); $script:rtbDetail.Margin = New-Object System.Windows.Forms.Padding(0, 8, 0, 0)
-    $tl.Controls.Add($script:rtbDetail, 0, 2)
-    $script:lvLog.Add_SelectedIndexChanged({ Show-LogDetail })
-    $script:cmbComp.Add_SelectedIndexChanged({ $script:LogFilter = @($script:CompLabels.Keys)[$script:cmbComp.SelectedIndex]; Rebuild-LogRows })
-    $script:chkBad.Add_CheckedChanged({ $script:LogOnlyBad = $script:chkBad.Checked; Rebuild-LogRows })
-    $btnCopy.Add_Click({
+    $w = New-XamlWindow $script:LogXaml
+    foreach ($nm in @('cmbComp', 'chkBad', 'btnLogCopy', 'btnLogFile', 'btnLogClear', 'lblLogCount', 'lvLog', 'txtDetail')) { $script:LEl[$nm] = $w.FindName($nm) }
+    $L = $script:LEl
+    $w.Height = [Math]::Min(660, $wa.Height - 40); $w.Width = [Math]::Min(1000, $wa.Width - 40)
+    foreach ($kv in $script:CompLabels.GetEnumerator()) { [void] $L.cmbComp.Items.Add($kv.Value) }
+    $L.cmbComp.SelectedIndex = 0
+    $L.lvLog.Add_SelectionChanged({ Show-LogDetail })
+    $L.cmbComp.Add_SelectionChanged({ $i = $script:LEl.cmbComp.SelectedIndex; if ($i -ge 0) { $script:LogFilter = @($script:CompLabels.Keys)[$i]; Rebuild-LogRows } })
+    $L.chkBad.Add_Click({ $script:LogOnlyBad = [bool] $script:LEl.chkBad.IsChecked; Rebuild-LogRows })
+    $L.btnLogCopy.Add_Click({
         $sb = New-Object System.Text.StringBuilder
-        foreach ($it in $script:lvLog.Items) { $e = $it.Tag; [void] $sb.AppendLine(('{0:yyyy-MM-dd HH:mm:ss} [{1}] [{2}] {3}' -f $e.Time, $e.Comp, $e.Level, $e.Text)) }
-        if ($sb.Length) { [System.Windows.Forms.Clipboard]::SetText($sb.ToString()); Log 'Đã chép nhật ký đang xem vào clipboard.' 'DarkGreen' }
+        foreach ($e in $script:LEl.lvLog.Items) { [void] $sb.AppendLine(('{0:yyyy-MM-dd HH:mm:ss} [{1}] [{2}] {3}' -f $e.Time, $e.Comp, $e.Level, $e.Text)) }
+        if ($sb.Length) { [void](Set-Clip $sb.ToString()); Log 'Đã chép nhật ký đang xem vào clipboard.' 'DarkGreen' }
     })
-    $btnFile.Add_Click({ if (Test-Path -LiteralPath $script:HistFile) { Start-Process notepad.exe $script:HistFile } else { Log 'Chưa có file nhật ký.' 'Gray' } })
-    $btnClear.Add_Click({ $script:lvLog.Items.Clear(); $script:rtbDetail.Clear(); $script:LogLastSeq = $script:HistSeq; $script:lblLogCount.Text = '0 dòng' })
+    $L.btnLogFile.Add_Click({ if (Test-Path -LiteralPath $script:HistFile) { Start-Process notepad.exe $script:HistFile } else { Log 'Chưa có file nhật ký.' 'Gray' } })
+    $L.btnLogClear.Add_Click({ $script:LEl.lvLog.Items.Clear(); $script:LEl.txtDetail.Text = ''; $script:LogLastSeq = $script:HistSeq; Update-LogCount })
     # đóng cửa sổ = ẩn đi (giữ nguyên lịch sử)
-    $f.Add_FormClosing({ param($s, $e) if (-not $script:Quit) { $e.Cancel = $true; $script:logForm.Hide() } })
-    $script:logForm = $f
+    $w.Add_Closing({ param($s, $e) if (-not $script:Quit) { $e.Cancel = $true; $script:logWin.Hide() } })
+    $script:logWin = $w
 }
 function Show-LogWindow([string] $Comp = 'all') {
-    if (-not $script:logForm) { Initialize-LogWindow }
+    if (-not $script:logWin) { Initialize-LogWindow }
     $keys = @($script:CompLabels.Keys); $idx = [Array]::IndexOf($keys, $Comp); if ($idx -lt 0) { $idx = 0 }
     $script:LogFilter = $keys[$idx]
-    $script:cmbComp.SelectedIndex = $idx   # kéo theo Rebuild-LogRows nếu đổi mục
+    $script:LEl.cmbComp.SelectedIndex = $idx
     Rebuild-LogRows
-    if (-not $script:logForm.Visible) { $script:logForm.Show($form) }
-    if ($script:logForm.WindowState -eq 'Minimized') { $script:logForm.WindowState = 'Normal' }
-    $script:logForm.Activate()
-    if ($script:lvLog.Items.Count -gt 0) { $e = $script:lvLog.Items[$script:lvLog.Items.Count - 1]; $e.Selected = $true; $e.EnsureVisible() }
+    if (-not $script:logWin.IsVisible) { $script:logWin.Show() }
+    if ($script:logWin.WindowState -eq 'Minimized') { $script:logWin.WindowState = 'Normal' }
+    [void] $script:logWin.Activate()
+    if ($script:LEl.lvLog.Items.Count -gt 0) { $script:LEl.lvLog.SelectedIndex = $script:LEl.lvLog.Items.Count - 1 }
 }
 
 # ---------- khay hệ thống ----------
 $script:notify = New-Object System.Windows.Forms.NotifyIcon
-$script:notify.Icon = $form.Icon; $script:notify.Text = 'QLBH Server Manager'; $script:notify.Visible = $true
-function Show-Main { $form.Show(); $form.WindowState = 'Normal'; $form.ShowInTaskbar = $true; $form.Activate() }
-function Exit-App { $script:Quit = $true; $script:notify.Visible = $false; try { if ($script:logForm) { $script:logForm.Close() } } catch { }; $form.Close() }
-$menu = New-Object System.Windows.Forms.ContextMenuStrip
-[void] $menu.Items.Add('Mở cửa sổ QLBH Manager', $null, { Show-Main })
-[void] $menu.Items.Add('Mở trang web', $null, { Open-Browser '/' })
-[void] $menu.Items.Add('Khởi động lại web', $null, { Start-Action 'Khởi động lại web' 'Invoke-RestartWeb' 'web' 'Đang khởi động lại web ...' })
-[void] $menu.Items.Add('-')
-[void] $menu.Items.Add('Thoát (web vẫn chạy)', $null, { Exit-App })
-$script:notify.ContextMenuStrip = $menu
-$script:notify.Add_DoubleClick({ Show-Main })
-
+$script:notify.Icon = New-DotIcon 'Gray'; $script:notify.Text = 'QLBH Server Manager'; $script:notify.Visible = $true
+function Show-Main { $win.Show(); $win.WindowState = 'Normal'; [void] $win.Activate() }
+function Exit-App {
+    $script:Quit = $true; $script:notify.Visible = $false
+    try { if ($script:logWin) { $script:logWin.Close() } } catch { }
+    $script:App.Shutdown()
+}
 function Hide-ToTray {
-    $form.Hide()
+    $win.Hide()
     if (-not $script:BalloonShown) { $script:BalloonShown = $true; $script:notify.ShowBalloonTip(3000, 'QLBH Manager', 'Đang chạy ở khay hệ thống. Bấm đúp biểu tượng để mở lại; chuột phải > Thoát để đóng hẳn. Web vẫn chạy bình thường.', 'Info') }
 }
-$form.Add_Resize({ if ($form.WindowState -eq 'Minimized') { Hide-ToTray } })
-$form.Add_FormClosing({ param($s, $e) if (-not $script:Quit -and $e.CloseReason -eq 'UserClosing') { $e.Cancel = $true; Hide-ToTray } })
+$trayMenu = New-Object System.Windows.Forms.ContextMenuStrip
+[void] $trayMenu.Items.Add('Mở cửa sổ QLBH Manager', $null, { Show-Main })
+[void] $trayMenu.Items.Add('Mở trang web', $null, { Open-Browser '/' })
+[void] $trayMenu.Items.Add('Khởi động lại web', $null, { Start-Action 'Khởi động lại web' 'Invoke-RestartWeb' 'web' 'Đang khởi động lại web ...' })
+[void] $trayMenu.Items.Add('-')
+[void] $trayMenu.Items.Add('Thoát (web vẫn chạy)', $null, { Exit-App })
+$script:notify.ContextMenuStrip = $trayMenu
+$script:notify.Add_DoubleClick({ Show-Main })
+
+# ---------- gắn sự kiện giao diện ----------
+$El.HeaderBar.Add_MouseLeftButtonDown({ try { $script:win.DragMove() } catch { } })
+$El.btnMin.Add_Click({ Hide-ToTray })
+$El.btnClose.Add_Click({ Hide-ToTray })
+$El.btnAdvanced.Add_Click({ Show-Advanced })
+$El.btnAdvBack.Add_Click({ Hide-Advanced })
+$El.btnAdvClose.Add_Click({ Hide-Advanced })
+$El.btnTools.Add_Click({ Show-Menu $script:El.btnTools })
+$El.btnAdvMaint.Add_Click({ Show-Menu $script:El.btnAdvMaint })
+$El.btnNext.Add_Click({ Click-Next })
+$El.btnOpenWeb.Add_Click({ Open-Browser '/' })
+$El.btnQr.Add_Click({ Show-Qr })
+$El.btnQrClose.Add_Click({ $script:El.QrView.Visibility = 'Collapsed' })
+$El.cmbQr.Add_SelectionChanged({ Update-QrImage })
+$El.btnQrCopy.Add_Click({ if (Set-Clip $script:El.txtQrUrl.Text) { Log ('Đã chép: ' + $script:El.txtQrUrl.Text) 'DarkGreen' } })
+$El.lanBtn.Add_Click({ $t = $script:El.lanUrl.Text; if ($t -match '^https?://\S+') { [void](Set-Clip $Matches[0]); Log ('Đã chép: ' + $Matches[0]) 'DarkGreen' } })
+$El.httpsBtn.Add_Click({ Click-Https })
+$El.remoteBtn.Add_Click({
+    if ($script:Info -and $script:Info.RemoteState -eq 'on' -and $script:Info.RemoteUrl) { [void](Set-Clip ([string] $script:Info.RemoteUrl)); Log ('Đã chép: ' + $script:Info.RemoteUrl) 'DarkGreen' }
+    else { Click-Remote }
+})
+$El.btnDoctor.Add_Click({ Click-Doctor })
+$El.btnAdvLog.Add_Click({ Show-LogWindow 'all' })
+$El.btnAdvLaravel.Add_Click({ Click-Laravel })
+$El.btnApply.Add_Click({ Invoke-InstallClick })
+$El.chkProd.Add_Click({
+    $p = Get-PortInput
+    if ($script:El.chkProd.IsChecked -and $p -eq 8080) { $script:El.txtPort.Text = '80' } elseif (-not $script:El.chkProd.IsChecked -and $p -eq 80) { $script:El.txtPort.Text = '8080' }
+})
+foreach ($k in @('web', 'mysql', 'camera', 'remote')) {
+    $El["sw_$k"].Tag = $k; $El["card_$k"].Tag = $k
+    # Công tắc: giữ nguyên trạng thái hiển thị, việc thật chạy ở luồng nền rồi trạng thái tự cập nhật theo kết quả dò.
+    $El["sw_$k"].Add_Click({ param($s, $e)
+        $key = [string] $s.Tag
+        $s.IsChecked = [bool] $script:SvcOn[$key]
+        if (-not $script:Ui) { return }
+        switch ($key) { 'web' { Click-Web } 'mysql' { Click-MySql } 'camera' { Click-Camera } 'remote' { Click-Remote } }
+    })
+    $El["card_$k"].Add_MouseLeftButtonUp({ param($s, $e) Show-LogWindow ([string] $s.Tag) })
+}
+$win.Add_Closing({ param($s, $e) if (-not $script:Quit) { $e.Cancel = $true; Hide-ToTray } })
 
 # ---------- vòng lặp giao diện (nhẹ: chỉ đọc kết quả từ luồng nền) ----------
-$uiTimer = New-Object System.Windows.Forms.Timer; $uiTimer.Interval = 250
+$uiTimer = New-Object System.Windows.Threading.DispatcherTimer
+$uiTimer.Interval = [TimeSpan]::FromMilliseconds(250)
 $uiTimer.Add_Tick({
     try {
         Drain-Log
         $script:SpinI++
         try { Update-StatusRows } catch { }
+        try { Update-StepsPanel } catch { }
         if ($script:Current -and $script:Current.Handle.IsCompleted) { Complete-Action }
         $st = $script:Sync.Status
         if ($st -and $st.Stamp -ne $script:LastStamp) {
             $script:LastStamp = $st.Stamp
             foreach ($k in $st.Rows.Keys) { $script:SnapRows[$k] = $st.Rows[$k] }
-            if ($script:txtUrls.Text -ne $st.Urls) { $script:txtUrls.Text = $st.Urls }
-            if ($st.Overall -ne $script:LastOverall) {
-                $script:LastOverall = $st.Overall
-                $icon = New-DotIcon $st.Overall; $script:notify.Icon = $icon; $form.Icon = $icon
+            $script:Ui = $st.Ui; $script:Next = $st.Next; $script:Info = $st.Info; $script:LastOverall = [string] $st.Overall
+            if ($st.Overall -ne $script:LastIconColor) {
+                $script:LastIconColor = $st.Overall
+                $script:notify.Icon = New-DotIcon $st.Overall
             }
-            $tip = $st.Tip; if ($tip.Length -gt 60) { $tip = $tip.Substring(0, 60) }
+            $tip = [string] $st.Tip; if ($tip.Length -gt 60) { $tip = $tip.Substring(0, 60) }
             $script:notify.Text = $tip
-            $script:Ui = $st.Ui; $script:Next = $st.Next
-            Set-NextBanner $st.Next
-            Update-StateButtons
+            Update-StateButtons; Update-Links; Update-Chips; Update-Hero
         }
     } catch { }
 })
-$form.Add_Shown({
-    if (-not (Test-QlbhAdmin)) { $form.Text += '  (quyền thường - một số nút cần Administrator, hãy mở bằng QLBH-Manager.bat)' }
-    $s = Get-QlbhState; if ($s) { $script:nudPort.Value = [int] $s.port }
-    Update-StateButtons
-    Log 'QLBH Server Manager sẵn sàng. Mỗi dòng trạng thái ở trên báo trực tiếp: đang kiểm tra / đang mở / không thể chạy / lỗi kèm mã. Bấm vào một dòng (hoặc nút "Nhật ký") để xem chi tiết tác vụ và lỗi. Thu nhỏ hoặc đóng cửa sổ sẽ chuyển xuống khay hệ thống.' 'Black'
+$win.Add_Loaded({
+    if (-not (Test-QlbhAdmin)) { $script:win.Title += ' (quyền thường - một số nút cần Administrator, hãy mở bằng QLBH-Manager.bat)' }
+    $s = Get-QlbhState; if ($s) { $script:El.txtPort.Text = [string] [int] $s.port }
+    Update-StateButtons; Update-Hero
+    Log 'QLBH Server Manager sẵn sàng. Bấm vào một thẻ dịch vụ (hoặc Nâng cao > Nhật ký hệ thống) để xem chi tiết tác vụ và lỗi. Thu nhỏ hoặc đóng cửa sổ sẽ chuyển xuống khay hệ thống.' 'Black'
     $script:StatusWorker = New-Worker 'try { [void](Ensure-QlbhHelper) } catch { Log (''Lỗi tự cài trợ giúp: '' + $_.Exception.Message) ''Firebrick'' }; while ($Sync.Run) { try { $ex = $Sync.Explicit; $Sync.Explicit = $false; if ($ex) { $Sync.Checking = $true }; $Sync.Status = Get-StatusSnapshot; $Sync.Checking = $false } catch { $Sync.Checking = $false; $m = $_.Exception.Message; if ($m -ne $script:LastStatusErr) { $script:LastStatusErr = $m; Log (''Lỗi cập nhật trạng thái: '' + $m) ''Firebrick'' } }; for ($i = 0; $i -lt 20 -and $Sync.Run -and -not $Sync.Refresh; $i++) { Start-Sleep -Milliseconds 250 }; $Sync.Refresh = $false }'
     $uiTimer.Start()
 })
-$form.Add_FormClosed({
+
+try { [void] $script:App.Run($win) }
+catch { [void][System.Windows.MessageBox]::Show("QLBH Manager gặp lỗi:`n$($_.Exception.Message)", 'QLBH', 'OK', 'Error') }
+finally {
     $uiTimer.Stop(); $script:Sync.Run = $false
     try { $script:notify.Visible = $false; $script:notify.Dispose() } catch { }
     try { $script:Mutex.ReleaseMutex() } catch { }
-})
-try { [System.Windows.Forms.Application]::Run($form) }
-catch { [void][System.Windows.Forms.MessageBox]::Show("QLBH Manager gặp lỗi:`n$($_.Exception.Message)", 'QLBH', 'OK', 'Error') }
+}

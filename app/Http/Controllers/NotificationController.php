@@ -25,8 +25,12 @@ class NotificationController extends Controller
                 'title' => $notification->data['title'] ?? 'Thông báo hệ thống',
                 'message' => $notification->data['message'] ?? '',
                 'type' => $notification->data['type'] ?? 'info',
+                'level' => $this->notificationLevel($notification->data),
+                'short' => $notification->data['short'] ?? null,
+                'details' => $this->notificationDetails($notification->data),
                 'category' => $this->notificationCategory($notification->data),
                 'url' => $this->notificationPath($notification->data),
+                'action_label' => $notification->data['action_label'] ?? $this->actionLabel($this->notificationPath($notification->data)),
                 'read' => $notification->read_at !== null,
                 'time' => $notification->created_at?->diffForHumans(),
             ])->values();
@@ -111,8 +115,12 @@ class NotificationController extends Controller
                 'title' => $title,
                 'message' => "{$count} {$hint}",
                 'type' => 'repair',
+                'level' => 'info',
+                'short' => "{$count} phiếu",
+                'details' => [['label' => 'Số phiếu', 'value' => (string) $count]],
                 'category' => 'repair',
                 'url' => "/repairs?status={$status}",
+                'action_label' => 'Xem danh sách phiếu',
                 'read' => true,
                 'live' => true,
                 'time' => 'Việc cần làm',
@@ -177,6 +185,50 @@ class NotificationController extends Controller
         }
 
         return $url;
+    }
+
+    /** Mức độ quan trọng: danger (khẩn) > warning (cần chú ý) > info (thông tin). */
+    private function notificationLevel(array $data): string
+    {
+        $level = $data['level'] ?? null;
+        if (in_array($level, ['danger', 'warning', 'info'], true)) {
+            return $level;
+        }
+
+        return ($data['type'] ?? null) === 'warning' ? 'warning' : 'info';
+    }
+
+    /** @return array<int, array{label: string, value: string}> */
+    private function notificationDetails(array $data): array
+    {
+        $rows = $data['details'] ?? [];
+        if (! is_array($rows)) {
+            return [];
+        }
+
+        return collect($rows)
+            ->filter(fn ($row): bool => is_array($row) && isset($row['label'], $row['value']))
+            ->map(fn (array $row): array => ['label' => (string) $row['label'], 'value' => (string) $row['value']])
+            ->values()
+            ->all();
+    }
+
+    private function actionLabel(?string $url): ?string
+    {
+        if (! $url) {
+            return null;
+        }
+        $path = (string) parse_url($url, PHP_URL_PATH);
+
+        return match (true) {
+            str_starts_with($path, '/pos') => 'Mở POS',
+            str_starts_with($path, '/sales') => 'Xem hóa đơn',
+            str_starts_with($path, '/repairs') => 'Xem phiếu sửa',
+            str_starts_with($path, '/expenses') => 'Mở lịch chi phí',
+            str_starts_with($path, '/debts') => 'Mở công nợ',
+            str_starts_with($path, '/tax-declaration') => 'Xem kê khai thuế',
+            default => 'Mở trang liên quan',
+        };
     }
 
     private function notificationCategory(array $data): string

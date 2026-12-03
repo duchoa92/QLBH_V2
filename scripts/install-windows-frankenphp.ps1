@@ -197,6 +197,8 @@ if ($Production) {
     if ($LASTEXITCODE -ne 0) { throw 'Không cài được trợ giúp đổi IP/nguồn Windows.' }
     & (Join-Path $PSScriptRoot 'install-windows-scheduler.ps1') -PhpPath $phpCli
     if ($LASTEXITCODE -ne 0) { throw 'Không cài được lịch chạy nền Laravel.' }
+    & (Join-Path $PSScriptRoot 'install-windows-queue.ps1') -PhpPath $phpCli
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'Không cài được Queue Worker: web vẫn chạy, xuất file sẽ chạy trực tiếp (QUEUE_CONNECTION giữ nguyên).' }
 }
 
 if ($EnableFunnel) {

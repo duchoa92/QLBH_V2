@@ -101,6 +101,7 @@ class AppServiceProvider extends ServiceProvider
                 'face_visit_tracking_enabled' => filter_var(setting('face_visit_tracking_enabled', false), FILTER_VALIDATE_BOOLEAN),
                 // POS không mở camera mà đọc "ai đang ở cửa" từ máy chủ (worker camera cửa lo nhận diện); mặc định TẮT.
                 'face_door_camera_enabled' => filter_var(setting('face_door_camera_enabled', false), FILTER_VALIDATE_BOOLEAN),
+                'notice_banner_default_collapsed' => filter_var(setting('notice_banner_default_collapsed', false), FILTER_VALIDATE_BOOLEAN),
                 'face_visit_retention_days' => min(365, max(1, (int) setting('face_visit_retention_days', 30))),
                 'bank_bin' => setting('bank_bin', ''),
                 'bank_account' => setting('bank_account', ''),

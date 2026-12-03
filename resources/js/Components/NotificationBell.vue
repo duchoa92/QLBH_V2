@@ -3,14 +3,16 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { router } from '@inertiajs/vue3'
 import axios from 'axios'
 import { toast } from 'vue-sonner'
-import { Bell, Trash2, CheckCheck, ExternalLink, AlertTriangle, Package, FileText, Wrench, SlidersHorizontal } from 'lucide-vue-next'
+import { Bell, Trash2, CheckCheck, ChevronRight, ChevronDown, ExternalLink, AlertTriangle, AlertCircle, Info, Package, FileText, Wrench, SlidersHorizontal } from 'lucide-vue-next'
 import BaseModal from '@/Components/UI/BaseModal.vue'
 import { onLiveChange } from '@/Services/liveSync'
+import { useSystemAlerts } from '@/Composables/useSystemAlerts'
+import { dashboardNoticeState, setNoticeBannerCollapsed, useNoticeBannerCollapsed } from '@/Stores/noticeBanner'
 
 const isOpen = ref(false)
 const filterMenuOpen = ref(false)
 const bellRef = ref(null)
-const notifications = ref([])
+const storedNotifications = ref([])
 const activeFilter = ref('all')
 const unreadCount = ref(0)
 const loading = ref(false)
@@ -26,7 +28,7 @@ const loadNotifications = async ({ notifyError = false } = {}) => {
     try {
         const { data } = await axios.get('/notifications')
         if (!Array.isArray(data.notifications)) throw new Error('Invalid notifications response')
-        notifications.value = data.notifications
+        storedNotifications.value = data.notifications
         unreadCount.value = Number(data.unread_count || 0)
         loadFailed.value = false
     } catch {
@@ -43,7 +45,38 @@ const toggleDropdown = () => {
     if (isOpen.value) loadNotifications({ notifyError: true })
 }
 
+// Cảnh báo hệ thống đang xảy ra (ổ đĩa, lịch chạy nền, mạng): luôn nằm trong chuông cho tới khi được xử lý.
+const systemAlerts = useSystemAlerts()
+const bannerCollapsed = useNoticeBannerCollapsed()
+const bannerHasItems = computed(() => systemAlerts.value.length + dashboardNoticeState.items.length > 0)
+const notifications = computed(() => [
+    ...systemAlerts.value.map(alert => ({ ...alert, live: true, read: false, time: 'Đang xảy ra' })),
+    ...storedNotifications.value,
+])
+
+// Mức độ quan trọng → màu sắc.
+const LEVELS = {
+    danger: { label: 'Quan trọng', bar: 'border-l-rose-500', row: 'bg-rose-50/70 hover:bg-rose-50', icon: 'bg-rose-100 text-rose-600', chip: 'bg-rose-100 text-rose-700', button: 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100', badge: 'bg-rose-500', action: 'bg-rose-600 hover:bg-rose-700' },
+    warning: { label: 'Cần chú ý', bar: 'border-l-amber-400', row: 'bg-amber-50/70 hover:bg-amber-50', icon: 'bg-amber-100 text-amber-600', chip: 'bg-amber-100 text-amber-800', button: 'border-amber-200 bg-amber-50 text-amber-600 hover:bg-amber-100', badge: 'bg-amber-500', action: 'bg-amber-600 hover:bg-amber-700' },
+    info: { label: 'Thông tin', bar: 'border-l-blue-400', row: 'bg-blue-50/60 hover:bg-blue-50', icon: 'bg-blue-100 text-blue-600', chip: 'bg-blue-100 text-blue-700', button: 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100', badge: 'bg-blue-500', action: 'bg-indigo-600 hover:bg-indigo-700' },
+}
+const levelOf = item => LEVELS[item?.level] || LEVELS.info
+const RANK = { danger: 0, warning: 1, info: 2 }
+const attentionItems = computed(() => notifications.value.filter(item => !item.read))
+// Số trên chuông = thông báo chưa đọc + cảnh báo hệ thống; màu chuông theo mức nặng nhất trong số đó.
+const badgeCount = computed(() => attentionItems.value.length)
+const topLevel = computed(() => attentionItems.value.reduce((top, item) => (RANK[item.level] ?? 2) < (RANK[top] ?? 3) ? item.level : top, null))
+const bellTone = computed(() => topLevel.value ? LEVELS[topLevel.value] : null)
+const badgeLabel = computed(() => badgeCount.value > 9 ? '9+' : badgeCount.value)
+
+// Câu tóm tắt một dòng cho danh sách; nội dung đầy đủ xem trong hộp chi tiết.
+const summaryOf = (item) => {
+    const text = String(item.summary || item.short || item.message || '').replace(/\s+/g, ' ').trim()
+    return text.length > 90 ? `${text.slice(0, 87).trimEnd()}...` : text
+}
+
 const markAsRead = async (item) => {
+    if (item.live) return
     if (!item.read) {
         item.read = true
         unreadCount.value = Math.max(0, unreadCount.value - 1)
@@ -60,19 +93,18 @@ const markAsRead = async (item) => {
 const markAllAsRead = async () => {
     try {
         await axios.patch('/notifications/read-all')
-        notifications.value.forEach((item) => { item.read = true })
+        storedNotifications.value.forEach((item) => { item.read = true })
         unreadCount.value = 0
     } catch {
         toast.error('Không thể đánh dấu đã đọc')
     }
 }
 
+// Bấm vào thông báo: mở hộp chi tiết (nội dung đầy đủ + thông tin cần thiết + nút đi tới trang liên quan).
 const openNotification = (item) => {
     isOpen.value = false
     markAsRead(item)
-    const path = item.url ? new URL(item.url, window.location.origin).pathname : null
-    if (item.url && path !== '/pos') router.visit(item.url)
-    else detailNotification.value = item
+    detailNotification.value = item
 }
 
 const openNotificationTarget = () => {
@@ -81,18 +113,22 @@ const openNotificationTarget = () => {
     if (url) router.visit(url)
 }
 
+const showBannerAgain = () => {
+    isOpen.value = false
+    setNoticeBannerCollapsed(false)
+}
+
 const removeNotification = async (id) => {
-    const item = notifications.value.find((notification) => notification.id === id)
+    const item = storedNotifications.value.find((notification) => notification.id === id)
     try {
         await axios.delete(`/notifications/${encodeURIComponent(id)}`)
-        notifications.value = notifications.value.filter((notification) => notification.id !== id)
+        storedNotifications.value = storedNotifications.value.filter((notification) => notification.id !== id)
         if (item && !item.read) unreadCount.value = Math.max(0, unreadCount.value - 1)
     } catch {
         toast.error('Không thể xóa thông báo')
     }
 }
 
-const unreadLabel = computed(() => unreadCount.value > 9 ? '9+' : unreadCount.value)
 const filters = [
     { id: 'all', label: 'Tất cả' },
     { id: 'unread', label: 'Chưa đọc' },
@@ -114,10 +150,12 @@ const filteredNotifications = computed(() => notifications.value.filter((item) =
     if (['order', 'repair', 'system'].includes(activeFilter.value)) return item.category === activeFilter.value
     return true
 }))
-const getIcon = (type) => {
-    if (type === 'repair') return Wrench
-    if (type === 'warning') return AlertTriangle
-    if (type === 'sale') return FileText
+const getIcon = (item) => {
+    if (item.level === 'danger') return AlertCircle
+    if (item.level === 'warning') return AlertTriangle
+    if (item.type === 'repair') return Wrench
+    if (item.type === 'sale') return FileText
+    if (item.live) return Info
     return Package
 }
 
@@ -149,21 +187,23 @@ onBeforeUnmount(() => {
 
 <template>
     <div ref="bellRef" class="relative shrink-0">
-        <!-- NÚT CHUÔNG THÔNG BÁO -->
+        <!-- NÚT CHUÔNG: màu theo mức độ quan trọng cao nhất đang có -->
         <button
             type="button"
             @click="toggleDropdown"
-            class="relative flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 sm:h-9 sm:w-9 hover:bg-slate-100 active:scale-95 transition shrink-0"
-            title="Thông báo"
+            class="relative flex h-10 w-10 items-center justify-center rounded-xl border transition shrink-0 active:scale-95 sm:h-9 sm:w-9"
+            :class="bellTone ? bellTone.button : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'"
+            :title="badgeCount > 0 ? `${badgeCount} thông báo cần xem` : 'Thông báo'"
+            aria-label="Thông báo"
         >
-            <Bell :size="18" />
+            <Bell :size="18" :class="topLevel === 'danger' && 'bell-ring'" />
 
-            <!-- BADGE SỐ LƯỢNG CHƯA ĐỌC -->
             <span
-                v-if="unreadCount > 0"
-                class="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-black text-white shadow-xs animate-[pulse_0.55s_ease-in-out_infinite]"
+                v-if="badgeCount > 0"
+                class="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-black text-white shadow-xs"
+                :class="[bellTone?.badge || 'bg-blue-500', topLevel === 'danger' && 'animate-[pulse_0.9s_ease-in-out_infinite]']"
             >
-                {{ unreadLabel }}
+                {{ badgeLabel }}
             </span>
         </button>
 
@@ -172,14 +212,8 @@ onBeforeUnmount(() => {
             v-if="isOpen"
             class="fixed inset-x-2 top-[4.25rem] z-50 sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-96 rounded-2xl bg-white p-2 shadow-2xl border border-slate-100 z-50 text-xs animate-in fade-in slide-in-from-top-2 duration-150"
         >
-            <!-- HEADER DROPDOWN -->
-            <div class="mb-1 flex min-w-0 items-center gap-2 border-b border-slate-100 px-2 py-2">
-                <div class="flex shrink-0 items-center gap-1.5">
-                    <span class="font-extrabold text-slate-900 text-sm">Thông báo</span>
-                    <span v-if="unreadCount > 0" class="rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-600">
-                        {{ unreadLabel }}
-                    </span>
-                </div>
+            <!-- HEADER: bộ lọc kèm số lượng, không có chữ "Thông báo" -->
+            <div class="mb-1 flex min-w-0 items-center gap-2 border-b border-slate-100 px-1 py-2">
                 <div class="relative min-w-0 flex-1">
                     <button
                         type="button"
@@ -190,6 +224,12 @@ onBeforeUnmount(() => {
                     >
                         <SlidersHorizontal :size="14" class="shrink-0 text-slate-500" />
                         <span class="min-w-0 flex-1 truncate">{{ activeFilterLabel }}</span>
+                        <span
+                            v-if="badgeCount > 0"
+                            class="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-black text-white"
+                            :class="bellTone?.badge || 'bg-blue-500'"
+                            :title="`${badgeCount} chưa xem`"
+                        >{{ badgeLabel }}</span>
                     </button>
                     <div v-if="filterMenuOpen" class="absolute left-0 top-full z-[60] mt-1 w-48 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
                         <button
@@ -218,46 +258,25 @@ onBeforeUnmount(() => {
                 </button>
             </div>
 
-            <!-- DANH SÁCH ITEM -->
+            <!-- DANH SÁCH: mỗi dòng ngắn gọn, màu theo mức độ -->
             <div class="max-h-[min(60dvh,calc(100dvh-9rem))] overflow-y-auto space-y-1 pr-0.5 sm:max-h-80">
                 <div
                     v-for="item in filteredNotifications"
                     :key="item.id"
                     @click="openNotification(item)"
-                    class="group relative flex items-start gap-3 rounded-xl p-2.5 transition-all cursor-pointer"
-                    :class="item.read ? 'bg-white hover:bg-slate-50' : 'bg-blue-50/50 hover:bg-blue-50'"
+                    class="group relative flex cursor-pointer items-center gap-2.5 rounded-xl border-l-4 p-2 transition-all"
+                    :class="[levelOf(item).bar, item.read ? 'bg-white hover:bg-slate-50' : levelOf(item).row]"
                 >
-                    <!-- ICON LOẠI -->
-                    <div
-                        class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg shadow-xs"
-                        :class="[
-                            item.type === 'warning' ? 'bg-amber-100 text-amber-600' :
-                            item.type === 'repair' ? 'bg-purple-100 text-purple-600' : 'bg-blue-100 text-blue-600'
-                        ]"
-                    >
-                        <component :is="getIcon(item.type)" :size="16" />
+                    <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg shadow-xs" :class="levelOf(item).icon">
+                        <component :is="getIcon(item)" :size="16" />
                     </div>
 
-                    <!-- NỘI DUNG -->
                     <div class="min-w-0 flex-1">
-                        <p class="break-words font-bold leading-snug text-slate-900" :class="!item.read && 'text-blue-950'">
-                            {{ item.title }}
-                        </p>
-                        <p class="mt-0.5 break-words text-slate-600 leading-snug line-clamp-2">
-                            {{ item.message }}
-                        </p>
-
-                        <div class="mt-1.5 flex items-center justify-between gap-2">
-                            <span class="text-[10px] font-medium text-slate-400">{{ item.time }}</span>
-                            <!-- LINK CHI TIẾT -->
-                            <span v-if="item.url" class="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600">
-                                <span>Xem chi tiết</span>
-                                <ExternalLink :size="12" />
-                            </span>
-                        </div>
+                        <p class="truncate leading-snug text-slate-900" :class="item.read ? 'font-semibold' : 'font-bold'">{{ item.title }}</p>
+                        <p class="truncate leading-snug text-slate-600">{{ summaryOf(item) }}</p>
+                        <p class="mt-0.5 text-[10px] font-medium text-slate-400">{{ item.time }}</p>
                     </div>
 
-                    <!-- NÚT XÓA / ĐÁNH DẤU -->
                     <button
                         v-if="!item.live"
                         type="button"
@@ -267,6 +286,7 @@ onBeforeUnmount(() => {
                     >
                         <Trash2 :size="13" />
                     </button>
+                    <ChevronRight v-else :size="14" class="shrink-0 text-slate-300" />
                 </div>
 
                 <div v-if="loading && !notifications.length" class="py-8 text-center text-slate-400 font-medium">
@@ -283,16 +303,66 @@ onBeforeUnmount(() => {
                     Không có thông báo phù hợp với bộ lọc
                 </div>
             </div>
+
+            <!-- Banner đã thu gọn: cho phép hiện lại -->
+            <button
+                v-if="bannerCollapsed && bannerHasItems"
+                type="button"
+                class="mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                @click="showBannerAgain"
+            >
+                <ChevronDown :size="14" />Hiện lại thanh thông báo
+            </button>
         </div>
 
+        <!-- CHI TIẾT: nội dung đầy đủ + thông tin cần thiết -->
         <BaseModal v-if="detailNotification" :title="detailNotification.title" size="sm" @close="detailNotification = null">
-            <p class="whitespace-pre-line text-sm leading-relaxed text-slate-700">{{ detailNotification.message || 'Không có nội dung chi tiết.' }}</p>
+            <div class="space-y-3">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="rounded-full px-2.5 py-0.5 text-[11px] font-bold" :class="levelOf(detailNotification).chip">{{ levelOf(detailNotification).label }}</span>
+                    <span v-if="detailNotification.time" class="text-xs text-slate-400">{{ detailNotification.time }}</span>
+                </div>
+                <p class="whitespace-pre-line text-sm leading-relaxed text-slate-700">{{ detailNotification.message || 'Không có nội dung chi tiết.' }}</p>
+                <dl v-if="detailNotification.details?.length" class="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 text-sm">
+                    <div v-for="row in detailNotification.details" :key="row.label" class="flex items-start justify-between gap-4 px-3 py-2">
+                        <dt class="shrink-0 text-slate-500">{{ row.label }}</dt>
+                        <dd class="min-w-0 break-words text-right font-semibold text-slate-900">{{ row.value }}</dd>
+                    </div>
+                </dl>
+            </div>
             <template #footer>
-                <div class="flex justify-end gap-2">
-                    <button type="button" class="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50" @click="detailNotification = null">Đóng</button>
-                    <button v-if="detailNotification.url" type="button" class="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700" @click="openNotificationTarget">Mở POS <ExternalLink :size="14" /></button>
+                <div class="flex items-center justify-between gap-2">
+                    <button
+                        v-if="!detailNotification.live"
+                        type="button"
+                        class="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-sm font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                        @click="removeNotification(detailNotification.id); detailNotification = null"
+                    ><Trash2 :size="14" />Xóa</button>
+                    <span v-else />
+                    <div class="flex gap-2">
+                        <button type="button" class="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50" @click="detailNotification = null">Đóng</button>
+                        <button
+                            v-if="detailNotification.url"
+                            type="button"
+                            class="inline-flex items-center gap-1 rounded-xl px-4 py-2 text-sm font-bold text-white"
+                            :class="levelOf(detailNotification).action"
+                            @click="openNotificationTarget"
+                        >{{ detailNotification.action_label || 'Xem chi tiết' }} <ExternalLink :size="14" /></button>
+                    </div>
                 </div>
             </template>
         </BaseModal>
     </div>
 </template>
+
+<style scoped>
+.bell-ring { animation: bell-ring 2.4s ease-in-out infinite; transform-origin: 50% 10%; }
+@keyframes bell-ring {
+    0%, 70%, 100% { transform: rotate(0); }
+    75% { transform: rotate(-14deg); }
+    80% { transform: rotate(12deg); }
+    85% { transform: rotate(-9deg); }
+    90% { transform: rotate(6deg); }
+}
+@media (prefers-reduced-motion: reduce) { .bell-ring { animation: none; } }
+</style>

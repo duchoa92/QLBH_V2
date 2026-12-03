@@ -1,11 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { usePage } from '@inertiajs/vue3'
-import { AlertTriangle, LayoutGrid, Power, RotateCw, Search, X } from 'lucide-vue-next'
-import { Link } from '@inertiajs/vue3'
-import { diskAlertCollapsedLevel, setDiskAlertCollapsed } from '@/Stores/diskAlert'
-import { collapsedAlerts, expandAlert } from '@/Stores/systemAlerts'
-import { dashboardNoticeState, setNoticeBannerCollapsed } from '@/Stores/noticeBanner'
+import { LayoutGrid, Power, RotateCw, Search, X } from 'lucide-vue-next'
 import { floatingActionsCount, floatingActionsTarget } from '@/Stores/floatingActions'
 import { openGlobalSearchDialog } from '@/Stores/globalSearch'
 import ServerPowerDialog from '@/Components/ServerPowerDialog.vue'
@@ -130,62 +126,6 @@ watch(() => page.url, () => { open.value = false })
 const onPanelClick = (event) => {
     if (event.target instanceof Element && event.target.closest('button, a')) setTimeout(() => { open.value = false }, 0)
 }
-// Cảnh báo hệ thống đã ẩn (ổ đĩa, lịch chạy nền, mạng): gộp vào nút chức năng (nút đổi màu, nhấp nháy);
-// trong bảng mỗi cảnh báo chỉ hiện MỘT dòng ngắn + nút xử lý + nút "Hiện lại" để đưa thanh cảnh báo trở lại.
-const alerts = computed(() => {
-    const list = []
-    const health = page.props.diskHealth
-    if (health && diskAlertCollapsedLevel.value === health.level) {
-        list.push({ id: 'disk', level: health.level === 'danger' ? 'danger' : 'warning', text: `Ổ đĩa: ${health.messages?.[0] || 'sắp đầy'}`, link: route('backups.index'), linkText: health.backup_now ? 'Sao lưu' : 'Xem', restore: () => setDiskAlertCollapsed(null) })
-    }
-    const scheduler = page.props.schedulerHealth
-    if (scheduler && collapsedAlerts.scheduler === (scheduler.backup_enabled ? 'backup' : 'plain')) {
-        list.push({ id: 'scheduler', level: 'danger', text: scheduler.backup_enabled ? 'Lịch chạy nền dừng: sao lưu tự động không chạy' : 'Lịch chạy nền chưa hoạt động', link: scheduler.backup_enabled ? route('backups.index') : null, linkText: 'Sao lưu', restore: () => expandAlert('scheduler') })
-    }
-    const network = page.props.networkHealth
-    if (network && collapsedAlerts.network === network.title) {
-        list.push({ id: 'network', level: 'warning', text: network.title, link: route('settings.index', { section: 'network' }), linkText: 'Xử lý', restore: () => expandAlert('network') })
-    }
-    // Thông báo ở Tổng quan (nhắc chi phí, ngưỡng doanh thu, việc cần làm) khi banner đã thu gọn.
-    // Chỉ liệt kê 4 dòng đầu; "việc cần làm" hiện trong bảng nhưng không làm nút nhấp nháy (đã có trên chuông).
-    if (dashboardNoticeState.collapsed && dashboardNoticeState.items.length) {
-        const items = dashboardNoticeState.items
-        for (const item of items.slice(0, 4)) {
-            list.push({ id: `notice:${item.key}`, kind: 'notice', level: item.urgent ? 'danger' : (item.kind === 'todo' ? 'info' : 'warning'), text: item.title, link: item.url, linkText: 'Xem', restore: () => setNoticeBannerCollapsed(false) })
-        }
-        if (items.length > 4) {
-            list.push({ id: 'notice:more', kind: 'notice', level: 'info', text: `Còn ${items.length - 4} thông báo khác ở Tổng quan`, link: null, linkText: '', restore: () => setNoticeBannerCollapsed(false) })
-        }
-    }
-    return list
-})
-// Số cảnh báo thật (không tính "việc cần làm" và dòng "còn N thông báo khác") dùng cho huy hiệu, nhấp nháy và gợi ý.
-const alertCount = computed(() => alerts.value.filter(item => item.kind !== 'notice').length
-    + (dashboardNoticeState.collapsed ? dashboardNoticeState.items.filter(item => item.kind !== 'todo').length : 0))
-const hasAlert = computed(() => alertCount.value > 0)
-const diskDanger = computed(() => alerts.value.some(item => item.level === 'danger'))
-
-// Thỉnh thoảng hiện lời nhắc cạnh nút khi đang có cảnh báo đã thu gọn: "Bạn có N cảnh báo".
-const hintVisible = ref(false)
-let hintHideTimer = null
-let hintStartTimer = null
-let hintLoop = null
-const showHint = () => {
-    if (!hasAlert.value || open.value || dragging.value || document.hidden) return
-    hintVisible.value = true
-    clearTimeout(hintHideTimer)
-    hintHideTimer = setTimeout(() => { hintVisible.value = false }, 6000)
-}
-watch(open, (value) => { if (value) hintVisible.value = false })
-watch(alertCount, (count, previous) => {
-    if (count === 0) { hintVisible.value = false; return }
-    if (count > previous) { clearTimeout(hintStartTimer); hintStartTimer = setTimeout(showHint, 1200) }
-})
-onMounted(() => {
-    hintLoop = setInterval(showHint, 60000)
-    hintStartTimer = setTimeout(showHint, 2500)
-})
-onBeforeUnmount(() => { clearInterval(hintLoop); clearTimeout(hintHideTimer); clearTimeout(hintStartTimer) })
 const openSearch = () => { open.value = false; openGlobalSearchDialog() }
 
 // Khởi động lại / tắt máy chủ: biểu tượng gọn trong bảng chức năng, chỉ hiện cho người có quyền chỉnh Cài đặt.
@@ -221,14 +161,6 @@ const panelClass = computed(() => [
                 :style="{ '--fa-shift': openUp ? '10px' : '-10px' }"
                 @click="onPanelClick"
             >
-                <div v-if="alerts.length" class="floating-actions__alerts">
-                    <div v-for="item in alerts" :key="item.id" class="floating-actions__alert" :class="item.level === 'danger' ? 'is-danger' : item.level === 'info' ? 'is-info' : 'is-warning'" role="alert">
-                        <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
-                        <span class="floating-actions__alert-text">{{ item.text }}</span>
-                        <Link v-if="item.link" :href="item.link" class="floating-actions__alert-link">{{ item.linkText }}</Link>
-                        <button type="button" class="floating-actions__alert-restore" title="Hiện lại thanh cảnh báo" @click.stop="item.restore()">Hiện lại</button>
-                    </div>
-                </div>
                 <p v-if="floatingActionsCount" class="px-2 pb-1 pt-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Chức năng</p>
                 <div ref="body" class="floating-actions__body flex flex-col gap-1" />
                 <button type="button" class="floating-actions__search" @click.stop="openSearch">
@@ -245,8 +177,8 @@ const panelClass = computed(() => [
         <button
             type="button"
             class="floating-actions__fab"
-            :class="{ 'is-open': open, 'has-alert': hasAlert, 'is-danger': diskDanger }"
-            :title="open ? 'Đóng' : (hasAlert ? (diskDanger ? 'Có cảnh báo nghiêm trọng — bấm để xem' : 'Có cảnh báo — bấm để xem') : 'Chức năng (kéo để di chuyển)')"
+            :class="{ 'is-open': open }"
+            :title="open ? 'Đóng' : 'Chức năng (kéo để di chuyển)'"
             :aria-expanded="open"
             aria-label="Chức năng của trang"
             @pointerdown="onPointerDown"
@@ -258,14 +190,7 @@ const panelClass = computed(() => [
             <span class="floating-actions__ring" />
             <LayoutGrid class="floating-actions__icon floating-actions__icon--menu" />
             <X class="floating-actions__icon floating-actions__icon--close" />
-            <span v-if="hasAlert && !open" class="floating-actions__badge" aria-hidden="true">{{ alertCount }}</span>
         </button>
-
-        <Transition name="fa-fade">
-            <div v-if="hintVisible && !open" class="floating-actions__hint" :class="alignRight ? 'is-left' : 'is-right'" role="status">
-                Bạn có {{ alertCount }} cảnh báo
-            </div>
-        </Transition>
     </div>
 
     <ServerPowerDialog v-if="powerAction" :action="powerAction" @close="powerAction = null" />
@@ -349,35 +274,4 @@ const panelClass = computed(() => [
     .floating-actions, .floating-actions__fab, .floating-actions__icon { transition: none; }
     .floating-actions__ring, .floating-actions__body > :deep(*) { animation: none; }
 }
-
-/* Có cảnh báo ổ đĩa: nút đổi sang màu cam/đỏ, vòng sáng nhấp nháy và có dấu cảnh báo ở góc. */
-.floating-actions__fab.has-alert:not(.is-open) { background: linear-gradient(135deg, #f59e0b, #d97706); box-shadow: 0 10px 24px -6px rgba(217, 119, 6, 0.6), 0 2px 6px rgba(15, 23, 42, 0.18); }
-.floating-actions__fab.has-alert.is-danger:not(.is-open) { background: linear-gradient(135deg, #ef4444, #b91c1c); box-shadow: 0 10px 24px -6px rgba(185, 28, 28, 0.6), 0 2px 6px rgba(15, 23, 42, 0.18); }
-.floating-actions__fab.has-alert:not(.is-open) .floating-actions__ring { animation: fa-ring-warn 1.2s ease-out infinite; }
-.floating-actions__fab.has-alert.is-danger:not(.is-open) .floating-actions__ring { animation-name: fa-ring-danger; }
-.floating-actions__fab.has-alert:not(.is-open) .floating-actions__icon--menu { animation: fa-blink 1.2s ease-in-out infinite; }
-.floating-actions__badge {
-    position: absolute; right: -4px; top: -4px; display: flex; height: 1.25rem; width: 1.25rem; align-items: center; justify-content: center;
-    border-radius: 9999px; background: #fff; color: #dc2626; font-size: 0.6875rem; font-weight: 800; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35); animation: fa-blink 1.2s ease-in-out infinite;
-}
-.is-danger .floating-actions__badge { color: #b91c1c; }
-.floating-actions__alerts { margin-bottom: 0.375rem; display: flex; flex-direction: column; gap: 0.25rem; }
-.floating-actions__alert { display: flex; align-items: center; gap: 0.375rem; border-radius: 0.625rem; border: 1px solid; padding: 0.3rem 0.5rem; font-size: 0.6875rem; line-height: 1rem; white-space: normal; }
-.floating-actions__alert.is-warning { border-color: #fcd34d; background: #fffbeb; color: #78350f; }
-.floating-actions__alert.is-danger { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
-.floating-actions__alert.is-info { border-color: #bfdbfe; background: #eff6ff; color: #1e3a8a; }
-.floating-actions__hint {
-    position: absolute; top: 50%; transform: translateY(-50%); white-space: nowrap; pointer-events: none;
-    border-radius: 0.75rem; background: #1e293b; color: #fff; padding: 0.4rem 0.75rem; font-size: 0.75rem; font-weight: 600;
-    box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.45);
-}
-.floating-actions__hint.is-left { right: calc(100% + 0.625rem); }
-.floating-actions__hint.is-right { left: calc(100% + 0.625rem); }
-.floating-actions__alert-text { min-width: 0; flex: 1; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.floating-actions__alert-link, .floating-actions__alert-restore { flex-shrink: 0; border-radius: 0.375rem; padding: 0.125rem 0.4rem; font-weight: 700; font-size: 0.625rem; background: rgba(0, 0, 0, 0.07); color: inherit; }
-.floating-actions__alert-link { color: #fff; background: #d97706; }
-.is-danger .floating-actions__alert-link { background: #dc2626; }
-@keyframes fa-ring-warn { 0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.6); } 70%, 100% { box-shadow: 0 0 0 16px rgba(245, 158, 11, 0); } }
-@keyframes fa-ring-danger { 0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65); } 70%, 100% { box-shadow: 0 0 0 16px rgba(239, 68, 68, 0); } }
-@keyframes fa-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 </style>

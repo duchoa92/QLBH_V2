@@ -1187,13 +1187,13 @@ const bankLockedText = computed(() =>
                     </div>
                 </SettingCollapse>
 
-                <SettingCollapse title="Hiển thị thông báo" description="Cách hiện thông báo ở Tổng quan và trên chuông.">
+                <SettingCollapse title="Hiển thị thông báo" description="Thanh thông báo gộp chung và quả chuông.">
                     <div class="divide-y divide-slate-100">
-                        <SettingBlock title="Tổng quan">
+                        <SettingBlock title="Thanh thông báo">
                             <SettingSwitch
                                 v-model="form.notice_banner_default_collapsed"
-                                title="Ẩn sẵn thông báo vào nút chức năng"
-                                description="Thông báo ở Tổng quan gộp vào nút chức năng nổi (cùng chỗ với cảnh báo ổ đĩa), không có nút riêng. Mỗi máy vẫn tự hiện hoặc ẩn được."
+                                title="Thu gọn sẵn thanh thông báo vào quả chuông"
+                                description="Một thanh thông báo gộp chung (cảnh báo hệ thống, chi phí, ngưỡng doanh thu, việc cần làm) chạy luân phiên. Thu gọn thì mọi thông báo nằm trong quả chuông. Mỗi máy vẫn tự hiện hoặc thu gọn được."
                             />
                         </SettingBlock>
                         <SettingBlock title="Chuông thông báo">

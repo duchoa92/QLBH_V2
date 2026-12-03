@@ -5,7 +5,7 @@
 . (Join-Path $script:Root 'scripts\qlbh-caddy-lib.ps1')
 . (Join-Path $script:Root 'scripts\qlbh-manager-install.ps1')
 $script:WebTask = 'QLBH FrankenPHP'
-$script:BgTasks = @('QLBH Helper', 'QLBH Laravel Scheduler', 'QLBH Camera Stack', 'QLBH Camera Intelligence')
+$script:BgTasks = @('QLBH Helper', 'QLBH Laravel Scheduler', 'QLBH Queue Worker', 'QLBH Camera Stack', 'QLBH Camera Intelligence')
 $script:Problems = 0
 
 # Mỗi dòng nhật ký gắn với một thành phần (web, https, mysql, camera, tasks, general) để cửa sổ Nhật ký lọc theo từng dòng trạng thái.
@@ -238,11 +238,12 @@ function Get-StatusSnapshot {
     else { $rows['mysql'] = @('Firebrick', "Đã dừng (service: $($svc.Status))"); $ui.MySql = 'start' }
     # Tác vụ nền
     $viState = @{ Ready = 'sẵn sàng'; Running = 'đang chạy'; Disabled = 'tắt'; Queued = 'chờ'; Unknown = '?' }
-    $viName = @{ 'Helper' = 'Helper'; 'Laravel Scheduler' = 'Lịch nền'; 'Camera Stack' = 'Camera Stack (cũ)'; 'Camera Intelligence' = 'Camera AI' }
-    $parts = @(); $missing = 0
+    $viName = @{ 'Helper' = 'Helper'; 'Laravel Scheduler' = 'Lịch nền'; 'Queue Worker' = 'Queue'; 'Camera Stack' = 'Camera Stack (cũ)'; 'Camera Intelligence' = 'Camera AI' }
+    $parts = @(); $missing = 0; $taskStates = @{}
     foreach ($name in $script:BgTasks) {
         $t = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
         if ($t) {
+            $taskStates[$name] = [string] $t.State
             $short = $name -replace '^QLBH ', ''
             $label = $short; if ($viName.ContainsKey($short)) { $label = $viName[$short] }
             $stText = [string] $t.State; if ($viState.ContainsKey($stText)) { $stText = $viState[$stText] }
@@ -318,10 +319,13 @@ function Get-StatusSnapshot {
         $next = @{ Level = 'ok'; Action = 'none'; Title = 'Mọi thứ đã sẵn sàng'
             Steps = "Mở trang web để dùng. Điện thoại: bấm 'Chép link điện thoại' nếu cần cài chứng chỉ cho máy mới.`r`nGặp sự cố: bấm [Kiểm tra & tự sửa lỗi]." }
     }
+    $info = @{ Port = 0; HttpsPort = 0; Https = $false; Ip = ''; RemoteState = [string] $ri.State; RemoteUrl = [string] $ri.Url; Tasks = $taskStates }
+    if ($state) { $info.Port = [int] $state.port; $info.HttpsPort = [int] $state.https_port; $info.Https = [bool] $state.https }
+    $info.Ip = [string] (@($ips) | Select-Object -First 1)
     $overall = 'DarkOrange'
     if ($rows['web'][0] -eq 'SeaGreen' -and $rows['mysql'][0] -eq 'SeaGreen') { $overall = 'SeaGreen' }
     elseif ($rows['web'][0] -eq 'Firebrick' -or $rows['mysql'][0] -eq 'Firebrick') { $overall = 'Firebrick' }
-    return [pscustomobject]@{ Stamp = [guid]::NewGuid().ToString(); Rows = $rows; Urls = ($urls -join "`r`n"); Overall = $overall; Tip = ('QLBH - Web: ' + $rows['web'][1]); Ui = $ui; Next = $next }
+    return [pscustomobject]@{ Stamp = [guid]::NewGuid().ToString(); Rows = $rows; Urls = ($urls -join "`r`n"); Overall = $overall; Tip = ('QLBH - Web: ' + $rows['web'][1]); Ui = $ui; Next = $next; Info = $info }
 }
 
 # ---------- Truy cập từ xa (Tailscale Funnel): điện thoại / máy ngoài cửa hàng vào được qua https://ten-may.ten-tailnet.ts.net ----------
@@ -632,6 +636,22 @@ function Invoke-CameraAction([string] $Action) {
     }
     elseif (-not $isStart -and $up) { Fail-Comp 'camera' 'Không thể dừng Camera AI: cổng 9070 vẫn mở (có thể tự bật lại theo Cài đặt QLBH).' }
     else { Log $(if ($isStart) { 'Camera AI đã chạy (cổng 9070).' } else { 'Đã dừng Camera AI.' }) 'DarkGreen'; Clear-Comp 'camera' }
+    Request-Refresh
+}
+function Get-QueueWorkerMode {
+    $installed = [bool] (Get-ScheduledTask -TaskName 'QLBH Queue Worker' -ErrorAction SilentlyContinue)
+    $conn = [string] (Get-EnvValue 'QUEUE_CONNECTION')
+    return [pscustomobject]@{ Installed = $installed; Connection = $conn }
+}
+function Invoke-QueueWorker([string] $Action) {
+    if (-not (Test-QlbhAdmin)) { Log 'Cần quyền Administrator. Đóng cửa sổ, mở lại bằng QLBH-Manager.bat.' 'Firebrick'; return }
+    $script:LogComp = 'tasks'
+    $remove = ($Action -eq 'Remove')
+    Set-Comp 'tasks' 'working' $(if ($remove) { 'Đang gỡ Queue Worker ...' } else { 'Đang cài Queue Worker ...' })
+    $a = @(); if ($remove) { $a += '-Remove' }
+    $code = Invoke-ScriptLogged (Join-Path $script:Root 'scripts\install-windows-queue.ps1') $a
+    if ($code -eq 0) { Log $(if ($remove) { 'Đã gỡ Queue Worker (xuất file chạy trực tiếp như trước).' } else { 'Đã cài Queue Worker: xuất file chạy nền.' }) 'DarkGreen'; Clear-Comp 'tasks' }
+    else { Fail-Comp 'tasks' ('Queue Worker: ' + $(if ($remove) { 'gỡ' } else { 'cài' }) + " thất bại (mã lỗi $code). Bấm vào dòng này để xem chi tiết.") }
     Request-Refresh
 }
 function Invoke-RebuildFrontend {
@@ -1064,6 +1084,13 @@ function Invoke-Doctor {
                 $txt = [string] (($hb.Out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1))
                 if ($txt.Trim() -match '^\d+$' -and [int64] $txt.Trim() -lt 180) { Ok 'Lịch nền Laravel đang chạy (sao lưu tự động, nhắc việc)' } else { Warn "Lịch nền chưa có nhịp tim ($($txt.Trim())). Bấm Bảo trì > Khởi động lại tác vụ nền." }
             } else { Info "Chưa cài lịch nền (sao lưu tự động, nhắc nợ). Cần khi chạy thật: tick 'Chạy thật' > Áp dụng." }
+            Chk 'hàng đợi (Queue Worker)'; $qm = Get-QueueWorkerMode
+            if ($qm.Connection -eq 'database' -and -not $qm.Installed) {
+                Bad 'QUEUE_CONNECTION=database nhưng chưa có Queue Worker: file xuất sản phẩm sẽ nằm chờ mãi.' 'Mở Công cụ > Bật / tắt Queue Worker, hoặc đặt QUEUE_CONNECTION=sync trong C:\QLBH\.env.'
+            } elseif ($qm.Connection -eq 'database' -and (Get-ScheduledTask -TaskName 'QLBH Queue Worker' -ErrorAction SilentlyContinue).State -ne 'Running') {
+                Warn 'Queue Worker đã cài nhưng chưa chạy. Bấm Bảo trì > Khởi động lại tác vụ nền.'
+            } elseif ($qm.Connection -eq 'database') { Ok 'Queue Worker đang chạy (xuất file chạy nền)' }
+            else { Info 'Hàng đợi đang ở chế độ sync (xuất file chạy ngay trong web). Bật Queue Worker để web nhẹ hơn khi xuất file lớn.' }
             Chk "trợ giúp hệ thống (đổi IP / khởi động lại máy từ trang Cài đặt)"; $hs = Get-HelperStatus
             if ($hs.Ok) { Ok "Trợ giúp 'QLBH Helper' đã cài và đang dùng bản mới nhất" }
             elseif (-not $admin) { Warn "Chưa có trợ giúp hệ thống ($($hs.Reason)). Mở Manager bằng QLBH-Manager.bat (chọn Yes) để tự cài." }

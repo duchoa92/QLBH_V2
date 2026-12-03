@@ -1,31 +1,37 @@
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
+import { usePage } from '@inertiajs/vue3'
 
-// Banner thông báo ở Tổng quan (nhắc chi phí, ngưỡng doanh thu, việc cần làm).
-// Khi người dùng ẩn banner, các thông báo được gộp vào nút chức năng nổi (FloatingActions.vue), giống cảnh báo ổ đĩa.
-const STORAGE_KEY = 'qlbh.dashboard.notices.collapsed'
+// Banner thông báo gộp chung (cảnh báo hệ thống + nhắc chi phí, ngưỡng doanh thu, việc cần làm) chạy luân phiên.
+// Khi người dùng thu gọn banner, mọi thông báo nằm trong quả chuông (NotificationBell.vue).
+const STORAGE_KEY = 'qlbh.notices.banner.collapsed'
 
 const read = () => {
     try {
         const saved = window.localStorage.getItem(STORAGE_KEY)
         if (saved === '1') return true
         if (saved === '0') return false
-    } catch { /* trình duyệt chặn lưu trữ: dùng mặc định theo Thiết lập */ }
+    } catch { /* trình duyệt chặn lưu trữ: dùng mặc định theo Cài đặt */ }
     return null
 }
 
-// true = đã ẩn, false = đã hiện, null = chưa chọn (dùng mặc định trong Thiết lập → Thông báo & cảnh báo).
-export const noticeBannerSaved = ref(typeof window === 'undefined' ? null : read())
+// true = đã thu gọn, false = đang hiện, null = chưa chọn (dùng mặc định trong Cài đặt → Thông báo & cảnh báo).
+const saved = ref(typeof window === 'undefined' ? null : read())
 
 export const setNoticeBannerCollapsed = (value) => {
-    noticeBannerSaved.value = Boolean(value)
+    saved.value = Boolean(value)
     try { window.localStorage.setItem(STORAGE_KEY, value ? '1' : '0') } catch { /* chỉ mất khả năng nhớ */ }
 }
 
-// Trang Tổng quan đẩy danh sách thông báo vào đây để nút chức năng hiện khi banner đã thu gọn.
-export const dashboardNoticeState = reactive({ collapsed: false, items: [] })
+export const useNoticeBannerCollapsed = () => {
+    const page = usePage()
+    return computed(() => saved.value ?? Boolean(page.props.settings?.notice_banner_default_collapsed))
+}
+
+// Trang Tổng quan đẩy các thông báo riêng của nó vào đây để banner gộp chung hiển thị.
+export const dashboardNoticeState = reactive({ items: [] })
 
 if (typeof window !== 'undefined') {
     window.addEventListener('storage', (event) => {
-        if (event.key === STORAGE_KEY) noticeBannerSaved.value = read()
+        if (event.key === STORAGE_KEY) saved.value = read()
     })
 }

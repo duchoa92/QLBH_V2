@@ -1,0 +1,1 @@
+import{C as i,X as l,H as a}from"./app-CKt25T1Y.js";function r(n,t,{debounce:u=500}={}){let e=null,o=null;i(()=>{o=l(n,()=>{clearTimeout(e),e=setTimeout(()=>{document.hidden||t()},u)})}),a(()=>{o?.(),clearTimeout(e)})}export{r as u};

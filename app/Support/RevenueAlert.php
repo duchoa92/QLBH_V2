@@ -234,12 +234,30 @@ class RevenueAlert
             ? "{$alert['subject']} đã đạt {$money($alert['revenue'])} ({$alert['percent']}% ngưỡng {$alert['period_name']} {$money($alert['threshold'])}), vượt {$money($alert['over'])}.{$yearNote}"
             : "{$alert['subject']} đã đạt {$money($alert['revenue'])} ({$alert['percent']}% ngưỡng {$alert['period_name']} {$money($alert['threshold'])}), còn {$money($alert['remaining'])} nữa là chạm ngưỡng.{$yearNote}";
 
+        $details = [
+            ['label' => 'Nội dung tính', 'value' => (string) $alert['subject']],
+            ['label' => 'Đã đạt', 'value' => $money($alert['revenue']).' ('.$alert['percent'].'%)'],
+            ['label' => 'Ngưỡng '.$alert['period_name'], 'value' => $money($alert['threshold'])],
+            ['label' => $exceeded ? 'Đã vượt' : 'Còn lại đến ngưỡng', 'value' => $money($exceeded ? $alert['over'] : $alert['remaining'])],
+        ];
+        if ($alert['period'] !== 'year') {
+            $details[] = ['label' => 'Ngưỡng năm', 'value' => $money($alert['year_threshold']).' (cả năm đạt '.$alert['year_percent'].'%)'];
+        }
+
         Notification::send($users, new SystemNotification(
             ($exceeded ? 'Đã vượt ngưỡng doanh thu ' : 'Sắp đến ngưỡng doanh thu ').$alert['period_name'],
             $message,
             'warning',
             route('tax-declaration.index', [], false),
-            ['reminder_key' => $key, 'reminder_kind' => 'revenue_alert', 'required_permission' => 'reports.view']
+            [
+                'reminder_key' => $key, 'reminder_kind' => 'revenue_alert', 'required_permission' => 'reports.view',
+                'level' => $exceeded ? 'danger' : 'warning',
+                'short' => $exceeded
+                    ? "Đã vượt {$money($alert['over'])} ({$alert['percent']}% ngưỡng {$alert['period_name']})"
+                    : "Đã đạt {$alert['percent']}% ngưỡng {$alert['period_name']}, còn {$money($alert['remaining'])}",
+                'details' => $details,
+                'action_label' => 'Xem kê khai thuế',
+            ]
         ));
     }
 }
