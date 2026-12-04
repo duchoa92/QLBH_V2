@@ -2,17 +2,19 @@
 .SYNOPSIS
     Chạy QLBH bằng FrankenPHP.
 
-    Development (cổng riêng, không đụng dịch vụ khác):
-      powershell -ExecutionPolicy Bypass -File scripts\install-windows-frankenphp.ps1 -Port 8080
+    Mặc định là chạy thật (production): cần Administrator, cổng 80, tự chạy lúc Windows khởi động,
+    tự theo dõi và cập nhật khi đổi mạng:
+      powershell -ExecutionPolicy Bypass -File scripts\install-windows-frankenphp.ps1
 
-    Production (cần Administrator, dùng cổng 80 và tự chạy lúc Windows khởi động):
-      powershell -ExecutionPolicy Bypass -File scripts\install-windows-frankenphp.ps1 -Port 80 -InstallStartupTask -Production
+    Chỉ khi cần thử nghiệm (không tạo tác vụ nền, không đổi APP_ENV):
+      powershell -ExecutionPolicy Bypass -File scripts\install-windows-frankenphp.ps1 -Port 8080 -Development
 #>
 [CmdletBinding()]
 param(
-    [int] $Port = 8080,
-    [switch] $InstallStartupTask,
-    [switch] $Production,
+    [int] $Port = 80,
+    [switch] $InstallStartupTask,   # giữ để tương thích: mặc định luôn bật
+    [switch] $Production,           # giữ để tương thích: mặc định luôn bật
+    [switch] $Development,          # chỉ để thử nghiệm: tắt cả hai chế độ trên
     [switch] $EnableFunnel,
     [switch] $NoHttps,
     [string] $FrankenPhpVersion = '1.13.6',
@@ -20,10 +22,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Development) { $Production = $false; $InstallStartupTask = $false } else { $Production = $true; $InstallStartupTask = $true }
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $configRoot = 'C:\ProgramData\QLBH\frankenphp'
 $logsRoot = Join-Path $projectRoot 'storage\logs'
 $taskName = 'QLBH FrankenPHP'
+. (Join-Path $PSScriptRoot 'qlbh-caddy-lib.ps1') # có hàm Find-QlbhOfflineFile (gói offline) và các hàm cài đặt dùng chung với QLBH Manager
 
 function Step([string] $Text) { Write-Host "`n==> $Text" -ForegroundColor Cyan }
 function Require-Admin {
@@ -73,16 +77,25 @@ function Install-ManagedFrankenPhp {
     Add-QlbhAvExclusion
     Stop-QlbhRuntimeProcesses
 
-    Step "Tải FrankenPHP $Version (PHP 8.5) từ GitHub chính thức (php/frankenphp)"
-    if (Test-Path $archive) { Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue } # luôn tải mới, tránh dùng gói đã bị AV cắt/xóa file
-    Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing
+    $offlineZip = Find-QlbhOfflineFile "frankenphp-v$Version*.zip" -MinBytes 20MB
+    if (-not $offlineZip) { $offlineZip = Find-QlbhOfflineFile 'frankenphp-*.zip' -MinBytes 20MB }
+    $fromOffline = [bool] $offlineZip
+    if ($fromOffline) {
+        Step "Dùng gói FrankenPHP có sẵn trong bộ cài (không cần Internet): $offlineZip"
+        $archive = $offlineZip
+    } else {
+        Step "Tải FrankenPHP $Version (PHP 8.5) từ GitHub chính thức (php/frankenphp)"
+        if (Test-Path $archive) { Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue } # luôn tải mới, tránh dùng gói đã bị AV cắt/xóa file
+        try { Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing }
+        catch { throw "Không tải được FrankenPHP ($($_.Exception.Message)). Máy không có Internet thì chép thư mục 'offline' từ bộ cài đầy đủ vào $projectRoot rồi chạy lại." }
+    }
     Write-Host ("SHA256 gói tải về: " + (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash) -ForegroundColor DarkGray
     if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
     Expand-Archive -LiteralPath $archive -DestinationPath $stage -Force
     Start-Sleep -Seconds 2 # cho AV quét xong
     foreach ($f in 'frankenphp.exe', 'php.exe') {
         if (-not (Test-Path (Join-Path $stage $f))) {
-            Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+            if (-not $fromOffline) { Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue }
             throw "Thiếu $f sau khi giải nén ($url). Nhiều khả năng phần mềm diệt virus đã xóa nó. Hãy thêm loại trừ cho '$env:TEMP' và '$RuntimeRoot' rồi chạy lại."
         }
     }
@@ -128,8 +141,22 @@ $runtimeBin = Split-Path $frankenphp -Parent
 $phpCli = Join-Path $runtimeBin 'php.exe'
 if (-not (Test-Path $phpCli)) { throw "Không tìm thấy php.exe đi kèm FrankenPHP tại $runtimeBin." }
 $phpIni = Join-Path $runtimeBin 'php.ini'
+# Visual C++ Runtime: php.exe và mysqld.exe cần. Dùng bản đóng gói sẵn nếu máy chưa có.
+Step 'Kiểm tra Visual C++ Runtime'
+if ((Test-Path "$env:WINDIR\System32\vcruntime140.dll") -and (Test-Path "$env:WINDIR\System32\msvcp140.dll")) {
+    Write-Host 'Đã có Visual C++ Runtime.'
+} else {
+    $vcExe = Find-QlbhOfflineFile 'vc_redist.x64.exe' -MinBytes 5MB
+    if ($vcExe) {
+        $vcProc = Start-Process -FilePath $vcExe -ArgumentList '/install', '/quiet', '/norestart' -Wait -PassThru
+        if ($vcProc.ExitCode -in 0, 1638, 3010) { Write-Host 'Đã cài Visual C++ Runtime từ gói offline.' -ForegroundColor Green }
+        else { Write-Host "Cài Visual C++ Runtime thất bại (mã $($vcProc.ExitCode)). QLBH Manager sẽ thử lại." -ForegroundColor Yellow }
+    } else {
+        Write-Host 'Chưa có Visual C++ Runtime và không thấy gói offline; QLBH Manager sẽ tải khi có Internet.' -ForegroundColor Yellow
+    }
+}
+
 # Dùng chung với nút "Kiểm tra & tự sửa lỗi" của QLBH Manager (qlbh-caddy-lib.ps1).
-. (Join-Path $PSScriptRoot 'qlbh-caddy-lib.ps1')
 Set-QlbhPhpIniBlock -RuntimeBin $runtimeBin -PhpIni $phpIni
 $missing = @(Get-QlbhMissingExtensions -PhpCli $phpCli -PhpIni $phpIni)
 if ($missing.Count) { throw "FrankenPHP thiếu PHP extension: $($missing -join ', '). Không chuyển môi trường cho đến khi runtime có đủ extension này." }
@@ -180,11 +207,7 @@ if ($EnableFunnel) {
 
 if ($InstallStartupTask) {
     Step 'Tạo tác vụ tự chạy FrankenPHP'
-    $action = New-ScheduledTaskAction -Execute $frankenphp -Argument ('run --config "{0}"' -f (Join-Path $configRoot 'Caddyfile')) -WorkingDirectory $runtimeBin
-    $trigger = New-ScheduledTaskTrigger -AtStartup
-    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -RunLevel Highest
-    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval ([TimeSpan]::FromMinutes(1))
-    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+    Register-QlbhWebTask -ProjectRoot $projectRoot -TaskName $taskName
     Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
     Start-ScheduledTask -TaskName $taskName
 } else {

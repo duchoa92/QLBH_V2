@@ -4,6 +4,10 @@ Tài liệu này liệt kê mọi thứ mà QLBH Manager hiện đang tự tải
 
 Các phiên bản và địa chỉ tải lấy từ mã nguồn hiện tại (`scripts\*.ps1`, `deploy\camera-platform\install-windows.ps1`). Dung lượng chỉ ghi khi trong mã có số liệu.
 
+## Trạng thái đóng gói offline
+
+Bộ cài hiện **đã đóng gói sẵn** các mục A1, A2, A4, A5, A6, A7, A8, A9 và (nếu build không dùng `-SkipCamera`) C10 đến C14 vào thư mục `offline\` (xem `docs\DONG-GOI-PHAT-HANH.md`). Các script cài đặt dùng file offline trước, chỉ tải Internet khi thiếu. Mục A3 đi kèm gói FrankenPHP. Mục B không cần trên máy khách. Mục D (Tailscale) vẫn cần Internet.
+
 ## A. Bắt buộc (web bán hàng chạy được)
 
 | # | Thành phần | Phiên bản | Nguồn tải | Cài vào | Ai cài hiện nay | Đề xuất cho bộ cài |
@@ -56,7 +60,7 @@ Camera AI do `deploy\camera-platform\install-windows.ps1` cài; Manager gọi sc
 ## F. Điều kiện hệ thống
 
 - Windows 10/11 64-bit, PowerShell 5.1, quyền Administrator.
-- Internet khi cài, trừ khi đóng gói sẵn các mục ở A và C.
+- Internet **không bắt buộc** khi dùng bộ cài đầy đủ (đã kèm thư mục `offline`). Chỉ cần Internet cho Tailscale và khi bộ cài được build với `-SkipCamera` mà vẫn muốn dùng Camera AI.
 - Ổ đĩa trống đủ cho MySQL, FrankenPHP, `vendor`, và (nếu dùng Camera AI) Python, OpenVINO, FFmpeg.
 - Cổng 80, 443, 3307 chưa bị chương trình khác chiếm (Apache/nginx của Laragon, IIS, MySQL cũ).
 
@@ -66,6 +70,6 @@ Camera AI do `deploy\camera-platform\install-windows.ps1` cài; Manager gọi sc
 2. **PHP 8.5 và `phpoffice/phpspreadsheet 1.30.x`:** gói này khai báo `php <8.5`. Cài `vendor` bằng `--ignore-platform-req=php`, hoặc nâng/đổi gói. Cần thử xuất Excel sau khi cài.
 3. **`cURL error 60` (VietQR):** PHP Windows không có chứng chỉ gốc, cần `cacert.pem` khai báo trong `php.ini` (mục A6).
 4. **Web timeout khi chưa có MySQL:** session, cache và queue lưu trong CSDL nên mọi trang chờ kết nối. Phải có MySQL chạy trước khi kiểm tra web.
-5. **`vendor` không nằm trong git/zip mã nguồn** (`.gitignore`): bộ cài phải đóng gói hoặc chạy Composer.
+5. **`vendor` không nằm trong git/zip mã nguồn** (`.gitignore`): bộ cài đóng gói sẵn dưới dạng `offline\vendor.zip` (tạo bằng `build-offline-bundle.ps1`).
 6. **Service `QLBHMySQL` không bật, không có `mysqld.log`:** `mysqld.exe` chết trước khi ghi log (thiếu Visual C++/DLL, `my.ini` hoặc đường dẫn service sai, thư mục dữ liệu chưa khởi tạo, thiếu quyền). Bộ cài nên chạy `mysqld --console` thử sau khi đăng ký service và in lỗi thật; logic có sẵn trong `Repair-MySql` (`scripts\qlbh-manager-install.ps1`).
 

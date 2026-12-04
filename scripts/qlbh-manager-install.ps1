@@ -23,6 +23,16 @@ function Test-Internet {
     foreach ($h in 'github.com', 'getcomposer.org', 'pypi.org') { if (Test-Tcp $h 443 2500) { return $true } }
     return $false
 }
+# Gói cài offline (thư mục offline\ đi kèm bộ cài): đủ FrankenPHP + MySQL là cài được web và database không cần mạng.
+function Test-OfflineBundle {
+    return [bool]((Find-QlbhOfflineFile 'frankenphp-*.zip' -MinBytes 20MB) -and (Find-QlbhOfflineFile 'mysql-*-winx64.zip' -MinBytes 100MB))
+}
+# Có Internet HOẶC có gói offline: các bước tự cài dùng điều kiện này thay cho Test-Internet.
+function Test-CanInstall { return ((Test-OfflineBundle) -or (Test-Internet)) }
+# Camera AI cần thêm gói offline\camera (thư viện Python, FFmpeg, MediaMTX) hoặc Internet.
+function Test-CanInstallCamera {
+    return ((Test-Path -LiteralPath (Join-Path $script:Root 'offline\camera\wheels')) -or (Test-Internet))
+}
 function Get-FreeGB {
     try { return [Math]::Round(([IO.DriveInfo]::new([IO.Path]::GetPathRoot($script:Root))).AvailableFreeSpace / 1GB, 1) } catch { return 999 }
 }
@@ -74,8 +84,11 @@ function Invoke-ScriptLogged([string] $Path, [string[]] $ArgList = @()) {
 
 # ---------- Microsoft Visual C++ Runtime (MySQL, FrankenPHP, Python cần) ----------
 function Install-VcRuntime {
-    $exe = Join-Path $env:TEMP 'vc_redist.x64.exe'
-    Get-QlbhDownload 'https://aka.ms/vs/17/release/vc_redist.x64.exe' $exe
+    $exe = Find-QlbhOfflineFile 'vc_redist.x64.exe' -MinBytes 5MB
+    if (-not $exe) {
+        $exe = Join-Path $env:TEMP 'vc_redist.x64.exe'
+        Get-QlbhDownload 'https://aka.ms/vs/17/release/vc_redist.x64.exe' $exe
+    }
     $p = Start-Process -FilePath $exe -ArgumentList '/install', '/quiet', '/norestart' -Wait -PassThru
     if ($p.ExitCode -notin 0, 1638, 3010) { throw "Cài Visual C++ Runtime thất bại (mã $($p.ExitCode))." }
     return ($p.ExitCode -eq 3010)
@@ -298,7 +311,9 @@ function Get-MySqlIniText([int] $Port) {
 function Install-MySqlFiles([string] $Version = '8.4.3') {
     $p = Get-MySqlPaths
     $zip = Join-Path $env:TEMP "mysql-$Version-winx64.zip"; $stage = Join-Path $env:TEMP "mysql-$Version-stage"
-    if (-not (Test-Path -LiteralPath $zip) -or (Get-Item -LiteralPath $zip).Length -lt 100MB) {
+    $offlineZip = Find-QlbhOfflineFile 'mysql-*-winx64.zip' -MinBytes 100MB
+    if ($offlineZip) { $zip = $offlineZip }
+    elseif (-not (Test-Path -LiteralPath $zip) -or (Get-Item -LiteralPath $zip).Length -lt 100MB) {
         Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
         $ok = $false
         foreach ($url in "https://cdn.mysql.com/archives/mysql-8.4/mysql-$Version-winx64.zip", "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-$Version-winx64.zip") {
@@ -310,7 +325,7 @@ function Install-MySqlFiles([string] $Version = '8.4.3') {
     Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force
     $inner = Get-ChildItem -LiteralPath $stage -Directory | Select-Object -First 1
     if (-not $inner -or -not (Test-Path -LiteralPath (Join-Path $inner.FullName 'bin\mysqld.exe'))) {
-        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+        if (-not $offlineZip) { Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue }
         throw 'Gói MySQL tải về bị hỏng hoặc sai định dạng (đã xóa, bấm lại để tải lại).'
     }
     New-Item -ItemType Directory -Force -Path $p.Root | Out-Null

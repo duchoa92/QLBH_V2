@@ -9,6 +9,19 @@ $script:QlbhStateFile = 'C:\ProgramData\QLBH\frankenphp\runtime.json'
 $script:QlbhCaddyStorage = 'C:\ProgramData\QLBH\caddy'
 $script:QlbhRootCaPath = Join-Path $script:QlbhCaddyStorage 'pki\authorities\local\root.crt'
 
+# ---------- Gói offline: thư mục offline\ nằm cạnh scripts\ (đi kèm bộ cài). Luôn dùng trước, chỉ tải Internet khi không có ----------
+$script:QlbhOfflineRoot = Join-Path (Split-Path -Parent $PSScriptRoot) 'offline'
+function Find-QlbhOfflineFile {
+    param([Parameter(Mandatory)] [string] $Filter, [string] $SubDir = '', [long] $MinBytes = 1)
+    $dir = $script:QlbhOfflineRoot
+    if ($SubDir) { $dir = Join-Path $dir $SubDir }
+    if (-not (Test-Path -LiteralPath $dir)) { return $null }
+    $f = Get-ChildItem -LiteralPath $dir -Filter $Filter -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Length -ge $MinBytes } | Sort-Object Name -Descending | Select-Object -First 1
+    if ($f) { return $f.FullName }
+    return $null
+}
+
 function Test-QlbhAdmin {
     $p = [Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()
     return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -114,6 +127,21 @@ function Install-QlbhRootCaLocal {
     return ($LASTEXITCODE -eq 0)
 }
 
+# Tác vụ nền chạy web: chạy scripts\run-qlbh-web.ps1 (script này tự ghi lại Caddyfile theo IP hiện tại, đặt PHPRC, đồng bộ APP_URL
+# và tự khởi động lại khi đổi mạng hoặc khi FrankenPHP thoát). Cho phép chạy khi dùng pin, không dừng khi rút điện.
+function Register-QlbhWebTask {
+    param([Parameter(Mandatory)] [string] $ProjectRoot, [string] $TaskName = 'QLBH FrankenPHP')
+    $script = Join-Path $ProjectRoot 'scripts\run-qlbh-web.ps1'
+    if (-not (Test-Path -LiteralPath $script)) { throw "Không thấy $script" }
+    $ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $action = New-ScheduledTaskAction -Execute $ps -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $script) -WorkingDirectory $ProjectRoot
+    $trigger = New-ScheduledTaskTrigger -AtStartup
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+        -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+}
+
 function Test-QlbhFirewallPort {
     param([int] $Port)
     $rule = Get-NetFirewallRule -DisplayName "QLBH Web $Port" -ErrorAction SilentlyContinue
@@ -169,12 +197,34 @@ function Get-QlbhMissingExtensions {
 # Cài thư viện PHP (thư mục vendor) bằng Composer chạy trên php.exe của FrankenPHP. Cần Internet.
 function Install-QlbhComposerDeps {
     param([Parameter(Mandatory)] [string] $ProjectRoot, [Parameter(Mandatory)] [string] $PhpCli, [Parameter(Mandatory)] [string] $PhpIni)
+    # Ưu tiên khôi phục vendor từ gói offline (offline\vendor.zip): không cần Internet, không cần Composer.
+    $vendorZip = Find-QlbhOfflineFile 'vendor.zip' -MinBytes 1MB
+    if ($vendorZip) {
+        try {
+            $target = Join-Path $ProjectRoot 'vendor'
+            if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue }
+            $tar = Join-Path $env:WINDIR 'System32\tar.exe'
+            if (Test-Path -LiteralPath $tar) {
+                & $tar -xf $vendorZip -C $ProjectRoot
+                if ($LASTEXITCODE -ne 0) { throw "tar thất bại (mã $LASTEXITCODE)" }
+            } else {
+                Expand-Archive -LiteralPath $vendorZip -DestinationPath $ProjectRoot -Force
+            }
+            if (Test-Path -LiteralPath (Join-Path $ProjectRoot 'vendor\autoload.php')) {
+                return [pscustomobject]@{ Code = 0; Out = 'Đã khôi phục vendor từ gói offline.'; Ok = $true }
+            }
+        } catch { Write-Host "Không giải nén được offline\vendor.zip ($($_.Exception.Message)); thử Composer qua Internet." -ForegroundColor Yellow }
+    }
     $composerHome = 'C:\ProgramData\QLBH\composer'
     New-Item -ItemType Directory -Force -Path $composerHome | Out-Null
     $phar = Join-Path $composerHome 'composer.phar'
     if (-not (Test-Path -LiteralPath $phar) -or (Get-Item -LiteralPath $phar).Length -lt 1MB) {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -Uri 'https://getcomposer.org/download/latest-stable/composer.phar' -OutFile $phar -UseBasicParsing
+        $offlinePhar = Find-QlbhOfflineFile 'composer.phar' -MinBytes 1MB
+        if ($offlinePhar) { Copy-Item -LiteralPath $offlinePhar -Destination $phar -Force }
+        else {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest -Uri 'https://getcomposer.org/download/latest-stable/composer.phar' -OutFile $phar -UseBasicParsing
+        }
     }
     $env:COMPOSER_HOME = $composerHome
     $env:COMPOSER_ALLOW_SUPERUSER = '1'
@@ -196,12 +246,14 @@ function Install-QlbhMySql {
     if (-not (Test-Path -LiteralPath $server)) {
         $zip = Join-Path $env:TEMP "mysql-$Version-winx64.zip"; $stage = Join-Path $env:TEMP "mysql-$Version-stage"
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        if (-not (Test-Path -LiteralPath $zip) -or (Get-Item -LiteralPath $zip).Length -lt 100MB) {
+        $offlineZip = Find-QlbhOfflineFile 'mysql-*-winx64.zip' -MinBytes 100MB
+        if ($offlineZip) { $zip = $offlineZip }
+        elseif (-not (Test-Path -LiteralPath $zip) -or (Get-Item -LiteralPath $zip).Length -lt 100MB) {
             $ok = $false
             foreach ($url in "https://cdn.mysql.com/archives/mysql-8.4/mysql-$Version-winx64.zip", "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-$Version-winx64.zip") {
                 try { Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing; $ok = $true; break } catch { }
             }
-            if (-not $ok) { throw "Không tải được MySQL $Version (kiểm tra Internet)." }
+            if (-not $ok) { throw "Không tải được MySQL $Version (kiểm tra Internet, hoặc chép thư mục 'offline' từ bộ cài đầy đủ vào thư mục cài QLBH)." }
         }
         if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
         Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force
@@ -248,8 +300,12 @@ function Ensure-QlbhCaBundle {
     $pem = 'C:\ProgramData\QLBH\frankenphp\cacert.pem'
     New-Item -ItemType Directory -Force -Path (Split-Path $pem -Parent) | Out-Null
     if (-not (Test-Path -LiteralPath $pem) -or (Get-Item -LiteralPath $pem).Length -lt 100KB) {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -Uri 'https://curl.se/ca/cacert.pem' -OutFile $pem -UseBasicParsing
+        $offlinePem = Find-QlbhOfflineFile 'cacert.pem' -MinBytes 100KB
+        if ($offlinePem) { Copy-Item -LiteralPath $offlinePem -Destination $pem -Force }
+        else {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest -Uri 'https://curl.se/ca/cacert.pem' -OutFile $pem -UseBasicParsing
+        }
     }
     $path = $pem.Replace('\', '/')
     $text = [IO.File]::ReadAllText($PhpIni)

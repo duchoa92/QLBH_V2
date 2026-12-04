@@ -34,3 +34,8 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Gói cài offline do scripts/build-offline-bundle.ps1 tạo (hàng trăm MB, không đưa vào git).
+/offline/
+/dist/
+/camera-intelligence/models/

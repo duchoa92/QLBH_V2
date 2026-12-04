@@ -718,6 +718,10 @@ summary,
 .side-util-row.is-collapsed { flex-direction: column; }
 .side-util-row .side-util { width: 2.5rem; height: 2.5rem; flex: none; justify-content: center; padding: 0; }
 .side-util--user { height: 2.5rem; }
+.side-util-row:not(.is-collapsed) .side-util--user { width: auto; flex: 1 1 0%; min-width: 0; justify-content: flex-start; gap: .5rem; padding: 0 .5rem; }
+.side-user-info { display: flex; min-width: 0; flex: 1 1 0%; flex-direction: column; text-align: left; line-height: 1.2; }
+.side-user-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .75rem; font-weight: 700; color: #fff; }
+.side-user-role { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 500; color: rgb(148 163 184); }
 .side-avatar { display: flex; height: 2rem; width: 2rem; flex-shrink: 0; align-items: center; justify-content: center; overflow: hidden; border-radius: .5rem; background: #164e63; color: #fff; font-size: .75rem; font-weight: 900; }
 .side-account-head { padding: .5rem .75rem; margin-bottom: .125rem; border-bottom: 1px solid rgb(255 255 255 / .1); max-width: 14rem; }
 

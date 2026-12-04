@@ -558,6 +558,10 @@ watch(() => props.collapsed, (val) => {
                     <img v-if="user.avatar" :src="imageUrl(user.avatar)" alt="Ảnh đại diện" class="h-full w-full object-cover">
                     <span v-else>{{ (user.name || 'A').charAt(0).toUpperCase() }}</span>
                 </span>
+                <span v-if="!props.collapsed" class="side-user-info">
+                    <span class="side-user-name">{{ user.name }}</span>
+                    <span class="side-user-role">{{ roleTitle }}</span>
+                </span>
             </button>
         </div>
 

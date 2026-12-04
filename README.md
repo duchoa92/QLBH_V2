@@ -7,12 +7,14 @@ Hai gói phát hành được tạo trong thư mục `dist`:
 | Windows 10/11 | `QLBH-Windows-Setup.zip` | Giải nén, chạy `QLBH-Setup.exe` bằng quyền Administrator. |
 | Ubuntu 22.04/24.04 | `QLBH-Ubuntu-Server.tar.gz` | Giải nén vào `/var/www/qlbh`, rồi chạy `scripts/install-ubuntu.sh`. |
 
-- [Hướng dẫn Windows](docs/CAI-DAT-WINDOWS.md)
-- [Hướng dẫn Windows HTML](docs/HUONG-DAN-WINDOWS-FRANKENPHP.html)
+- [Hướng dẫn cài Windows (HTML)](docs/HUONG-DAN-WINDOWS.html) (nguồn: [CAI-DAT-WINDOWS.md](docs/CAI-DAT-WINDOWS.md))
+- [Hướng dẫn dành cho kỹ thuật (HTML)](docs/HUONG-DAN-WINDOWS-FRANKENPHP.html)
 - [Kiến trúc Windows FrankenPHP + MySQL](docs/KIEN-TRUC-WINDOWS-FRANKENPHP.md)
 - [Hướng dẫn Ubuntu](docs/CAI-DAT-UBUNTU.md)
 
-Tạo lại cả hai gói:
+Bộ cài Windows đã kèm sẵn gói offline (FrankenPHP, MySQL, thư viện PHP, Visual C++, tùy chọn Camera AI): máy khách cài và chạy được khi không có Internet, không nhận mã nguồn giao diện.
+
+Tạo lại cả hai gói (xem [Đóng gói và phát hành](docs/DONG-GOI-PHAT-HANH.md)):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-release-packages.ps1

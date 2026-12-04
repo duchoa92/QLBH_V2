@@ -1,4 +1,4 @@
-QLBH Manager - cach cap nhat (ban moi: nut doi chuc nang theo trang thai, tu tai/cai thanh phan thieu)
+﻿QLBH Manager - cach cap nhat (ban moi: nut doi chuc nang theo trang thai, tu tai/cai thanh phan thieu)
 1. Giai nen zip nay, chep de vao C:\QLBH (giu nguyen duong dan thu muc con).
 2. Neu Manager dang chay: chuot phai bieu tuong QLBH o khay he thong > Thoat. Roi bam dup QLBH-Manager.bat (chon Yes).
 3. Lam theo khung "Buoc tiep theo" o dau cua so. Lan dau nen bam "Kiem tra & tu sua loi" (can Internet) de tool tu tai/cai phan thieu va sua loi cURL error 60.
@@ -17,3 +17,5 @@ Neu cua so khong hien: chay tay  powershell -STA -ExecutionPolicy Bypass -File C
   Sau khi chep de: thoat Manager (khay he thong > Thoat) roi mo lai QLBH-Manager.bat, doi vai giay, vao web bam "Thu lai".
 
 - Ban nay (truy cap tu xa trong Manager): them dong "Truy cap tu xa" va nut "Bat truy cap tu xa" / "Tat truy cap tu xa" (Tailscale Funnel). Nut tu cai Tailscale (winget) neu thieu, mo trinh duyet de dang nhap Tailscale, bat Funnel va hien dia chi https://...ts.net ngay trong o "Dia chi truy cap". Chi bat khi web da o che do "Chay that" (APP_ENV=production, APP_DEBUG=false). Neu Tailscale yeu cau duyet quyen Funnel, Manager mo trang duyet (chi mot lan). Lan sau Funnel tu giu (--bg), khong can bam lai.
+
+- Ban nay (chay that mac dinh + doi mang khong loi): bo o "Chay that" (da cai la chay that). Tac vu "QLBH FrankenPHP" nay chay qua scripts\run-qlbh-web.ps1: cho mang, ghi lai Caddyfile theo IP hien tai, dat PHPRC (SYSTEM khong co bien moi truong nguoi dung), dong bo APP_URL, tu khoi dong lai khi doi mang hoac khi FrankenPHP thoat; cho phep chay khi dung pin. Sau khi chep de: QLBH Manager > bam "Ap dung" mot lan (can Administrator) de tao lai tac vu. Nhat ky: storage\logs\web-service.log.

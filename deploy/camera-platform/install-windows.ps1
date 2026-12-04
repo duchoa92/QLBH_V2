@@ -84,6 +84,18 @@ function Update-SessionPath {
 
 Step 'Kiem tra Python 64-bit (3.10 - 3.14)'
 $found = Get-PythonVersion
+$offlineCamera = Join-Path $project 'offline\camera'
+if (-not $found) {
+    # Bo cai Python di kem goi offline (khong can Internet)
+    $offlinePython = Get-ChildItem -LiteralPath $offlineCamera -Filter 'python-3.*-amd64.exe' -File -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+    if ($offlinePython) {
+        Write-Host "    Cai Python tu goi offline ($($offlinePython.Name))..."
+        $pyProc = Start-Process -FilePath $offlinePython.FullName -ArgumentList '/quiet', 'InstallAllUsers=1', 'PrependPath=1', 'Include_launcher=1', 'Include_test=0' -Wait -PassThru
+        Update-SessionPath
+        $found = Get-PythonVersion
+        if (-not $found) { Write-Host "    Cai Python offline xong (ma $($pyProc.ExitCode)) nhung chua tim thay python.exe; thu cach khac..." -ForegroundColor Yellow }
+    }
+}
 if (-not $found) {
     $winget = Get-Command winget -ErrorAction SilentlyContinue
     if ($winget) {
@@ -150,8 +162,18 @@ if ($dependencyExitCode -ne 0) {
     }
     try {
         # --isolated bo qua PIP_NO_INDEX cap may; goi da ghim phien ban nen pip khong tai lai goi da dung.
-        & $python -m pip --isolated install --index-url 'https://pypi.org/simple' --only-binary=:all: --retries 5 --timeout 30 -r (Join-Path $aiRoot 'requirements.txt')
-        $installExitCode = $LASTEXITCODE
+        $installExitCode = 1
+        $wheelDir = Join-Path $offlineCamera 'wheels'
+        if (Test-Path -LiteralPath $wheelDir) {
+            Write-Host '    Cai tu goi offline (offline\camera\wheels), khong can Internet...'
+            & $python -m pip --isolated install --no-index --find-links $wheelDir --only-binary=:all: -r (Join-Path $aiRoot 'requirements.txt')
+            $installExitCode = $LASTEXITCODE
+            if ($installExitCode -ne 0) { Write-Host '    Goi offline khong khop phien ban Python (can Python 3.12). Thu tai tu Internet...' -ForegroundColor Yellow }
+        }
+        if ($installExitCode -ne 0) {
+            & $python -m pip --isolated install --index-url 'https://pypi.org/simple' --only-binary=:all: --retries 5 --timeout 30 -r (Join-Path $aiRoot 'requirements.txt')
+            $installExitCode = $LASTEXITCODE
+        }
     } finally {
         foreach ($proxyName in $clearedProxy.Keys) {
             [Environment]::SetEnvironmentVariable($proxyName, $clearedProxy[$proxyName], 'Process')
@@ -176,7 +198,9 @@ $ffmpegRoot = Join-Path $runtime 'ffmpeg'
 $ffmpegExe = Get-ChildItem -Path $ffmpegRoot -Filter 'ffmpeg.exe' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $ffmpegExe -and -not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
     $ffmpegZip = Join-Path $runtime 'ffmpeg-win64-lgpl-shared.zip'
-    Invoke-WebRequest -Uri 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip' -OutFile $ffmpegZip
+    $offlineFfmpeg = Get-ChildItem -LiteralPath $offlineCamera -Filter 'ffmpeg-*.zip' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($offlineFfmpeg) { Copy-Item -LiteralPath $offlineFfmpeg.FullName -Destination $ffmpegZip -Force }
+    else { Invoke-WebRequest -Uri 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl-shared.zip' -OutFile $ffmpegZip }
     New-Item -ItemType Directory -Force -Path $ffmpegRoot | Out-Null
     Expand-Archive -LiteralPath $ffmpegZip -DestinationPath $ffmpegRoot -Force
     Remove-Item -LiteralPath $ffmpegZip -Force
@@ -190,7 +214,11 @@ Step "MediaMTX $Version (may chu video WebRTC)"
 $exe = Join-Path $runtime 'mediamtx.exe'
 if (-not (Test-Path $exe)) {
     $zip = Join-Path $env:TEMP "mediamtx_v$Version`_windows_amd64.zip"
+    $offlineMtx = Get-ChildItem -LiteralPath $offlineCamera -Filter 'mediamtx_v*_windows_amd64.zip' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($offlineMtx) { Copy-Item -LiteralPath $offlineMtx.FullName -Destination $zip -Force }
+    else {
     Invoke-WebRequest -Uri "https://github.com/bluenviron/mediamtx/releases/download/v$Version/mediamtx_v$Version`_windows_amd64.zip" -OutFile $zip
+    }
     Expand-Archive -LiteralPath $zip -DestinationPath $runtime -Force
     Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
     if (-not (Test-Path $exe)) { throw 'Goi MediaMTX khong chua mediamtx.exe.' }

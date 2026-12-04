@@ -275,7 +275,7 @@ function Get-StatusSnapshot {
     $next = $null
     if (-not $state) {
         $next = @{ Level = 'todo'; Action = 'install-web'; Title = 'Bước 1: cài web server (FrankenPHP)'
-            Steps = "1. Máy phải có Internet; mở Manager bằng QLBH-Manager.bat (quyền Administrator).`r`n2. Bấm [Làm ngay]: tự tải FrankenPHP + PHP, chứng chỉ SSL và thư viện PHP (vài phút).`r`n3. Xong, bấm [Kiểm tra & tự sửa lỗi]: tự cài MySQL, giao diện, Visual C++ nếu thiếu." }
+            Steps = "1. Máy phải có Internet (hoặc có sẵn thư mục offline đi kèm bộ cài); mở Manager bằng QLBH-Manager.bat (quyền Administrator).`r`n2. Bấm [Làm ngay]: tự tải FrankenPHP + PHP, chứng chỉ SSL và thư viện PHP (vài phút).`r`n3. Xong, bấm [Kiểm tra & tự sửa lỗi]: tự cài MySQL, giao diện, Visual C++ nếu thiếu." }
     }
     elseif (-not $ui.Admin) {
         $next = @{ Level = 'todo'; Action = 'none'; Title = 'Đang chạy quyền thường - nhiều nút sẽ không dùng được'
@@ -365,7 +365,7 @@ function Enable-RemoteAccess {
     $state = Get-QlbhState
     if (-not $state) { Fail-Comp 'remote' 'Chưa cài web. Bấm "Cài web" trước.'; return }
     if ((Get-EnvValue 'APP_DEBUG') -match '^(1|true|yes|on)$' -or (Get-EnvValue 'APP_ENV') -ne 'production') {
-        Fail-Comp 'remote' 'Chỉ bật truy cập từ xa ở chế độ chạy thật. Tick "Chạy thật" ở dòng Cài đặt web, bấm Áp dụng, rồi thử lại.'; return
+        Fail-Comp 'remote' 'Chỉ bật truy cập từ xa ở chế độ chạy thật. Bấm Áp dụng ở dòng Cài đặt web (cài lại ở chế độ chạy thật), rồi thử lại.'; return
     }
     $ts = Get-TailscaleExe
     if (-not $ts) {
@@ -436,23 +436,30 @@ function Start-Web {
         if ($state.php_ini) { $env:PHPRC = (Split-Path $state.php_ini -Parent) }
         $proc = $null; $viaTask = $false
         Set-Comp 'web' 'working' 'Đang mở web: khởi động FrankenPHP ...'
+        # Luôn chạy qua tác vụ nền (script run-qlbh-web.ps1 tự theo dõi đổi mạng). Thiếu tác vụ thì tạo lại.
+        if (-not (Get-ScheduledTask -TaskName $script:WebTask -ErrorAction SilentlyContinue) -and (Test-QlbhAdmin)) {
+            try { Register-QlbhWebTask -ProjectRoot $script:Root -TaskName $script:WebTask; Log 'Đã tạo lại tác vụ tự chạy web cùng Windows.' 'DarkGreen' }
+            catch { Log ('Không tạo được tác vụ tự chạy web: ' + $_.Exception.Message) 'Firebrick' }
+        }
         if (Get-ScheduledTask -TaskName $script:WebTask -ErrorAction SilentlyContinue) { $viaTask = $true; Start-ScheduledTask -TaskName $script:WebTask }
         else {
             try { $proc = Start-Process -FilePath $state.runtime -ArgumentList @('run', '--config', ('"{0}"' -f $state.caddyfile)) -WorkingDirectory (Split-Path $state.runtime -Parent) -WindowStyle Hidden -RedirectStandardError $errLog -RedirectStandardOutput (Join-Path $script:Root 'storage\logs\frankenphp-out.log') -PassThru }
             catch { Fail-Comp 'web' ("Không thể chạy web: Windows không mở được frankenphp.exe (mã " + (Format-HResult $_.Exception) + '): ' + $_.Exception.Message + ' - có thể phần mềm diệt virus đã chặn/xóa file.'); return $false }
         }
-        for ($i = 1; $i -le 20; $i++) {
+        for ($i = 1; $i -le 40; $i++) {
             Start-Sleep -Milliseconds 500
             if (Test-Tcp '127.0.0.1' ([int] $state.port)) { Log "FrankenPHP đã chạy (cổng $($state.port))." 'DarkGreen'; Clear-Comp 'web'; return $true }
             if ($proc -and $proc.HasExited) { break }
-            Set-Comp 'web' 'working' ('Đang mở web: chờ cổng {0} mở ({1}/10 giây) ...' -f $state.port, [int]($i / 2))
+            Set-Comp 'web' 'working' ('Đang mở web: chờ cổng {0} mở ({1}/20 giây) ...' -f $state.port, [int]($i / 2))
         }
+        $svcLog = Join-Path $script:Root 'storage\logs\web-service.log'
         $code = ''
         if ($proc -and $proc.HasExited) { $code = "tiến trình thoát với mã $($proc.ExitCode)" }
         elseif ($viaTask) { try { $code = 'mã tác vụ 0x{0:X}' -f [int] (Get-ScheduledTaskInfo -TaskName $script:WebTask).LastTaskResult } catch { } }
         else { $code = 'không thoát nhưng không nhận kết nối' }
         Fail-Comp 'web' ("Không thể chạy web: cổng $($state.port) không mở" + $(if ($code) { " ($code)" } else { '' }) + '. Bấm vào dòng này để xem nhật ký lỗi.')
         Log 'Nhật ký lỗi FrankenPHP:' 'Firebrick'
+        if (Test-Path $svcLog) { Get-Content $svcLog -Tail 8 | ForEach-Object { Log "    $_" 'Firebrick' } }
         if (Test-Path $errLog) { Get-Content $errLog -Tail 15 | ForEach-Object { Log "    $_" 'Firebrick' } }
         return $false
     } finally { $script:LogComp = $prevComp }
@@ -556,19 +563,14 @@ function Invoke-ArtisanAction([string[]] $ArgList) {
     if ($r.Code -ne 0) { Log "Lệnh artisan thất bại (mã $($r.Code))." 'Firebrick' } else { Log 'Hoàn tất.' 'DarkGreen' }
 }
 # ---------- cài đặt / điều khiển nâng cao (chạy ở luồng nền, in tiến trình ra nhật ký) ----------
-function Invoke-InstallWeb([int] $Port = 8080, [bool] $Production = $false) {
+function Invoke-InstallWeb([int] $Port = 80) {
     if (-not (Test-QlbhAdmin)) { Log 'Cần quyền Administrator. Đóng cửa sổ, mở lại bằng QLBH-Manager.bat.' 'Firebrick'; return }
-    if (-not (Test-Internet)) { Log 'Không có Internet: cần tải FrankenPHP (~100 MB). Kiểm tra mạng rồi thử lại.' 'Firebrick'; return }
+    if (-not (Test-CanInstall)) { Log 'Không có Internet và không thấy gói offline (thư mục offline): cần một trong hai để cài FrankenPHP.' 'Firebrick'; return }
     $script:LogComp = 'web'; Set-Comp 'web' 'working' "Đang cài web (FrankenPHP, cổng $Port): tải và giải nén ..."
+    # Đã cài là chạy thật: luôn production + tác vụ tự chạy cùng Windows (script cài tự bật mặc định).
     $a = @('-Port', [string] $Port)
-    if ($Production) { $a += '-InstallStartupTask'; $a += '-Production' }
     Log "Cài / cập nhật FrankenPHP (cổng $Port) - tiến trình hiện bên dưới, vui lòng chờ ..." 'Black'
     $code = Invoke-ScriptLogged (Join-Path $script:Root 'scripts\install-windows-frankenphp.ps1') $a
-    # Không tích "Chạy thật" thì web không được tự chạy cùng Windows: gỡ tác vụ khởi động đã tạo ở lần cài production trước.
-    if ($code -eq 0 -and -not $Production -and (Get-ScheduledTask -TaskName $script:WebTask -ErrorAction SilentlyContinue)) {
-        try { Unregister-ScheduledTask -TaskName $script:WebTask -Confirm:$false -ErrorAction Stop; Log 'Đã gỡ tác vụ tự chạy web cùng Windows (bạn không tích Chạy thật).' 'DarkGreen' }
-        catch { Log ('Không gỡ được tác vụ tự chạy web cùng Windows: ' + $_.Exception.Message) 'Firebrick' }
-    }
     if ($code -eq 0) { Log 'Cài web xong.' 'DarkGreen'; Clear-Comp 'web' } else { Fail-Comp 'web' "Cài web thất bại (mã lỗi $code). Bấm vào dòng này để xem chi tiết." }
     Request-Refresh
 }
@@ -577,7 +579,7 @@ function Invoke-InstallMySql {
     $script:LogComp = 'mysql'; Set-Comp 'mysql' 'working' 'Đang cài MySQL (tải và cài đặt, có thể vài phút) ...'
     $mp = Get-MySqlPaths
     if ((Test-Path -LiteralPath $mp.Server) -or (Test-Path -LiteralPath (Join-Path $mp.Data 'ibdata1'))) { Log 'Đã có MySQL/dữ liệu trên máy: chuyển sang chẩn đoán và sửa (giữ nguyên dữ liệu).' 'Black'; Invoke-RepairMySql; return }
-    if (-not (Test-Internet)) { Log 'Không có Internet: cần tải MySQL (~250 MB).' 'Firebrick'; return }
+    if (-not (Test-CanInstall)) { Log 'Không có Internet và không thấy gói offline (thư mục offline): cần một trong hai để cài MySQL.' 'Firebrick'; return }
     try {
         if (-not (Test-VcRuntime)) { Doing 'Cài Visual C++ Runtime trước ...'; [void](Install-VcRuntime) }
         $port = Get-EnvValue 'DB_PORT'; if (-not $port) { $port = '3307' }
@@ -597,7 +599,7 @@ function Invoke-RepairMySql {
     $script:LogComp = 'mysql'; Set-Comp 'mysql' 'working' 'Đang chẩn đoán và sửa MySQL (giữ nguyên dữ liệu) ...'
     Log 'Sửa / cài lại MySQL (giữ nguyên dữ liệu). Chẩn đoán từng bước ...' 'Black'
     try {
-        $r = Repair-MySql -Port ([int] $port) -Online (Test-Internet)
+        $r = Repair-MySql -Port ([int] $port) -Online (Test-CanInstall)
         if ($r.Port -ne [int] $port -and (Test-Path -LiteralPath (Join-Path $script:Root 'vendor\autoload.php'))) { [void](Invoke-ArtisanSync @('config:clear', '--no-interaction')) }
         if ($r.Ok) {
             Log ('MySQL đã chạy (cổng ' + $r.Port + ').') 'DarkGreen'; Clear-Comp 'mysql'
@@ -614,7 +616,7 @@ function Invoke-RepairMySql {
     Request-Refresh
 }
 function Invoke-InstallCamera {
-    if (-not (Test-Internet)) { Log 'Không có Internet: cần tải Python, thư viện AI (OpenVINO...), model khuôn mặt, FFmpeg, MediaMTX (vài trăm MB).' 'Firebrick'; return }
+    if (-not (Test-CanInstallCamera)) { Log 'Không có Internet và không thấy gói offline Camera AI (offline\camera): cần Python, thư viện AI (OpenVINO...), FFmpeg, MediaMTX.' 'Firebrick'; return }
     $script:LogComp = 'camera'; Set-Comp 'camera' 'working' 'Đang cài Camera AI (tải Python, model, FFmpeg ... 10+ phút lần đầu) ...'
     $desired = Get-CameraDesired
     Log 'Cài Camera AI (có thể 10+ phút lần đầu) - tiến trình hiện bên dưới ...' 'Black'
@@ -666,7 +668,7 @@ function Invoke-RebuildFrontend {
     Request-Refresh
 }
 function Invoke-ReinstallVendor {
-    if (-not (Test-Internet)) { Log 'Không có Internet.' 'Firebrick'; return }
+    if (-not (Test-CanInstall)) { Log 'Không có Internet và không thấy gói offline (offline\vendor.zip).' 'Firebrick'; return }
     try { [void](Invoke-ComposerInstall); Log 'Đã cài thư viện PHP (composer install).' 'DarkGreen' } catch { Log ('Lỗi: ' + $_.Exception.Message) 'Firebrick' }
     Request-Refresh
 }
@@ -776,7 +778,7 @@ function Repair-ByRule([string] $Id) {
             if (-not (Test-QlbhAdmin)) { return $false }
             if ($script:MySqlRepairResult) { return [bool] $script:MySqlRepairResult.Ok }
             $p = Get-EnvValue 'DB_PORT'; if (-not $p) { $p = '3307' }
-            $r = Repair-MySql -Port ([int] $p) -Online (Test-Internet)
+            $r = Repair-MySql -Port ([int] $p) -Online (Test-CanInstall)
             return [bool] $r.Ok
         }
         'db-missing' { return (Ensure-Database) }
@@ -788,7 +790,7 @@ function Repair-ByRule([string] $Id) {
         'vite' { if (-not (Test-Internet)) { return $false }; return (Invoke-FrontendBuild) }
         'appkey' { $k = Invoke-ArtisanSync @('key:generate', '--force', '--no-interaction'); return ($k.Code -eq 0) }
         'perm' { return (Repair-StoragePerms) }
-        'vendor' { if (-not (Test-Internet)) { return $false }; return (Invoke-ComposerInstall) }
+        'vendor' { if (-not (Test-CanInstall)) { return $false }; return (Invoke-ComposerInstall) }
         default { return $false }
     }
 }
@@ -848,8 +850,10 @@ function Invoke-Doctor {
         Step-Begin 1 9 'Máy tính' 'Quyền Administrator · Internet · dung lượng ổ đĩa · Visual C++ Runtime'
         try {
             Chk 'quyền Administrator'; if ($admin) { Ok 'Đang chạy bằng quyền Administrator' } else { Warn 'Không phải Administrator: không tự cài/sửa dịch vụ, tường lửa được. Đóng cửa sổ rồi mở lại bằng QLBH-Manager.bat.' }
-            Chk 'kết nối Internet'; $online = Test-Internet
-            if ($online) { Ok 'Có Internet (tự tải được thành phần còn thiếu)' } else { Warn 'Không có Internet: chỉ kiểm tra được, chưa tự tải thành phần thiếu.' }
+            Chk 'kết nối Internet / gói cài offline'; $hasPack = Test-OfflineBundle; $hasNet = Test-Internet; $online = ($hasPack -or $hasNet)
+            if ($hasPack -and -not $hasNet) { Ok 'Không có Internet nhưng có gói cài offline (thư mục offline): tự cài được thành phần còn thiếu' }
+            elseif ($online) { Ok 'Có Internet (tự tải được thành phần còn thiếu)' }
+            else { Warn 'Không có Internet và không có gói offline: chỉ kiểm tra được, chưa tự cài thành phần thiếu.' }
             Chk 'dung lượng ổ đĩa trống'; $free = Get-FreeGB
             if ($free -lt 2) { Bad "Ổ đĩa chỉ còn $free GB trống." 'Giải phóng ít nhất 5 GB (xóa file tạm, bản sao lưu cũ) rồi bấm lại.' } else { Ok "Ổ đĩa còn $free GB trống" }
             Chk 'Visual C++ Runtime'; if (Test-VcRuntime) { Ok 'Có Microsoft Visual C++ Runtime' }
@@ -868,7 +872,7 @@ function Invoke-Doctor {
             if ($admin -and $online) {
                 Doing 'Chưa đủ FrankenPHP/php.exe, đang tải và cài lại (khoảng 100 MB) ...'
                 $port = 8080; if (-not (Get-PortOwner 80)) { $port = 80 }
-                Invoke-InstallWeb -Port $port -Production $false
+                Invoke-InstallWeb -Port $port
                 $state = Get-QlbhState
                 if ($state -and (Test-Path -LiteralPath $state.runtime)) { Fixed "cài FrankenPHP (cổng $port)" }
             }
@@ -914,7 +918,7 @@ function Invoke-Doctor {
                     if ($k.Code -eq 0) { Fixed 'tạo APP_KEY mới' } else { Bad 'Không tạo được APP_KEY.' 'Chạy tay: php artisan key:generate --force' }
                 }
                 if (Get-EnvValue 'APP_KEY') { Ok 'Có APP_KEY' }
-                if ((Get-EnvValue 'APP_DEBUG') -eq 'true') { Warn "APP_DEBUG=true (chỉ để phát triển). Chạy thật: tick 'Chạy thật' ở dòng Cài đặt rồi bấm Áp dụng." }
+                if ((Get-EnvValue 'APP_DEBUG') -eq 'true') { Warn "APP_DEBUG=true (chỉ để phát triển). Bấm Áp dụng ở dòng Cài đặt để chuyển sang chạy thật." }
             }
         } catch { Bad ('Không cài được thư viện PHP: ' + $_.Exception.Message) 'Kiểm tra Internet/DNS tới getcomposer.org và repo.packagist.org (proxy, diệt virus) rồi bấm lại.' }
 
@@ -1088,7 +1092,7 @@ function Invoke-Doctor {
                 $hb = Invoke-ArtisanSync @('scheduler:status', '--no-interaction')
                 $txt = [string] (($hb.Out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1))
                 if ($txt.Trim() -match '^\d+$' -and [int64] $txt.Trim() -lt 180) { Ok 'Lịch nền Laravel đang chạy (sao lưu tự động, nhắc việc)' } else { Warn "Lịch nền chưa có nhịp tim ($($txt.Trim())). Bấm Bảo trì > Khởi động lại tác vụ nền." }
-            } else { Info "Chưa cài lịch nền (sao lưu tự động, nhắc nợ). Cần khi chạy thật: tick 'Chạy thật' > Áp dụng." }
+            } else { Info "Chưa cài lịch nền (sao lưu tự động, nhắc nợ). Bấm Áp dụng ở dòng Cài đặt web để cài." }
             Chk 'hàng đợi (Queue Worker)'; $qm = Get-QueueWorkerMode
             if ($qm.Connection -eq 'database' -and -not $qm.Installed) {
                 Bad 'QUEUE_CONNECTION=database nhưng chưa có Queue Worker: file xuất sản phẩm sẽ nằm chờ mãi.' 'Mở Công cụ > Bật / tắt Queue Worker, hoặc đặt QUEUE_CONNECTION=sync trong C:\QLBH\.env.'

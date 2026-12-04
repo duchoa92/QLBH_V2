@@ -168,7 +168,7 @@ $chipsB = ($script:ChipXaml.Replace('@@K@@', 'Cam').Replace('@@T@@', 'Camera AI 
 $script:MainXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="QLBH Server Manager" Width="560" Height="740" MinHeight="460"
+        Title="Hệ thống quản lý bán hàng" Width="560" Height="740" MinHeight="460"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="13" Foreground="#0F172A"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
@@ -188,7 +188,7 @@ $script:MainXaml = @'
               <TextBlock Text="▤" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-              <TextBlock Text="QLBH Server Manager" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              <TextBlock Text="Hệ thống quản lý bán hàng" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
               <Border Background="#EEF1F6" CornerRadius="6" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center"><TextBlock x:Name="txtVersion" Text="v2.4" FontSize="11" Foreground="#64748B"/></Border>
             </StackPanel>
             <Button x:Name="btnAdvanced" Grid.Column="2" Style="{StaticResource GhostBtn}" Content="⚙  Nâng cao" VerticalAlignment="Center"/>
@@ -313,9 +313,9 @@ $script:MainXaml = @'
                 <StackPanel>
                   <StackPanel Orientation="Horizontal">
                     <TextBlock Text="Cổng HTTP:" VerticalAlignment="Center" FontWeight="Medium" Margin="0,0,8,0"/>
-                    <TextBox x:Name="txtPort" Width="70" Text="8080" FontFamily="Consolas" Padding="6,4" VerticalContentAlignment="Center"/>
+                    <TextBox x:Name="txtPort" Width="70" Text="80" FontFamily="Consolas" Padding="6,4" VerticalContentAlignment="Center"/>
                   </StackPanel>
-                  <CheckBox x:Name="chkProd" Margin="0,10,0,0" Content="Chạy thật (production, tự chạy cùng Windows, thường cổng 80)"/>
+                  <TextBlock Text="Luôn chạy thật (production): tự chạy cùng Windows, tự cập nhật khi đổi mạng." Margin="0,10,0,0" Foreground="#64748B" TextWrapping="Wrap"/>
                   <TextBlock Text="TỰ KHỞI CHẠY (chỉ chạy khi được tích)" Style="{StaticResource SectionTitle}" Margin="0,16,0,6"/>
                   <CheckBox x:Name="chkAutoWin" Margin="0,4,0,0" Content="Mở QLBH Manager khi đăng nhập Windows (hiện cửa sổ để quản lý)"/>
                   <CheckBox x:Name="chkAutoSvc" Margin="0,6,0,0" Content="Khi Manager mở, tự bật web / MySQL / Camera AI nếu đang tắt"/>
@@ -555,7 +555,7 @@ $script:App = New-Object System.Windows.Application
 $script:App.ShutdownMode = 'OnExplicitShutdown'
 $script:win = New-XamlWindow $script:MainXaml
 $script:El = @{}
-foreach ($nm in ('Shell MainView HeaderBar txtVersion btnAdvanced btnMin btnClose barBusy StatusCard StatusIconBg StatusIcon StatusTitle StatusSub StatusDetail btnNext btnOpenWeb btnQr lanChip lanChipText lanUrl lanBtn httpsChip httpsChipText httpsUrl httpsBtn remoteChip remoteChipText remoteUrl remoteBtn svcCount card_web dot_web sub_web sw_web card_mysql dot_mysql sub_mysql sw_mysql card_camera dot_camera sub_camera sw_camera card_remote dot_remote sub_remote sw_remote footDot txtFooter btnTools AdvView btnAdvBack btnAdvClose btnDoctor StepsCard txtSteps chipHelper chipHelperText chipCron chipCronText chipCam chipCamText chipQueue chipQueueText btnAdvLog btnAdvLaravel btnAdvMaint svConsole txtConsole txtPort chkProd btnApply QrView btnQrClose cmbQr qrHost txtQrUrl txtQrHint btnQrCopy chkAutoWin chkAutoSvc chkAutoWeb chkAutoQr' -split ' ')) { if ($nm) { $script:El[$nm] = $script:win.FindName($nm) } }
+foreach ($nm in ('Shell MainView HeaderBar txtVersion btnAdvanced btnMin btnClose barBusy StatusCard StatusIconBg StatusIcon StatusTitle StatusSub StatusDetail btnNext btnOpenWeb btnQr lanChip lanChipText lanUrl lanBtn httpsChip httpsChipText httpsUrl httpsBtn remoteChip remoteChipText remoteUrl remoteBtn svcCount card_web dot_web sub_web sw_web card_mysql dot_mysql sub_mysql sw_mysql card_camera dot_camera sub_camera sw_camera card_remote dot_remote sub_remote sw_remote footDot txtFooter btnTools AdvView btnAdvBack btnAdvClose btnDoctor StepsCard txtSteps chipHelper chipHelperText chipCron chipCronText chipCam chipCamText chipQueue chipQueueText btnAdvLog btnAdvLaravel btnAdvMaint svConsole txtConsole txtPort btnApply QrView btnQrClose cmbQr qrHost txtQrUrl txtQrHint btnQrCopy chkAutoWin chkAutoSvc chkAutoWeb chkAutoQr' -split ' ')) { if ($nm) { $script:El[$nm] = $script:win.FindName($nm) } }
 $El = $script:El
 $win = $script:win
 $wa = [System.Windows.SystemParameters]::WorkArea
@@ -698,12 +698,8 @@ function Get-PortInput { $p = 0; if ([int]::TryParse($El.txtPort.Text.Trim(), [r
 function Invoke-InstallClick {
     $port = Get-PortInput
     if ($port -eq 0) { [void][System.Windows.MessageBox]::Show('Cổng HTTP phải là số từ 1 đến 65535.', 'QLBH', 'OK', 'Warning'); return }
-    $prod = [bool] $El.chkProd.IsChecked
-    if ($prod) {
-        if (-not (Confirm-Box "Chế độ production sẽ: đặt APP_ENV=production, APP_DEBUG=false, tạo tác vụ tự chạy cùng Windows và cài lịch nền.`nTiếp tục với cổng $port ?")) { return }
-    }
-    $flag = if ($prod) { '$true' } else { '$false' }
-    Start-Action "Cài / cập nhật web (cổng $port)" "Invoke-InstallWeb -Port $port -Production $flag" 'web' "Đang cài / cập nhật web (cổng $port) ..."
+    if (-not (Confirm-Box "Sẽ cài / cập nhật web ở chế độ chạy thật: đặt APP_ENV=production, APP_DEBUG=false, tạo tác vụ tự chạy cùng Windows (tự theo dõi khi đổi mạng) và cài lịch nền.`nTiếp tục với cổng $port ?")) { return }
+    Start-Action "Cài / cập nhật web (cổng $port)" "Invoke-InstallWeb -Port $port" 'web' "Đang cài / cập nhật web (cổng $port) ..."
 }
 function Copy-PhoneLink {
     $s = Get-QlbhState; $ip = @($script:Sync.Ips) | Select-Object -First 1
@@ -1113,10 +1109,6 @@ $El.btnDoctor.Add_Click({ Click-Doctor })
 $El.btnAdvLog.Add_Click({ Show-LogWindow 'all' })
 $El.btnAdvLaravel.Add_Click({ Click-Laravel })
 $El.btnApply.Add_Click({ Invoke-InstallClick })
-$El.chkProd.Add_Click({
-    $p = Get-PortInput
-    if ($script:El.chkProd.IsChecked -and $p -eq 8080) { $script:El.txtPort.Text = '80' } elseif (-not $script:El.chkProd.IsChecked -and $p -eq 80) { $script:El.txtPort.Text = '8080' }
-})
 foreach ($k in @('web', 'mysql', 'camera', 'remote')) {
     $El["sw_$k"].Tag = $k; $El["card_$k"].Tag = $k
     # Công tắc: giữ nguyên trạng thái hiển thị, việc thật chạy ở luồng nền rồi trạng thái tự cập nhật theo kết quả dò.
@@ -1146,8 +1138,6 @@ function Load-ManagerSettings {
     $script:El.chkAutoWeb.IsChecked = $script:Settings.AutoOpenWeb
     $script:El.chkAutoQr.IsChecked = $script:Settings.AutoQr
     $script:El.chkAutoWin.IsChecked = [bool] (Get-ScheduledTask -TaskName 'QLBH Manager' -ErrorAction SilentlyContinue)
-    # Ô "Chạy thật" phải khớp thực tế: đang có tác vụ web tự chạy cùng Windows thì hiện là đã tích.
-    $script:El.chkProd.IsChecked = [bool] (Get-ScheduledTask -TaskName $script:WebTask -ErrorAction SilentlyContinue)
 }
 function Save-ManagerSettings {
     $script:Settings.AutoStartServices = [bool] $script:El.chkAutoSvc.IsChecked
