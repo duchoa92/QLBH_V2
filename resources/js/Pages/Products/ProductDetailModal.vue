@@ -561,13 +561,6 @@ const imageUrl = computed(() => (imageFailed.value ? null : product.value?.image
                 >
                     <SquarePen class="h-4 w-4" /> Chỉnh sửa sản phẩm
                 </button>
-                <button
-                    type="button"
-                    class="rounded-xl bg-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-300"
-                    @click="emit('close')"
-                >
-                    Đóng
-                </button>
             </div>
         </template>
     </BaseModal>

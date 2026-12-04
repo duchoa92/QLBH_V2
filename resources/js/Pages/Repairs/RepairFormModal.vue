@@ -3,7 +3,8 @@ import { ref, watch, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useForm } from '@inertiajs/vue3';
 import axios from 'axios';
 import debounce from '@/utils/debounce'
-import { closeModal } from '@/Stores/modal';
+import { closeModal, openModal } from '@/Stores/modal';
+import RepairPaymentModal from './RepairPaymentModal.vue';
 
 import BarcodeCameraButton from '@/Components/BarcodeCameraButton.vue';
 import CustomerIdCardScanner from '@/Components/CustomerIdCardScanner.vue';
@@ -24,6 +25,11 @@ const props = defineProps({ initialRepair: { type: Object, default: null }, star
 const step = ref(props.initialRepair ? props.startAt : 'intake');
 const createdRepair = ref(props.initialRepair || null);
 const progressModalRef = ref(null);
+// Mở từ trang Sửa chữa thì dùng hộp thanh toán của trang; mở từ nơi khác (nút toàn cục) thì tự mở modal thanh toán.
+const openRepairPayment = (repair) => openModal(RepairPaymentModal, { props: { repair } });
+const handleCompleted = (repair) => (props.onCompleted ? props.onCompleted(repair) : openRepairPayment(repair));
+const handlePay = (repair) => (props.onPay ? props.onPay(repair) : openRepairPayment(repair));
+
 const closeRepairModal = () => {
     if (props.modalId !== null) {
         closeModal(props.modalId);
@@ -1372,8 +1378,8 @@ const selectWorkflowStep = (status) => {
             @close="closeRepairModal"
             @updated="onProgressUpdated"
             @stage-change="onWorkflowStageChange"
-            @completed="props.onCompleted?.($event)"
-            @pay="props.onPay?.($event)"
+            @completed="handleCompleted($event)"
+            @pay="handlePay($event)"
         />
         <template v-else>
         <div v-if="credentialsLoadFailed && step === 'intake'" class="mb-3 flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">

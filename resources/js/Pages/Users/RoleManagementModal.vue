@@ -299,8 +299,7 @@ const deleteRole = (role) => {
         </section>
       </div>
 
-      <div class="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-white px-3 py-2.5">
-          <ActionButton variant="secondary" class="!px-3 !py-1.5 text-xs" :disabled="form.processing" @click="emit('close')">Đóng</ActionButton>
+      <div v-if="!isReadOnly" class="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-white px-3 py-2.5">
           <ActionButton v-if="!isReadOnly" class="!px-4 !py-1.5 text-xs font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white" :disabled="form.processing || !permissions.length" @click="saveRole">
               <Save class="h-3.5 w-3.5" />
               {{ form.processing ? 'Đang lưu...' : selectedRole ? 'Lưu thay đổi' : 'Tạo vai trò' }}

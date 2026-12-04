@@ -1,5 +1,5 @@
 <script setup>
-import { formatCurrency } from '@/utils/format'
+import { formatCurrency, formatDate } from '@/utils/format'
 
 import {
     ref,
@@ -353,7 +353,7 @@ const handleCustomerOutsideClick = event => {
         <!-- ===================================================== -->
 
         <div
-            class="grid grid-cols-[minmax(0,1fr)_44px] gap-2 sm:grid-cols-[minmax(0,1fr)_132px] lg:items-center"
+            class="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_132px] lg:items-center"
             :class="props.partyTypeLocked
                 ? 'lg:grid-cols-[minmax(0,1fr)_190px]'
                 : 'lg:grid-cols-[auto_minmax(0,1fr)_minmax(190px,0.42fr)]'"
@@ -550,9 +550,10 @@ const handleCustomerOutsideClick = event => {
 
             <div class="relative min-w-0">
 
-                <!-- Điện thoại: chỉ biểu tượng lịch, bấm vào là chọn ngày -->
-                <label class="relative flex h-10 w-11 cursor-pointer items-center justify-center rounded-md border border-slate-300 bg-white text-blue-600 sm:hidden" :title="'Ngày nhập: ' + importDate">
-                    <CalendarDays class="h-5 w-5" />
+                <!-- Điện thoại: biểu tượng lịch + ngày đang chọn, bấm vào là chọn ngày -->
+                <label class="relative flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-blue-600 sm:hidden" :title="'Ngày nhập: ' + importDate">
+                    <CalendarDays class="h-5 w-5 shrink-0" />
+                    <span class="whitespace-nowrap text-xs font-semibold text-slate-700">{{ formatDate(importDate) }}</span>
                     <input v-model="importDate" type="date" aria-label="Ngày nhập hàng" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
                 </label>
                 <div class="hidden sm:block">

@@ -610,14 +610,6 @@ const cancelReason = computed(() =>
                         <SquarePen :size="14" />
                         <span class="hidden sm:inline">Sửa</span>
                     </button>
-
-                    <button
-                        type="button"
-                        class="rounded-xl border border-slate-200 bg-white px-4 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
-                        @click="emit('close')"
-                    >
-                        Đóng
-                    </button>
                     
                     <button
                         v-if="canPrint && invoice && !isCancelled"

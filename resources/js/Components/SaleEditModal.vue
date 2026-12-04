@@ -759,7 +759,7 @@ const confirmItemOptions = ({ variant, imei }) => {
             </div>
         </template>
         <template #footer>
-            <div class="flex justify-end gap-2"><button type="button" @click="emit('close')" class="rounded-lg border px-3 py-2 text-sm text-slate-600">Đóng</button><button v-if="!blockedReason" type="button" :disabled="form.processing || !form.items.length" @click="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"><Save :size="15"/>{{ form.processing ? 'Đang xử lý…' : (needsSettlement ? 'Lưu và thanh toán' : 'Lưu') }}</button></div>
+            <div class="flex justify-end gap-2"><button v-if="!blockedReason" type="button" :disabled="form.processing || !form.items.length" @click="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"><Save :size="15"/>{{ form.processing ? 'Đang xử lý…' : (needsSettlement ? 'Lưu và thanh toán' : 'Lưu') }}</button></div>
         </template>
     </BaseModal>
     <SelectProductModal

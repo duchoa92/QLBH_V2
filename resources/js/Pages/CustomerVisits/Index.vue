@@ -727,10 +727,9 @@ const remove = (visit) => {
                 </template>
             </div>
 
-            <template #footer>
+            <template v-if="canManage && !historyOf.customer" #footer>
                 <div class="flex justify-end gap-2">
                     <button v-if="canManage && !historyOf.customer" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100" @click="assignFromHistory"><UserRoundPlus class="h-4 w-4" />Gán tên</button>
-                    <button type="button" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700" @click="closeHistory">Đóng</button>
                 </div>
             </template>
         </BaseModal>

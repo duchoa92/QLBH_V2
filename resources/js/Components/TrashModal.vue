@@ -136,15 +136,6 @@ onBeforeUnmount(() => {
                 </table>
             </div>
 
-            <div class="p-3 border-t bg-gray-50 text-right">
-                <button
-                    @click="closeModal(props.modalId)"
-                    class="px-4 py-2 bg-gray-300 rounded hover:bg-gray-400"
-                >
-                    Đóng
-                </button>
-            </div>
-
         </div>
     </div>
 </div>

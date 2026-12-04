@@ -516,7 +516,6 @@ const remove = async () => {
                 </button>
                 <span v-else></span>
                 <div class="flex items-center gap-2">
-                    <button type="button" class="rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100" @click="emit('close')">Đóng</button>
                     <ActionButton :disabled="!canSave" @click="save">
                         <ScanFace class="h-4 w-4" />{{ busy ? 'Đang xử lý…' : `Lưu ${samples.length} mẫu` }}
                     </ActionButton>

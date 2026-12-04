@@ -200,7 +200,6 @@ const copyReport = async () => {
                 <button v-if="!running && (result || failure)" type="button" class="inline-flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100" @click="run">
                     <RefreshCw :size="13" />Kiểm tra lại
                 </button>
-                <ActionButton variant="secondary" @click="closeModal">Đóng</ActionButton>
             </div>
         </template>
     </BaseModal>

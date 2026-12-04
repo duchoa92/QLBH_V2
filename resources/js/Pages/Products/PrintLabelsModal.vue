@@ -85,7 +85,6 @@ const print = () => {
 
         <template #footer>
             <div class="flex justify-end gap-2">
-                <button type="button" class="min-h-10 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" @click="emit('close')">Đóng</button>
                 <button type="button" :disabled="!selectedRows.length" class="inline-flex min-h-10 items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50" @click="print">
                     <Printer class="h-4 w-4" /> In {{ selectedRows.length }} tem đã chọn
                 </button>

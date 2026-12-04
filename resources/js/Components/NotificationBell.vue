@@ -331,7 +331,7 @@ onBeforeUnmount(() => {
                     </div>
                 </dl>
             </div>
-            <template #footer>
+            <template v-if="!detailNotification.live || detailNotification.url" #footer>
                 <div class="flex items-center justify-between gap-2">
                     <button
                         v-if="!detailNotification.live"
@@ -341,7 +341,6 @@ onBeforeUnmount(() => {
                     ><Trash2 :size="14" />Xóa</button>
                     <span v-else />
                     <div class="flex gap-2">
-                        <button type="button" class="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50" @click="detailNotification = null">Đóng</button>
                         <button
                             v-if="detailNotification.url"
                             type="button"

@@ -987,7 +987,7 @@ const downloadTemplate = () => {
         </template>
     </BaseModal>
 
-    <BaseModal v-if="showReport" title="Kết quả nhập sản phẩm" size="lg" @close="showReport = false">
+    <BaseModal v-if="showReport" title="Kết quả nhập sản phẩm" size="lg" @close="showReport = false; if (report?.success) closeModal()">
         <div v-if="reportView" class="space-y-4 p-4">
             <!-- Kết luận -->
             <div class="flex items-start gap-3 rounded-lg border p-4" :class="reportView.tone">
@@ -1053,7 +1053,7 @@ const downloadTemplate = () => {
             </div>
         </div>
 
-        <template #footer>
+        <template v-if="report?.errors?.length" #footer>
             <div class="flex flex-wrap justify-end gap-2 px-4">
                 <button
                     v-if="report?.errors?.length"
@@ -1061,12 +1061,6 @@ const downloadTemplate = () => {
                     class="flex items-center gap-1.5 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600"
                 >
                     <Download class="h-4 w-4" /> Xuất file lỗi
-                </button>
-                <button
-                    @click="showReport = false; if (report?.success) closeModal()"
-                    class="rounded-lg bg-slate-600 px-5 py-2 text-sm font-medium text-white hover:bg-slate-700"
-                >
-                    Đóng
                 </button>
             </div>
         </template>

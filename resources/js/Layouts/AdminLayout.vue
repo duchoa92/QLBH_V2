@@ -31,7 +31,6 @@ import { pageTitles } from '@/utils/pageTitles'
 
 const sidebarOpen = ref(false)
 const isDesktop = ref(false)
-const userDropdownOpen = ref(false)
 
 // Trạng thái Collapse của Sidebar
 const sidebarCollapsed = ref(
@@ -53,7 +52,7 @@ const headerHidden = ref(false)
 let lastScrollTop = 0
 let headerTimer = null
 
-const headerPinned = computed(() => sidebarOpen.value || userDropdownOpen.value)
+const headerPinned = computed(() => sidebarOpen.value)
 const hideHeader = computed(() => !isDesktop.value && headerHidden.value && !headerPinned.value)
 
 const scheduleHeaderHide = () => {
@@ -291,71 +290,6 @@ onBeforeUnmount(() => {
 
                             <!-- THÔNG BÁO -->
                             <NotificationBell />
-
-                            <div class="h-6 w-px bg-slate-200 hidden sm:block shrink-0"></div>
-
-                            <!-- USER DROPDOWN MENU -->
-                            <div class="relative shrink-0">
-                                <button
-                                    type="button"
-                                    @click="userDropdownOpen = !userDropdownOpen"
-                                    class="flex items-center gap-2 p-1 sm:p-1.5 rounded-xl border border-slate-200/80 hover:bg-slate-50 active:bg-slate-100 transition"
-                                >
-                                    <div class="h-8 w-8 sm:h-8 sm:w-8 overflow-hidden rounded-lg bg-cyan-950 text-white font-black text-xs flex items-center justify-center shadow-xs shrink-0">
-                                        <img v-if="user.avatar" :src="imageUrl(user.avatar)" alt="Ảnh đại diện" class="h-full w-full object-cover">
-                                        <span v-else>{{ (user.name || 'A').charAt(0).toUpperCase() }}</span>
-                                    </div>
-                                    <div class="hidden xl:block text-left">
-                                        <div class="text-xs font-bold text-slate-800 leading-tight truncate max-w-[100px]">
-                                            {{ user.name }}
-                                        </div>
-                                        <div class="text-[10px] font-medium text-slate-400">
-                                            {{ roleTitle }}
-                                        </div>
-                                    </div>
-                                    <ChevronDown :size="14" class="text-slate-400 hidden sm:block transition-transform duration-200" :class="userDropdownOpen && 'rotate-180'" />
-                                </button>
-
-                                <!-- DROPDOWN TÀI KHOẢN -->
-                                <div
-                                    v-if="userDropdownOpen"
-                                    @click="userDropdownOpen = false"
-                                    class="absolute right-0 mt-2 w-60 max-w-[calc(100vw-1rem)] sm:w-52 rounded-2xl bg-white p-1.5 shadow-xl border border-slate-100 z-50 text-sm sm:text-xs animate-in fade-in slide-in-from-top-2 duration-150"
-                                >
-                                    <div class="px-3 py-2 border-b border-slate-100 mb-1">
-                                        <p class="font-bold text-slate-900 truncate">{{ user.name }}</p>
-                                        <p class="text-[11px] text-slate-400 truncate">{{ user.email || user.username }}</p>
-                                    </div>
-
-                                    <Link
-                                        href="/profile"
-                                        class="flex items-center gap-2 px-3 py-2.5 sm:py-2 rounded-xl text-slate-700 hover:bg-slate-100 font-medium transition"
-                                    >
-                                        <User :size="15" class="text-slate-400" />
-                                        <span>Tài khoản cá nhân</span>
-                                    </Link>
-
-                                    <Link
-                                        v-if="can('settings.view')"
-                                        href="settings"
-                                        class="flex items-center gap-2 px-3 py-2.5 sm:py-2 rounded-xl text-slate-700 hover:bg-slate-100 font-medium transition"
-                                    >
-                                        <Shield :size="15" class="text-slate-400" />
-                                        <span>Thiết lập hệ thống</span>
-                                    </Link>
-
-                                    <div class="my-1 border-t border-slate-100"></div>
-
-                                    <button
-                                        type="button"
-                                        @click="handleLogout"
-                                        class="w-full flex items-center gap-2 px-3 py-2.5 sm:py-2 rounded-xl text-rose-600 hover:bg-rose-50 font-bold text-left transition"
-                                    >
-                                        <LogOut :size="15" />
-                                        <span>Đăng xuất</span>
-                                    </button>
-                                </div>
-                            </div>
 
                         </div>
                     </div>

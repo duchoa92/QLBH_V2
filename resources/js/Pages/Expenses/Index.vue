@@ -208,7 +208,7 @@ const applySort = ({ field, order }) => list.request({ sort_by: field, sort_orde
                 <div class="grid gap-3 sm:grid-cols-2"><label class="text-xs font-semibold text-slate-600">Số tiền (VNĐ)<FormattedNumberInput v-model="form.amount" class="mt-1 w-full rounded-xl border-slate-200 text-sm" /><small class="text-rose-600">{{ form.errors.amount }}</small></label><label class="text-xs font-semibold text-slate-600">Hình thức<select v-model="form.payment_method" class="mt-1 w-full rounded-xl border-slate-200 text-sm"><option value="cash">Tiền mặt</option><option value="bank">Chuyển khoản</option><option value="card">Thẻ</option></select></label></div>
                 <label class="block text-xs font-semibold text-slate-600">Người nhận / đơn vị<input v-model="form.recipient" maxlength="150" placeholder="Ví dụ: Điện lực, chủ nhà" class="mt-1 w-full rounded-xl border-slate-200 text-sm" /></label>
                 <label class="block text-xs font-semibold text-slate-600">Ghi chú<textarea v-model="form.note" rows="2" class="mt-1 w-full rounded-xl border-slate-200 text-sm" /></label>
-                <div class="flex justify-end gap-2 pt-2"><ActionButton type="button" variant="secondary" @click="modal = false"><X :size="15" class="mr-1" />Đóng</ActionButton><ActionButton type="submit" :disabled="form.processing">{{ editing ? 'Lưu thay đổi' : 'Ghi nhận chi phí' }}</ActionButton></div>
+                <div class="flex justify-end gap-2 pt-2"><ActionButton type="submit" :disabled="form.processing">{{ editing ? 'Lưu thay đổi' : 'Ghi nhận chi phí' }}</ActionButton></div>
             </form>
         </BaseModal>
         <BaseModal v-if="scheduleModal" :title="editingSchedule ? 'Cập nhật lịch chi phí' : 'Tạo lịch chi phí định kỳ'" size="md" @close="scheduleModal = false">
@@ -219,7 +219,7 @@ const applySort = ({ field, order }) => list.request({ sort_by: field, sort_orde
                 <div class="grid gap-3 sm:grid-cols-2"><label class="text-xs font-semibold text-slate-600">Người nhận / đơn vị<input v-model="scheduleForm.recipient" placeholder="Điện lực, chủ nhà..." class="mt-1 w-full rounded-xl border-slate-200 text-sm" /></label><label class="text-xs font-semibold text-slate-600">Hình thức thanh toán<select v-model="scheduleForm.payment_method" class="mt-1 w-full rounded-xl border-slate-200 text-sm"><option value="cash">Tiền mặt</option><option value="bank">Chuyển khoản</option><option value="card">Thẻ</option></select></label></div>
                 <label class="flex items-center gap-2 text-sm text-slate-700"><input v-model="scheduleForm.is_active" type="checkbox" class="rounded border-slate-300" />Bật nhắc lịch này</label>
                 <label class="block text-xs font-semibold text-slate-600">Ghi chú<textarea v-model="scheduleForm.note" rows="2" class="mt-1 w-full rounded-xl border-slate-200 text-sm" /></label>
-                <div class="flex justify-end gap-2 pt-2"><ActionButton type="button" variant="secondary" @click="scheduleModal = false">Đóng</ActionButton><ActionButton type="submit" :disabled="scheduleForm.processing">Lưu lịch nhắc</ActionButton></div>
+                <div class="flex justify-end gap-2 pt-2"><ActionButton type="submit" :disabled="scheduleForm.processing">Lưu lịch nhắc</ActionButton></div>
             </form>
         </BaseModal>
         <BaseModal v-if="reminderSchedule" title="Nhắc lịch thanh toán chi phí" size="md" @close="closeScheduleReminder">
@@ -238,7 +238,6 @@ const applySort = ({ field, order }) => list.request({ sort_by: field, sort_orde
             </div>
             <template #footer>
                 <div class="flex justify-end gap-2">
-                    <ActionButton type="button" variant="secondary" @click="closeScheduleReminder">Đóng</ActionButton>
                     <ActionButton v-if="canManage && !reminderSchedule.payments?.length" type="button" variant="info" @click="markPaid(reminderSchedule); closeScheduleReminder()">Đã thanh toán</ActionButton>
                     <span v-else-if="reminderSchedule.payments?.length" class="self-center text-sm font-bold text-emerald-700">Đã thanh toán kỳ này</span>
                 </div>

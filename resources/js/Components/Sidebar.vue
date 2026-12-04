@@ -30,7 +30,11 @@ import {
     PanelLeftOpen,
     Power,
     RotateCw,
+    User,
+    Shield,
+    LogOut,
 } from 'lucide-vue-next'
+import { imageUrl } from '@/utils/imageUrl'
 import ServerPowerDialog from '@/Components/ServerPowerDialog.vue'
 
 const emit = defineEmits(['toggle', 'navigate'])
@@ -51,6 +55,30 @@ const permissions = computed(() => page.props.auth?.permissions || [])
 const canPower = computed(() => permissions.value.includes('settings.edit'))
 const powerMenuOpen = ref(false)
 const powerAction = ref(null) // restart | shutdown
+
+/* TÀI KHOẢN (avatar ở chân thanh bên): menu nổi đặt theo vị trí nút bấm */
+const user = computed(() => page.props.auth?.user || { name: 'Administrator' })
+const roleTitle = computed(() => (page.props.auth?.roles || [])[0] || 'Nhân viên')
+const accountMenuOpen = ref(false)
+const menuPos = ref({ left: 12, bottom: 64 })
+const openFloatingMenu = (event, target) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    menuPos.value = {
+        left: props.collapsed ? rect.right + 8 : rect.left,
+        bottom: Math.max(12, window.innerHeight - rect.top + 6),
+    }
+    if (target === 'account') { powerMenuOpen.value = false; accountMenuOpen.value = !accountMenuOpen.value }
+    else { accountMenuOpen.value = false; powerMenuOpen.value = !powerMenuOpen.value }
+}
+const goTo = (url) => {
+    accountMenuOpen.value = false
+    emit('navigate')
+    router.visit(url)
+}
+const logout = () => {
+    accountMenuOpen.value = false
+    router.post('/logout')
+}
 
 const can = (permission) => {
     return !permission || permissions.value.includes(permission)
@@ -502,28 +530,55 @@ watch(() => props.collapsed, (val) => {
             </div>
         </nav>
 
-        <!-- 3. NGUỒN HỆ THỐNG (CỐ ĐỊNH ĐÁY): một nút, bấm mới nổi ra Khởi động lại / Tắt hệ thống -->
-        <div v-if="canPower" class="side-util-wrap" :class="{ 'is-collapsed': props.collapsed }">
+        <!-- 3. CHÂN THANH BÊN (CỐ ĐỊNH ĐÁY): Nguồn hệ thống (nếu có quyền) + tài khoản/avatar; bấm mới nổi menu -->
+        <div class="side-util-wrap side-util-row" :class="{ 'is-collapsed': props.collapsed }">
             <button
+                v-if="canPower"
                 type="button"
                 class="side-util"
                 :class="{ 'is-open': powerMenuOpen }"
                 title="Nguồn hệ thống"
                 aria-label="Nguồn hệ thống"
                 :aria-expanded="powerMenuOpen"
-                @click="powerMenuOpen = !powerMenuOpen"
+                @click="openFloatingMenu($event, 'power')"
             >
                 <Power :size="16" class="shrink-0" />
-                <span v-if="!props.collapsed" class="min-w-0 flex-1 truncate text-left">Nguồn hệ thống</span>
+            </button>
+
+            <button
+                type="button"
+                class="side-util side-util--user"
+                :class="{ 'is-open': accountMenuOpen }"
+                :title="`${user.name} · ${roleTitle}`"
+                aria-label="Tài khoản"
+                :aria-expanded="accountMenuOpen"
+                @click="openFloatingMenu($event, 'account')"
+            >
+                <span class="side-avatar">
+                    <img v-if="user.avatar" :src="imageUrl(user.avatar)" alt="Ảnh đại diện" class="h-full w-full object-cover">
+                    <span v-else>{{ (user.name || 'A').charAt(0).toUpperCase() }}</span>
+                </span>
             </button>
         </div>
 
         <Teleport to="body">
             <div v-if="powerMenuOpen">
                 <div class="side-power-backdrop" @click="powerMenuOpen = false" />
-                <div class="side-power-menu" :style="{ left: props.collapsed ? '78px' : '12px', bottom: props.collapsed ? '12px' : '64px' }">
+                <div class="side-power-menu" :style="{ left: `${menuPos.left}px`, bottom: `${menuPos.bottom}px` }">
                     <button type="button" @click="powerMenuOpen = false; powerAction = 'restart'"><RotateCw :size="16" /> Khởi động lại</button>
                     <button type="button" class="is-danger" @click="powerMenuOpen = false; powerAction = 'shutdown'"><Power :size="16" /> Tắt hệ thống</button>
+                </div>
+            </div>
+            <div v-if="accountMenuOpen">
+                <div class="side-power-backdrop" @click="accountMenuOpen = false" />
+                <div class="side-power-menu" :style="{ left: `${menuPos.left}px`, bottom: `${menuPos.bottom}px` }">
+                    <div class="side-account-head">
+                        <p class="truncate text-xs font-bold text-white">{{ user.name }}</p>
+                        <p class="truncate text-[11px] text-slate-400">{{ user.email || user.username }}</p>
+                    </div>
+                    <button type="button" @click="goTo('/profile')"><User :size="16" /> Tài khoản cá nhân</button>
+                    <button v-if="can('settings.view')" type="button" @click="goTo('/settings')"><Shield :size="16" /> Thiết lập hệ thống</button>
+                    <button type="button" class="is-danger" @click="logout"><LogOut :size="16" /> Đăng xuất</button>
                 </div>
             </div>
         </Teleport>

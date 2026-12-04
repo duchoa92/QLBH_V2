@@ -1682,7 +1682,6 @@ const bankLockedText = computed(() =>
         </div>
         <template #footer>
             <div class="flex justify-end gap-2">
-                <ActionButton variant="secondary" @click="cancelModal">Đóng</ActionButton>
                 <ActionButton :disabled="form.processing" @click="save">
                     <Save :size="16" />
                     {{ form.processing ? 'Đang lưu...' : 'Lưu cài đặt' }}

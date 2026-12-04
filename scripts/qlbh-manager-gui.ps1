@@ -317,7 +317,7 @@ $script:MainXaml = @'
                   </StackPanel>
                   <CheckBox x:Name="chkProd" Margin="0,10,0,0" Content="Chạy thật (production, tự chạy cùng Windows, thường cổng 80)"/>
                   <TextBlock Text="TỰ KHỞI CHẠY (chỉ chạy khi được tích)" Style="{StaticResource SectionTitle}" Margin="0,16,0,6"/>
-                  <CheckBox x:Name="chkAutoWin" Margin="0,4,0,0" Content="Mở QLBH Manager khi đăng nhập Windows (chạy ẩn dưới khay)"/>
+                  <CheckBox x:Name="chkAutoWin" Margin="0,4,0,0" Content="Mở QLBH Manager khi đăng nhập Windows (hiện cửa sổ để quản lý)"/>
                   <CheckBox x:Name="chkAutoSvc" Margin="0,6,0,0" Content="Khi Manager mở, tự bật web / MySQL / Camera AI nếu đang tắt"/>
                   <CheckBox x:Name="chkAutoWeb" Margin="0,6,0,0" Content="Tự mở trang bán hàng trên máy này"/>
                   <CheckBox x:Name="chkAutoQr" Margin="0,6,0,0" Content="Tự hiện mã QR điện thoại (ưu tiên HTTPS)"/>
@@ -558,12 +558,6 @@ $script:El = @{}
 foreach ($nm in ('Shell MainView HeaderBar txtVersion btnAdvanced btnMin btnClose barBusy StatusCard StatusIconBg StatusIcon StatusTitle StatusSub StatusDetail btnNext btnOpenWeb btnQr lanChip lanChipText lanUrl lanBtn httpsChip httpsChipText httpsUrl httpsBtn remoteChip remoteChipText remoteUrl remoteBtn svcCount card_web dot_web sub_web sw_web card_mysql dot_mysql sub_mysql sw_mysql card_camera dot_camera sub_camera sw_camera card_remote dot_remote sub_remote sw_remote footDot txtFooter btnTools AdvView btnAdvBack btnAdvClose btnDoctor StepsCard txtSteps chipHelper chipHelperText chipCron chipCronText chipCam chipCamText chipQueue chipQueueText btnAdvLog btnAdvLaravel btnAdvMaint svConsole txtConsole txtPort chkProd btnApply QrView btnQrClose cmbQr qrHost txtQrUrl txtQrHint btnQrCopy chkAutoWin chkAutoSvc chkAutoWeb chkAutoQr' -split ' ')) { if ($nm) { $script:El[$nm] = $script:win.FindName($nm) } }
 $El = $script:El
 $win = $script:win
-if ($script:Background) {
-    # Chạy ngầm cùng Windows: dựng cửa sổ ngoài màn hình, không lên taskbar, rồi ẩn ngay khi nạp xong (không nháy giao diện).
-    $win.WindowStartupLocation = 'Manual'; $win.Left = -32000; $win.Top = -32000
-    $win.ShowInTaskbar = $false; $win.ShowActivated = $false
-    $script:BalloonShown = $true
-}
 $wa = [System.Windows.SystemParameters]::WorkArea
 $win.Height = [Math]::Min(740, $wa.Height - 10)
 $El.txtVersion.Text = $script:AppVersion
@@ -1152,6 +1146,8 @@ function Load-ManagerSettings {
     $script:El.chkAutoWeb.IsChecked = $script:Settings.AutoOpenWeb
     $script:El.chkAutoQr.IsChecked = $script:Settings.AutoQr
     $script:El.chkAutoWin.IsChecked = [bool] (Get-ScheduledTask -TaskName 'QLBH Manager' -ErrorAction SilentlyContinue)
+    # Ô "Chạy thật" phải khớp thực tế: đang có tác vụ web tự chạy cùng Windows thì hiện là đã tích.
+    $script:El.chkProd.IsChecked = [bool] (Get-ScheduledTask -TaskName $script:WebTask -ErrorAction SilentlyContinue)
 }
 function Save-ManagerSettings {
     $script:Settings.AutoStartServices = [bool] $script:El.chkAutoSvc.IsChecked
@@ -1194,14 +1190,14 @@ function Invoke-AutoRun {
     $script:AutoState = 'done'
     if (-not $u.WebOpen) { return }
     if ($cfg.AutoOpenWeb) { Open-Browser '/' }
-    if ($cfg.AutoQr -and -not $script:Background) { Show-Main; Show-Qr }
+    if ($cfg.AutoQr) { Show-Main; Show-Qr }
 }
 $El.chkAutoWin.Add_Click({
     $want = [bool] $script:El.chkAutoWin.IsChecked
     try {
         if (-not (Test-QlbhAdmin)) { throw 'Cần mở Manager bằng quyền Administrator (QLBH-Manager.bat).' }
         Set-ManagerAutoStartTask $want
-        if ($want) { Log 'Đã bật: QLBH Manager sẽ tự chạy (ẩn dưới khay) mỗi khi đăng nhập Windows.' 'DarkGreen' } else { Log 'Đã tắt tự chạy QLBH Manager cùng Windows.' 'DarkGreen' }
+        if ($want) { Log 'Đã bật: QLBH Manager sẽ tự mở và hiện cửa sổ mỗi khi đăng nhập Windows.' 'DarkGreen' } else { Log 'Đã tắt: QLBH Manager sẽ không tự mở cùng Windows.' 'DarkGreen' }
     } catch {
         $script:El.chkAutoWin.IsChecked = -not $want
         Log ('Không đổi được tự chạy cùng Windows: ' + $_.Exception.Message) 'Firebrick'
@@ -1243,11 +1239,11 @@ $win.Add_Loaded({
     $script:StatusWorker = New-Worker 'try { [void](Ensure-QlbhHelper) } catch { Log (''Lỗi tự cài trợ giúp: '' + $_.Exception.Message) ''Firebrick'' }; while ($Sync.Run) { try { $ex = $Sync.Explicit; $Sync.Explicit = $false; if ($ex) { $Sync.Checking = $true }; $Sync.Status = Get-StatusSnapshot; $Sync.Checking = $false } catch { $Sync.Checking = $false; $m = $_.Exception.Message; if ($m -ne $script:LastStatusErr) { $script:LastStatusErr = $m; Log (''Lỗi cập nhật trạng thái: '' + $m) ''Firebrick'' } }; for ($i = 0; $i -lt 20 -and $Sync.Run -and -not $Sync.Refresh; $i++) { Start-Sleep -Milliseconds 250 }; $Sync.Refresh = $false }'
     $uiTimer.Start()
     if ($script:Background) {
-        Hide-ToTray
-        $wa = [System.Windows.SystemParameters]::WorkArea
-        $script:win.Left = $wa.Left + [Math]::Max(0, ($wa.Width - $script:win.ActualWidth) / 2)
-        $script:win.Top = $wa.Top + [Math]::Max(0, ($wa.Height - $script:win.ActualHeight) / 2)
-        $script:win.ShowInTaskbar = $true; $script:win.ShowActivated = $true
+        # Do Windows tự mở lúc đăng nhập: luôn HIỆN cửa sổ (không ẩn xuống khay) để người dùng quản lý được ngay.
+        # Topmost chớp một lần để cửa sổ nổi lên trên các ứng dụng khác khi desktop vừa nạp xong.
+        $script:win.ShowInTaskbar = $true
+        $script:win.WindowState = 'Normal'
+        $script:win.Topmost = $true; [void] $script:win.Activate(); $script:win.Topmost = $false
     }
 })
 

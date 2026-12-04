@@ -88,10 +88,10 @@ const maskCccd = (value) => {
             </div>
         </div>
 
-        <template #footer>
+        <template v-if="many" #footer>
             <div class="flex justify-end">
                 <button type="button" class="rounded-lg px-4 py-2 text-sm font-semibold text-slate-500 hover:bg-white hover:text-slate-700" @click="emit('dismiss-all')">
-                    {{ many ? 'Không ai cả' : 'Đóng' }}
+                    Không ai cả
                 </button>
             </div>
         </template>

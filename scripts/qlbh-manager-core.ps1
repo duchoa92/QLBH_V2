@@ -564,6 +564,11 @@ function Invoke-InstallWeb([int] $Port = 8080, [bool] $Production = $false) {
     if ($Production) { $a += '-InstallStartupTask'; $a += '-Production' }
     Log "Cài / cập nhật FrankenPHP (cổng $Port) - tiến trình hiện bên dưới, vui lòng chờ ..." 'Black'
     $code = Invoke-ScriptLogged (Join-Path $script:Root 'scripts\install-windows-frankenphp.ps1') $a
+    # Không tích "Chạy thật" thì web không được tự chạy cùng Windows: gỡ tác vụ khởi động đã tạo ở lần cài production trước.
+    if ($code -eq 0 -and -not $Production -and (Get-ScheduledTask -TaskName $script:WebTask -ErrorAction SilentlyContinue)) {
+        try { Unregister-ScheduledTask -TaskName $script:WebTask -Confirm:$false -ErrorAction Stop; Log 'Đã gỡ tác vụ tự chạy web cùng Windows (bạn không tích Chạy thật).' 'DarkGreen' }
+        catch { Log ('Không gỡ được tác vụ tự chạy web cùng Windows: ' + $_.Exception.Message) 'Firebrick' }
+    }
     if ($code -eq 0) { Log 'Cài web xong.' 'DarkGreen'; Clear-Comp 'web' } else { Fail-Comp 'web' "Cài web thất bại (mã lỗi $code). Bấm vào dòng này để xem chi tiết." }
     Request-Refresh
 }

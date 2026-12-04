@@ -108,7 +108,6 @@ const exportFile = async () => {
             </label>
 
             <div class="flex justify-end gap-2 border-t pt-3">
-                <button @click="closeModal()" class="rounded-lg border px-4 py-2 text-slate-600 hover:bg-slate-50">Đóng</button>
 
                 <button
                     @click="exportFile"

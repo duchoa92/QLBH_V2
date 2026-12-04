@@ -499,7 +499,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onLightboxKey, true)
                         <Trash2 class="h-3.5 w-3.5" />
                         Xóa phiếu
                     </button>
-                    <button type="button" class="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-200/70" @click="emit('close')">Đóng</button>
                     <button
                         v-if="canPrint"
                         type="button"

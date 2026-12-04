@@ -713,6 +713,13 @@ summary,
 .side-power-menu button { display: flex; width: 100%; align-items: center; gap: .625rem; border-radius: .5rem; padding: .5rem .75rem; text-align: left; font-size: .75rem; font-weight: 600; color: rgb(226 232 240); transition: background .15s, color .15s; }
 .side-power-menu button:hover { background: rgb(255 255 255 / .1); color: #fff; }
 .side-power-menu button.is-danger:hover { background: rgb(244 63 94 / .2); color: rgb(251 113 133); }
+/* Chân thanh bên: chỉ icon, nguồn + avatar cùng một hàng (thu gọn thì xếp dọc vì không đủ chỗ) */
+.side-util-row { flex-direction: row; align-items: center; gap: .5rem; }
+.side-util-row.is-collapsed { flex-direction: column; }
+.side-util-row .side-util { width: 2.5rem; height: 2.5rem; flex: none; justify-content: center; padding: 0; }
+.side-util--user { height: 2.5rem; }
+.side-avatar { display: flex; height: 2rem; width: 2rem; flex-shrink: 0; align-items: center; justify-content: center; overflow: hidden; border-radius: .5rem; background: #164e63; color: #fff; font-size: .75rem; font-weight: 900; }
+.side-account-head { padding: .5rem .75rem; margin-bottom: .125rem; border-bottom: 1px solid rgb(255 255 255 / .1); max-width: 14rem; }
 
 /* ---- Điện thoại / máy tính bảng: thanh tìm kiếm + nút của bảng trượt theo trang ---- */
 @media (max-width: 1023px) { .app-sticky-toolbar { position: static !important; } }
