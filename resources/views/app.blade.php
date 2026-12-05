@@ -4,7 +4,7 @@
         <meta name="theme-color" content="#4f46e5">
         <link rel="manifest" href="{{ asset('manifest.webmanifest') }}">
         <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
         <!-- Thêm vào Màn hình chính (iPhone/Android) sẽ chạy toàn màn hình, không còn thanh địa chỉ -->
         <meta name="apple-mobile-web-app-capable" content="yes">
         <meta name="mobile-web-app-capable" content="yes">

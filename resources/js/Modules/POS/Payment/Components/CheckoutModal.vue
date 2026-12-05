@@ -33,8 +33,7 @@ const paymentMethod = ref('cash')
 const mixedPayment = ref(false)
 const paidAmount = ref('')
 const cashReceivedAmount = ref(0)
-const bankReceivedAmount = ref('')
-const autoFillFullPayment = ref(false)
+const qrPaymentSection = ref(null)
 const note = ref('')
 const payOldDebt = ref(false)
 const bankIntent = ref(null)
@@ -43,7 +42,6 @@ const bankError = ref('')
 const bankStarting = ref(false)
 const bankManualFallback = ref(false)
 const bankCartSnapshot = ref('')
-const qrPaymentSection = ref(null)
 let bankPollTimer = null
 let initializingPaymentFields = false
 
@@ -110,23 +108,8 @@ watch(paymentMethod, () => {
     if (initializingPaymentFields) return
     paidAmount.value = ''
     cashReceivedAmount.value = 0
-    bankReceivedAmount.value = ''
-    autoFillFullPayment.value = false
     mixedPayment.value = false
 })
-watch(paymentMethod, async method => {
-    if (method !== 'bank') return
-    await nextTick()
-    requestAnimationFrame(() => qrPaymentSection.value?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
-})
-watch(mixedPayment, async enabled => {
-    if (initializingPaymentFields) return
-    if (!enabled) return
-    paidAmount.value = ''
-    await nextTick()
-    requestAnimationFrame(() => qrPaymentSection.value?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
-})
-
 const totalNeedToPay = computed(() => {
     const debt = payOldDebt.value
         ? Number(props.selectedCustomer?.debt_balance || 0)
@@ -141,18 +124,24 @@ const transferAmount = computed(() => {
     const payableNow = props.editMode ? Math.max(0, total - previouslyPaidAmount.value) : total
     const defaultAmount = mixedPayment.value ? Math.max(0, payableNow - Number(cashReceivedAmount.value || 0)) : payableNow
     const enteredAmount = paidAmount.value === '' || paidAmount.value === null ? defaultAmount : Number(paidAmount.value || 0)
-    return Math.min(payableNow, Math.max(0, enteredAmount))
+    return Math.max(0, enteredAmount)
 })
 
-// QR amount is the requested amount. This field captures what the customer
-// actually transferred so manual payments can record an overpayment.
+// Số tiền ở khung QR chính là số tiền khách chuyển (sửa tự do, không giới hạn mức);
+// phần thừa/thiếu so với tổng cần thu được tính dựa trên số này.
 const actualBankReceivedAmount = computed(() => {
     if (!usesBankPayment.value) return 0
     if (autoBankTracking.value && bankIntent.value) return Number(bankStatus.value?.received_amount || 0)
-    return bankReceivedAmount.value === '' || bankReceivedAmount.value === null
-        ? (props.editMode ? 0 : transferAmount.value)
-        : Number(bankReceivedAmount.value || 0)
+    return transferAmount.value
 })
+
+const fullPaymentAmount = computed(() => props.editMode ? remainingToCollect.value : totalNeedToPay.value)
+// Tiền mặt/thẻ (không kết hợp): chưa chạm vào ô = khách đưa đủ; đã sửa/xóa = đúng số trong ô.
+const effectiveCashPaid = computed(() => paidAmount.value === '' || paidAmount.value === null
+    ? Math.max(0, Math.round(fullPaymentAmount.value))
+    : Number(paidAmount.value || 0))
+// Ô hiển thị giá trị thật (mặc định = đủ tiền); xóa trống = 0 = ghi nợ phần còn thiếu.
+const cashFieldValue = computed(() => formatMoneyInput(mixedPayment.value ? cashReceivedAmount.value : effectiveCashPaid.value))
 
 const usesBankPayment = computed(() => paymentMethod.value === 'bank' || mixedPayment.value)
 const autoBankEnabled = computed(() => !props.editMode && usesBankPayment.value && Boolean(selectedBankAccount.value?.payment_auto_enabled))
@@ -163,7 +152,7 @@ const additionalPaidAmount = computed(() =>
         ? (autoBankTracking.value && bankIntent.value
             ? Number(bankStatus.value?.received_amount || 0) + (mixedPayment.value ? Number(cashReceivedAmount.value || 0) : 0)
             : actualBankReceivedAmount.value + (mixedPayment.value ? Number(cashReceivedAmount.value || 0) : 0))
-        : Number(paidAmount.value || 0)
+        : effectiveCashPaid.value
 )
 const effectivePaidAmount = computed(() => Number(props.editMode ? props.initialPayment.paid_amount || 0 : 0) + additionalPaidAmount.value)
 
@@ -173,28 +162,25 @@ const balanceAmount = computed(() => {
 
 const formatMoney = formatCurrency
 
+// Chạm vào ô tiền là chọn hết số hiện có để gõ đè ngay (setTimeout để iOS/Android không bỏ chọn sau khi focus).
+const selectAllOnFocus = (event) => {
+    const el = event.target
+    setTimeout(() => { try { el.select(); el.setSelectionRange(0, String(el.value).length) } catch { /* ignore */ } }, 0)
+}
+
 const handlePaidAmountInput = (event) => {
     paidAmount.value = parseMoneyInput(event.target.value)
-    autoFillFullPayment.value = false
 }
 
 const handleBankTransferAmountValue = (value) => {
-    const payableNow = props.editMode ? remainingToCollect.value : Math.max(0, Math.round(totalNeedToPay.value))
-    paidAmount.value = Math.min(Number(value || 0), payableNow)
-    autoFillFullPayment.value = false
+    paidAmount.value = Math.max(0, Number(value || 0))
 }
 
 const handleCashReceivedAmountInput = (event) => {
     cashReceivedAmount.value = parseMoneyInput(event.target.value)
-    autoFillFullPayment.value = false
     bankError.value = ''
 }
 
-const handleBankReceivedAmountInput = (event) => {
-    bankReceivedAmount.value = parseMoneyInput(event.target.value)
-    autoFillFullPayment.value = false
-    bankError.value = ''
-}
 
 const handleCashAmountInput = (event) => {
     if (mixedPayment.value) handleCashReceivedAmountInput(event)
@@ -204,29 +190,8 @@ const handleCashAmountInput = (event) => {
     }
 }
 
-const fullPaymentAmount = computed(() => props.editMode ? remainingToCollect.value : totalNeedToPay.value)
-const toggleFullPayment = (checked) => {
-    autoFillFullPayment.value = checked
-    if (!checked) return
-
-    const amount = Math.max(0, Math.round(fullPaymentAmount.value))
-    if (paymentMethod.value === 'bank') {
-        paidAmount.value = amount
-        bankReceivedAmount.value = amount
-        return
-    }
-    paidAmount.value = amount
-}
-
-watch(fullPaymentAmount, value => {
-    if (!autoFillFullPayment.value) return
-    const amount = Math.max(0, Math.round(value))
-    paidAmount.value = amount
-    if (paymentMethod.value === 'bank') bankReceivedAmount.value = amount
-})
-
 const enableRemainingQr = () => {
-    const cashAmount = mixedPayment.value ? Number(cashReceivedAmount.value || 0) : Number(paidAmount.value || 0)
+    const cashAmount = mixedPayment.value ? Number(cashReceivedAmount.value || 0) : effectiveCashPaid.value
     if (cashAmount <= 0) {
         bankError.value = 'Nhập số tiền mặt trước để tạo mã QR cho phần còn lại.'
         return
@@ -259,14 +224,11 @@ const resetPaymentFields = () => {
         paymentMethod.value = method === 'mixed' ? 'cash' : method
         paidAmount.value = ''
         cashReceivedAmount.value = 0
-        bankReceivedAmount.value = ''
-    autoFillFullPayment.value = false
-    } else {
+        } else {
         mixedPayment.value = false
         paidAmount.value = ''
         cashReceivedAmount.value = 0
-        bankReceivedAmount.value = ''
-    }
+        }
     note.value = ''
     payOldDebt.value = false
     bankStatus.value = null
@@ -309,6 +271,36 @@ const balanceStatus = computed(() => {
 const hasBankSettings = computed(() =>
     Boolean(selectedBankAccount.value?.bank_bin && selectedBankAccount.value?.bank_account)
 )
+
+let qrScrollPending = false
+let qrScrollTimer = null
+const scrollToQr = async () => {
+    qrScrollPending = true
+    await nextTick()
+    const go = () => {
+        if (!qrPaymentSection.value || !hasBankSettings.value) return false
+        qrPaymentSection.value.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        return true
+    }
+    requestAnimationFrame(() => {
+        if (go()) qrScrollPending = false
+        // Căn lại sau khi bố cục ổn định (ảnh QR, tài khoản ngân hàng vừa tải xong)
+        clearTimeout(qrScrollTimer)
+        qrScrollTimer = setTimeout(go, 400)
+    })
+}
+// Cài đặt ngân hàng tải chậm lần đầu: có dữ liệu thì trượt tiếp
+watch(() => hasBankSettings.value, ready => { if (ready && qrScrollPending && usesBankPayment.value) scrollToQr() })
+watch(paymentMethod, method => {
+    if (method === 'bank') scrollToQr()
+})
+watch(mixedPayment, enabled => {
+    if (initializingPaymentFields) return
+    if (!enabled) return
+    paidAmount.value = ''
+    scrollToQr()
+})
+onBeforeUnmount(() => clearTimeout(qrScrollTimer))
 
 const transferDescription = computed(() =>
     autoBankEnabled.value || selectedBankAccount.value?.transfer_content_mode === 'invoice'
@@ -411,7 +403,7 @@ const submit = () => {
     const previousBank = props.editMode ? Number(props.initialPayment.bank_received_amount || 0) : 0
     const receivedCash = mixedPayment.value
         ? Number(cashReceivedAmount.value || 0)
-        : (paymentMethod.value === 'cash' ? Number(paidAmount.value || 0) : 0)
+        : (paymentMethod.value === 'cash' ? effectiveCashPaid.value : 0)
     const receivedBank = usesBankPayment.value ? actualBankReceivedAmount.value : 0
     const totalCashReceived = previousCash + receivedCash
     const totalBankReceived = previousBank + receivedBank
@@ -467,7 +459,7 @@ const submit = () => {
             </div>
 
             <!-- BODY -->
-            <div class="flex-1 space-y-4 overflow-y-auto p-6 custom-scrollbar">
+            <div class="flex-1 space-y-4 overflow-y-auto p-6 custom-scrollbar overflow-x-hidden [overscroll-behavior-x:none] [touch-action:pan-y]">
 
                 <slot name="notice" />
 
@@ -475,16 +467,6 @@ const submit = () => {
                 <div>
                     <PaymentMethodSelect v-model="paymentMethod" :disabled="Boolean(bankIntent)" />
                 </div>
-                <label v-if="!mixedPayment" class="-mt-2 inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-600">
-                    <input
-                        :checked="autoFillFullPayment"
-                        type="checkbox"
-                        class="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                        :disabled="Boolean(bankIntent)"
-                        @change="toggleFullPayment($event.target.checked)"
-                    />
-                    Đưa đủ <span class="text-blue-600">{{ formatMoney(fullPaymentAmount) }}</span>
-                </label>
                 <p v-if="editMode" class="-mt-2 rounded-lg border border-blue-100 bg-blue-50/70 px-3 py-2 text-[11px] leading-relaxed text-blue-800">
                     <template v-if="previouslyPaidAmount > totalNeedToPay">Đơn cũ đã thanh toán {{ formatMoney(previouslyPaidAmount) }}. Cần trả lại khách {{ formatMoney(previouslyPaidAmount - totalNeedToPay) }} tiền thừa.</template>
                     <template v-else-if="remainingToCollect > 0">Đơn cũ đã thanh toán {{ formatMoney(previouslyPaidAmount) }}. Chỉ nhập khoản thu thêm; phần còn thiếu chưa thu sẽ được ghi vào công nợ của khách.</template>
@@ -494,27 +476,34 @@ const submit = () => {
                 <!-- SỐ TIỀN MẶT KHÁCH ĐƯA VÀ NÚT TẠO QR PHẦN CÒN LẠI -->
                 <div v-if="paymentMethod === 'cash' || paymentMethod === 'card'">
                     <div class="relative">
-                        <FloatingInput
-                            :model-value="formatMoneyInput(mixedPayment ? cashReceivedAmount : paidAmount)"
-                            @input="handleCashAmountInput"
-                            type="text"
-                            inputmode="numeric"
-                            :disabled="Boolean(bankIntent)"
-                            :label="editMode ? (paymentMethod === 'card' ? 'Tiền thẻ thu thêm' : 'Khách đưa') : 'Số tiền khách đưa'"
-                            :input-class="paymentMethod === 'cash' ? 'pr-36' : ''"
-                        />
+                        <label for="checkout-cash-amount" class="block text-xs font-semibold text-slate-600">
+                            {{ editMode ? (paymentMethod === 'card' ? 'Tiền thẻ thu thêm' : 'Khách đưa') : 'Số tiền khách đưa' }}
+                            <input
+                                id="checkout-cash-amount"
+                                :value="cashFieldValue"
+                                type="text"
+                                inputmode="numeric"
+                                autocomplete="off"
+                                :placeholder="'0'"
+                                :disabled="Boolean(bankIntent)"
+                                class="mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100"
+                                :class="paymentMethod === 'cash' ? 'pr-36' : ''"
+                                @focus="selectAllOnFocus"
+                                @input="handleCashAmountInput"
+                            />
+                        </label>
                         <button
                             v-if="paymentMethod === 'cash' && !mixedPayment"
                             type="button"
                             :disabled="Boolean(bankIntent)"
-                            class="absolute right-1 top-1.5 rounded-md bg-blue-50 px-2 py-1.5 text-[10px] font-bold leading-tight text-blue-700 hover:bg-blue-100"
+                            class="absolute bottom-1.5 right-1.5 rounded-md bg-blue-50 px-2 py-1.5 text-[10px] font-bold leading-tight text-blue-700 hover:bg-blue-100"
                             @click="enableRemainingQr"
                         >Tạo QR phần còn lại</button>
                         <button
                             v-else-if="paymentMethod === 'cash'"
                             type="button"
                             :disabled="Boolean(bankIntent)"
-                            class="absolute right-1 top-1.5 rounded-md bg-slate-100 px-2 py-1.5 text-[10px] font-bold leading-tight text-slate-700 hover:bg-slate-200"
+                            class="absolute bottom-1.5 right-1.5 rounded-md bg-slate-100 px-2 py-1.5 text-[10px] font-bold leading-tight text-slate-700 hover:bg-slate-200"
                             @click="disableRemainingQr"
                         >Chỉ nhận tiền mặt</button>
                     </div>
@@ -558,19 +547,11 @@ const submit = () => {
                     </div>
 
                     <div
-                        v-else-if="!autoBankTracking"
+                        v-else-if="!editMode && (bankManualFallback || !hasBankSettings)"
                         class="rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-center text-xs font-semibold text-amber-800"
                     >
-                        <template v-if="editMode">Thanh toán sẽ được ghi nhận vào hóa đơn sau khi xác nhận.</template>
-                        <template v-else-if="bankManualFallback">Không kết nối được dịch vụ đối soát. Bạn vẫn có thể nhập số tiền nhận và xác nhận thanh toán thủ công.</template>
-                        <template v-else-if="!hasBankSettings">Chưa cấu hình tài khoản ngân hàng trong Cài đặt. Bạn vẫn có thể nhập số tiền nhận và xác nhận thủ công.</template>
-                        <template v-else-if="selectedBankAccount?.payment_provider === 'apipay'">
-                            ApiPay chưa đủ cấu hình. Hãy kiểm tra Bank Account Public ID, API keys và Webhook signing secret trong Cài đặt.
-                        </template>
-                        <template v-else-if="selectedBankAccount?.payment_provider === 'sepay'">
-                            Tự đối soát SePay chưa bật. Hãy nhập API Key hoặc webhook secret cho tài khoản này trong Cài đặt.
-                        </template>
-                        <template v-else>Chưa chọn dịch vụ tự đối soát cho tài khoản này trong Cài đặt.</template>
+                        <template v-if="bankManualFallback">Không kết nối được dịch vụ đối soát. Bạn vẫn có thể nhập số tiền nhận và xác nhận thanh toán thủ công.</template>
+                        <template v-else>Chưa cấu hình tài khoản ngân hàng trong Cài đặt. Bạn vẫn có thể nhập số tiền nhận và xác nhận thủ công.</template>
                     </div>
                 </div>
 
@@ -587,24 +568,6 @@ const submit = () => {
                         />
                         <span>Cộng gộp nợ cũ ({{ formatMoney(selectedCustomer.debt_balance) }})</span>
                     </label>
-                </div>
-
-                <!-- Số tiền thực nhận từ chuyển khoản, cho phép ghi nhận tiền chuyển thừa -->
-                <div v-if="usesBankPayment">
-                    <p v-if="mixedPayment" class="mt-1 text-xs text-slate-600">Tổng nhận: {{ formatMoney(effectivePaidAmount) }} / {{ formatMoney(totalNeedToPay) }}</p>
-                    <p v-if="bankError" class="mt-1 text-xs font-semibold text-rose-600">{{ bankError }}</p>
-                </div>
-
-                <div v-if="usesBankPayment && !autoBankTracking && (!editMode || remainingToCollect > 0)" class="relative">
-                    <FloatingInput
-                        :model-value="formatMoneyInput(actualBankReceivedAmount)"
-                        @input="handleBankReceivedAmountInput"
-                        type="text"
-                        inputmode="numeric"
-                        :disabled="Boolean(bankIntent)"
-                            :label="editMode ? 'Khách chuyển' : 'Số tiền khách chuyển khoản'"
-                    />
-                    <p class="mt-1 text-[11px] text-slate-500">{{ editMode ? 'QR chỉ tạo phần còn thiếu sau khi trừ khoản đã nhận trước đó. Nhập đúng số tiền chuyển khoản vừa nhận.' : 'Nhập số tiền thực nhận để tính chính xác tiền thừa hoặc còn thiếu.' }}</p>
                 </div>
 
                 <!-- GHI CHÚ -->

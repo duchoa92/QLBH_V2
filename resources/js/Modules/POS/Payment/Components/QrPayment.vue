@@ -43,8 +43,10 @@ const beginEditAmount = async () => {
     editingAmount.value = true
     editedAmount.value = String(Math.round(Number(props.amount || 0)))
     await nextTick()
-    amountInput.value?.focus()
-    amountInput.value?.select()
+    const el = amountInput.value
+    el?.focus()
+    // setTimeout để iOS/Android không bỏ chọn sau khi focus
+    setTimeout(() => { try { el?.select(); el?.setSelectionRange(0, String(el.value).length) } catch { /* ignore */ } }, 0)
 }
 
 const updateAmount = event => {
@@ -85,15 +87,15 @@ const qrImage = computed(() => {
             <span class="text-xs font-bold uppercase tracking-wide text-emerald-800">Quét mã thanh toán</span>
         </div>
 
-        <div class="mx-auto w-fit rounded-xl border border-white bg-white p-1.5 shadow-sm ring-1 ring-emerald-900/5" :class="compact ? '' : 'rounded-[1.35rem] p-2.5 shadow-[0_12px_35px_-18px_rgba(15,118,110,0.42)] sm:p-3'">
+        <div class="mx-auto w-full max-w-fit rounded-xl border border-white bg-white p-1.5 shadow-sm ring-1 ring-emerald-900/5" :class="compact ? '' : 'rounded-[1.35rem] p-2.5 shadow-[0_12px_35px_-18px_rgba(15,118,110,0.42)] sm:p-3'">
             <img
                 v-if="qrImage"
                 :src="qrImage"
                 alt="VietQR Payment"
                 class="max-w-full rounded-lg object-contain"
-                :class="compact ? 'aspect-square h-[132px] w-[132px]' : 'aspect-square h-64 w-64 rounded-xl sm:h-72 sm:w-72'"
+                :class="compact ? 'aspect-square h-[132px] w-[132px]' : 'aspect-square h-auto w-full max-w-[16rem] rounded-xl sm:max-w-[18rem]'"
             />
-            <p v-else class="px-3 text-sm font-semibold text-rose-600" :class="compact ? 'flex aspect-square h-[132px] w-[132px] items-center text-[10px]' : 'w-64 py-8 sm:w-72'">
+            <p v-else class="px-3 text-sm font-semibold text-rose-600" :class="compact ? 'flex aspect-square h-[132px] w-[132px] items-center text-[10px]' : 'w-full max-w-[16rem] py-8 sm:max-w-[18rem]'">
                 BIN cần đủ 6 chữ số; mã tài khoản chỉ gồm chữ và số (tối đa 50 ký tự).
             </p>
         </div>
@@ -126,7 +128,7 @@ const qrImage = computed(() => {
             <div v-else class="mt-1 inline-flex items-baseline gap-1 rounded-full border border-emerald-100 bg-white/85 font-black tracking-tight text-emerald-800 shadow-sm" :class="compact ? 'px-3 py-1 text-sm' : 'px-4 py-1.5 text-xl'">
                 {{ $money(amount) }}
             </div>
-            <p v-if="editable && !compact" class="mt-1 text-[11px] text-slate-500">Nhấn vào số tiền để chỉnh sửa</p>
+            <p v-if="editable && !compact" class="mt-1 text-[11px] text-slate-500">Nhấn vào số tiền để sửa theo số khách thực chuyển</p>
             <p v-if="compact" class="mt-1 text-[9px] leading-4 text-slate-500">Mở ứng dụng ngân hàng để quét mã</p>
             <a v-if="providerPaymentUrl" :href="providerPaymentUrl" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex text-xs font-semibold text-violet-700 underline">Mở trang thanh toán ApiPay</a>
         </div>

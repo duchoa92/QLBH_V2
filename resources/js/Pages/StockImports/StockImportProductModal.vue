@@ -73,11 +73,20 @@ const entryModal = ref({
 const entryError = ref('')
 const warrantyUnitOptions = WARRANTY_UNIT_OPTIONS_PLURAL
 
-// Camera quét IMEI dùng chung BarcodeCameraButton (chế độ quét liên tiếp).
+// Camera quét IMEI dùng chung BarcodeCameraButton: có ô "Quét nhiều sản phẩm" (bật = tự thêm từng mã, camera vẫn mở; tắt = quét 1 lần, chỉ điền vào ô IMEI rồi đóng camera).
 // Mỗi mã quét được (hoặc chọn từ danh sách nhiều mã trên khung quét) được thêm lần lượt, không chồng lệnh.
-const handleImeiScanned = (code) => {
+const handleImeiScanned = (code, options = {}) => {
     const value = String(code || '').trim()
     if (!value) return
+
+    // Quét 1 lần (không chọn "Quét nhiều"): chỉ điền vào ô IMEI, không tự thêm vào danh sách.
+    if (!options.multi) {
+        const modal = entryModal.value
+        if (modal.mode !== 'imei') return
+        modal.imei_input = value
+        entryError.value = ''
+        return
+    }
 
     imeiScanChain = imeiScanChain.then(async () => {
         const modal = entryModal.value
@@ -785,7 +794,7 @@ onBeforeUnmount(() => {
                             >IMEI / Serial</label>
                             <BarcodeCameraButton
                                 ref="imeiScannerRef"
-                                continuous
+                                multi-toggle
                                 class="absolute right-1 top-1 z-10"
                                 @scanned="handleImeiScanned"
                             />

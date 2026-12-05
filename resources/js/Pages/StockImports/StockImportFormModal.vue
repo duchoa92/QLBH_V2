@@ -287,10 +287,15 @@ const closeResultsOnOutsideClick = (event) => {
     }
 }
 
+const onWindowScroll = (event) => {
+    if (productSearchDropdownRef.value?.contains(event.target)) return
+    updateProductDropdownPosition()
+}
+
 onMounted(() => {
     document.addEventListener('pointerdown', closeResultsOnOutsideClick)
     window.addEventListener('resize', updateProductDropdownPosition)
-    window.addEventListener('scroll', updateProductDropdownPosition, true)
+    window.addEventListener('scroll', onWindowScroll, true)
 
     if (!props.initialImport && props.initialReplenishment?.items?.length) {
         hydrateReplenishmentDraft(props.initialReplenishment)
@@ -302,7 +307,7 @@ onBeforeUnmount(() => {
     clearTimeout(searchTimeout)
     document.removeEventListener('pointerdown', closeResultsOnOutsideClick)
     window.removeEventListener('resize', updateProductDropdownPosition)
-    window.removeEventListener('scroll', updateProductDropdownPosition, true)
+    window.removeEventListener('scroll', onWindowScroll, true)
 })
 
 /*
@@ -1418,7 +1423,8 @@ const confirm = (payment = {}) => {
                             v-if="showResults"
                             ref="productSearchDropdownRef"
                             :style="productDropdownStyle"
-                            class="z-[1200] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-2xl custom-scrollbar"
+                            data-allow-touch-scroll
+                            class="z-[1200] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white shadow-2xl custom-scrollbar [-webkit-overflow-scrolling:touch]"
                         >
                             <div v-if="searching" class="px-4 py-4 text-center text-sm text-slate-500">
                                 Đang tìm sản phẩm...

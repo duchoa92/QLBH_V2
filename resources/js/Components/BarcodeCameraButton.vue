@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { scanImageData } from '@undecaf/zbar-wasm'
 import { Camera, CameraOff, Flashlight, FlashlightOff } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
@@ -8,9 +8,15 @@ import { ensureZbarModule } from '@/utils/zbarSetup'
 defineOptions({ inheritAttrs: false })
 
 // continuous: quét liên tiếp nhiều mã (vd nhập danh sách IMEI) - quét xong KHÔNG đóng khung, mỗi mã phát ra một sự kiện 'scanned'.
+// multiToggle: hiện ô chọn "Quét nhiều sản phẩm" ngay trong khung quét.
+//   - Bật : quét xong tự thêm, camera vẫn mở để quét tiếp (như continuous).
+//   - Tắt : chỉ quét 1 mã, thêm xong tự đóng camera.
 const props = defineProps({
     continuous: { type: Boolean, default: false },
+    multiToggle: { type: Boolean, default: false },
 })
+const multiScan = ref(false)
+const isContinuous = computed(() => props.multiToggle ? multiScan.value : props.continuous)
 
 // Chỉ cấu hình ZBar một lần cho cả ứng dụng; gọi lại setModuleArgs mỗi khi chuyển trang sẽ đặt lại bộ giải mã.
 ensureZbarModule()
@@ -47,6 +53,8 @@ let collectTimer = null
 let seenCounts = new Map()
 const acceptedCodes = new Set()
 let scanSession = 0
+// Đang mở camera hệ thống (nút Chụp ảnh) hoặc thư viện ảnh: khi quay lại trang cần khôi phục bố cục + camera quét.
+let pickerOpen = false
 
 const withTimeout = (promise, message, timeout = 15000) => {
     let timer
@@ -94,19 +102,19 @@ const beep = () => {
 const signalScanned = (code) => {
     beep()
     try { navigator.vibrate?.(80) } catch (_) { /* iOS không hỗ trợ rung */ }
-    toast.success(`Đã quét: ${code}`, { id: 'barcode-scanned', duration: 2500 })
+    if (!props.multiToggle) toast.success(`Đã quét: ${code}`, { id: 'barcode-scanned', duration: 2500 })
 }
 
 const acceptResult = (result, session) => {
     const code = result?.getText?.().trim()
     if (!code || session !== scanSession || !open.value) return
-    if (!props.continuous) {
+    if (!isContinuous.value) {
         stop()
         open.value = false
     }
     signalScanned(code)
-    emit('scanned', code)
-    if (props.continuous) {
+    emit('scanned', code, { multi: isContinuous.value })
+    if (isContinuous.value) {
         acceptedCodes.add(code)
         pendingCodes.value = pendingCodes.value.filter(item => item !== code)
     }
@@ -284,6 +292,14 @@ const openPreferredCamera = async () => {
     if (cameraWasManuallySelected.value && selectedCameraId.value) {
         return navigator.mediaDevices.getUserMedia(cameraConstraints(selectedCameraId.value))
     }
+    // Camera đã dùng thành công ở lần trước: mở thẳng bằng 1 lần xin camera duy nhất (đỡ hiện lại thông báo của trình duyệt).
+    if (window.__barcodeCameraId) {
+        try {
+            return await navigator.mediaDevices.getUserMedia(cameraConstraints(window.__barcodeCameraId))
+        } catch (_) {
+            window.__barcodeCameraId = ''
+        }
+    }
 
     let stream = await navigator.mediaDevices.getUserMedia(cameraConstraints())
     if (!navigator.mediaDevices?.enumerateDevices) return stream
@@ -348,6 +364,7 @@ const loadCameraSources = async (activeTrack) => {
         const activeId = activeTrack?.getSettings?.().deviceId
         if (activeId && cameraSources.value.some(camera => camera.deviceId === activeId)) {
             selectedCameraId.value = activeId
+            window.__barcodeCameraId = activeId
         }
     } catch (_) {
         cameraSources.value = []
@@ -409,7 +426,33 @@ const toggleTorch = async () => {
     }
 }
 
+// iOS/Android đôi khi để trang bị thu nhỏ nhẹ và đơ cảm ứng sau khi thoát camera hệ thống.
+// Ép viewport về 1x rồi trả lại meta gốc để trình duyệt tính lại bố cục.
+const nudgeViewport = () => {
+    const meta = document.querySelector('meta[name="viewport"]')
+    if (!meta) return
+    const content = meta.getAttribute('content') || 'width=device-width, initial-scale=1'
+    meta.setAttribute('content', `${content.replace(/,?\s*minimum-scale\s*=\s*[^,]*/gi, '')}, minimum-scale=1`)
+    window.requestAnimationFrame(() => window.setTimeout(() => meta.setAttribute('content', content), 150))
+}
+
+const markPickerOpen = () => { pickerOpen = true }
+
+const recoverAfterPicker = () => {
+    if (!pickerOpen) return
+    pickerOpen = false
+    blurFileInput()
+    nudgeViewport()
+    window.scrollTo(window.scrollX, window.scrollY)
+    window.dispatchEvent(new Event('resize'))
+    // Không phụ thuộc sự kiện "cancel" (nhiều trình duyệt không bắn): tự mở lại camera quét nếu chưa đọc ảnh nào.
+    setTimeout(() => {
+        if (open.value && !scanning.value && !readingPhoto.value) start()
+    }, 700)
+}
+
 const openPhoneCamera = () => {
+    pickerOpen = true
     prepareFeedback()
     error.value = ''
     stop()
@@ -421,9 +464,20 @@ const handlePickerCancel = () => {
     }, 250)
 }
 
+const blurFileInput = () => {
+    const active = document.activeElement
+    if (active instanceof HTMLInputElement && active.type === 'file') active.blur()
+}
+
 const readCapturedPhoto = async (event) => {
     const file = event.target.files?.[0]
     event.target.value = ''
+    // Ô chọn tệp không được giữ focus sau khi chọn/hủy: nếu giữ, trang tưởng bàn phím đang mở và co khung quét lại.
+    try { event.target.blur() } catch (_) { /* ignore */ }
+    if (pickerOpen) {
+        pickerOpen = false
+        nudgeViewport()
+    }
     if (!file) {
         if (event.target === photoInput.value) handlePickerCancel()
         return
@@ -515,6 +569,12 @@ const readCapturedPhoto = async (event) => {
         URL.revokeObjectURL(imageUrl)
         readingPhoto.value = false
     }
+}
+
+// Bấm nút camera = mở mới: luôn bắt đầu ở chế độ quét 1 lần (không nhớ lựa chọn lần trước).
+const openFromButton = () => {
+    multiScan.value = false
+    start()
 }
 
 const start = async (allowRetry = true) => {
@@ -638,6 +698,8 @@ const handleVisibilityChange = () => {
     } else if (resumeWhenVisible) {
         resumeWhenVisible = false
         if (open.value && !scanning.value) start()
+    } else {
+        recoverAfterPicker()
     }
 }
 const handlePageHide = () => {
@@ -648,11 +710,15 @@ const handlePageHide = () => {
 onMounted(() => {
     document.addEventListener('visibilitychange', handleVisibilityChange)
     window.addEventListener('pagehide', handlePageHide)
+    window.addEventListener('pageshow', recoverAfterPicker)
+    window.addEventListener('focus', recoverAfterPicker)
 })
 
 onBeforeUnmount(() => {
     document.removeEventListener('visibilitychange', handleVisibilityChange)
     window.removeEventListener('pagehide', handlePageHide)
+    window.removeEventListener('pageshow', recoverAfterPicker)
+    window.removeEventListener('focus', recoverAfterPicker)
     stop()
 })
 
@@ -660,7 +726,7 @@ defineExpose({ start, close })
 </script>
 
 <template>
-    <button v-bind="$attrs" type="button" class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border-0 bg-transparent text-slate-400 hover:bg-slate-100 hover:text-slate-600" title="Quét mã bằng camera" aria-label="Quét mã bằng camera" @click="start">
+    <button v-bind="$attrs" type="button" class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border-0 bg-transparent text-slate-400 hover:bg-slate-100 hover:text-slate-600" title="Quét mã bằng camera" aria-label="Quét mã bằng camera" @click="openFromButton">
         <Camera class="h-3.5 w-3.5" />
     </button>
     <Teleport to="body">
@@ -671,6 +737,13 @@ defineExpose({ start, close })
                     <button type="button" class="inline-flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-slate-600 hover:bg-slate-100" title="Tắt camera" aria-label="Tắt camera và đóng cửa sổ quét" @click="close"><CameraOff class="h-4 w-4" /><span>Tắt camera</span></button>
                 </header>
                 <div class="p-3 sm:p-4">
+                    <label v-if="multiToggle" class="mb-3 flex cursor-pointer items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2.5">
+                        <input v-model="multiScan" type="checkbox" class="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300 accent-emerald-600" />
+                        <span class="min-w-0 text-sm">
+                            <span class="block font-semibold text-slate-800">Quét nhiều sản phẩm</span>
+                            <span class="block text-xs text-slate-500">{{ multiScan ? 'Quét xong tự thêm vào danh sách, camera vẫn mở để quét tiếp.' : 'Chỉ quét 1 lần: quét được sẽ tự thêm và đóng camera.' }}</span>
+                        </span>
+                    </label>
                     <div v-if="cameraReady && cameraSources.length > 1" class="mb-3">
                         <button type="button" class="text-sm text-slate-600 underline decoration-dotted underline-offset-4" :aria-expanded="cameraSourcePickerOpen" @click="cameraSourcePickerOpen = !cameraSourcePickerOpen">
                             Camera bị mờ? Chọn camera khác
@@ -688,7 +761,7 @@ defineExpose({ start, close })
                             </div>
                             <div class="mt-1.5 flex items-center justify-between gap-2 px-1">
                                 <button type="button" class="text-xs text-slate-200 underline decoration-dotted underline-offset-4" @click="clearCandidates">Bỏ qua</button>
-                                <button v-if="continuous" type="button" class="rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white" @click="acceptAllCandidates">Thêm tất cả ({{ pendingCodes.length }})</button>
+                                <button v-if="isContinuous" type="button" class="rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white" @click="acceptAllCandidates">Thêm tất cả ({{ pendingCodes.length }})</button>
                             </div>
                         </div>
                     </div>
@@ -711,7 +784,7 @@ defineExpose({ start, close })
                         </label>
                         <label class="relative inline-flex w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700">
                             Chọn ảnh trong máy
-                            <input ref="galleryInput" type="file" accept="image/*" aria-label="Chọn ảnh trong máy" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" @change="readCapturedPhoto" />
+                            <input ref="galleryInput" type="file" accept="image/*" aria-label="Chọn ảnh trong máy" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" @click="markPickerOpen" @change="readCapturedPhoto" />
                         </label>
                     </div>
                     <button v-if="error" type="button" class="mt-3 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white" @click="start">Thử lại</button>

@@ -21,7 +21,7 @@ export function installViewportFix() {
     if (viewportMeta) {
         const baseViewportContent = viewportMeta.getAttribute('content') || 'width=device-width, initial-scale=1'
         const lockedViewportContent = `${baseViewportContent.replace(/,?\s*(maximum-scale|user-scalable)\s*=\s*[^,]*/gi, '')}, maximum-scale=1`
-        const focusableField = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable="true"]'
+        const focusableField = 'input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable="true"]'
         let restoreTimer = 0
 
         // Ô nhập từ 16px trở lên thì iOS không tự phóng to, nên KHÔNG đổi meta viewport: mỗi lần đổi meta Safari tính lại bố cục
@@ -46,7 +46,7 @@ export function installViewportFix() {
     }
 
     const isEditable = el => el instanceof HTMLElement
-        && el.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable="true"]')
+        && el.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable="true"]')
     let frame = 0
     let lastH = -1
     let lastTop = -1
@@ -65,7 +65,7 @@ export function installViewportFix() {
         window.clearTimeout(revealTimer)
         revealTimer = window.setTimeout(() => {
             const field = document.activeElement
-            if (!(field instanceof HTMLElement) || !field.matches('input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable="true"]')) return
+            if (!(field instanceof HTMLElement) || !field.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), textarea, select, [contenteditable="true"]')) return
             if (!root.classList.contains('kb-open') || field === revealedField) return
             // Trang POS toàn màn hình là khung cố định: không cuộn trang để "đưa ô nhập ra giữa" (làm vỡ bố cục).
             if (root.classList.contains('pos-fullscreen') && !field.closest('[role="dialog"], .base-modal-sheet')) return
@@ -125,7 +125,7 @@ export function installViewportFix() {
     // Ô đang gõ không được nằm dưới bàn phím hay dưới thanh tiêu đề dính của modal: cuộn nó ra giữa vùng nhìn thấy.
     document.addEventListener('focusin', (event) => {
         const field = event.target
-        if (!(field instanceof HTMLElement) || !field.matches('input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable="true"]')) return
+        if (!(field instanceof HTMLElement) || !field.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), textarea, select, [contenteditable="true"]')) return
 
         revealFocusedField()
     })
