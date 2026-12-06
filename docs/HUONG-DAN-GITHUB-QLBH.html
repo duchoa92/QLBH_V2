@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hướng dẫn đưa QLBH lên GitHub và cài trên Ubuntu</title>
+<style>
+:root{--bg:#f6f8fa;--card:#fff;--text:#1f2328;--muted:#656d76;--line:#d0d7de;--accent:#0969da;--ok:#1a7f37;--bad:#cf222e;--warn:#9a6700;--code:#0d1117;--codefg:#e6edf3}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--card:#161b22;--text:#e6edf3;--muted:#8d96a0;--line:#30363d;--accent:#58a6ff;--ok:#3fb950;--bad:#ff7b72;--warn:#d29922;--code:#010409}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 "Segoe UI",system-ui,sans-serif}
+main{max-width:920px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:1.9rem;margin:.2em 0}
+h2{font-size:1.3rem;margin:0 0 .6em}
+.lead{color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin:18px 0}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.step{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.step b{display:inline-block;background:var(--accent);color:#fff;border-radius:50%;width:26px;height:26px;text-align:center;line-height:26px;margin-right:6px}
+table{width:100%;border-collapse:collapse;margin:8px 0;font-size:.95rem}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600}
+code{background:rgba(127,127,127,.18);padding:1px 6px;border-radius:5px;font:.9em Consolas,monospace}
+.pre{position:relative;margin:10px 0}
+pre{background:var(--code);color:var(--codefg);padding:14px 16px;border-radius:10px;overflow-x:auto;margin:0;font:13.5px/1.55 Consolas,monospace}
+.pre button{position:absolute;top:8px;right:8px;border:1px solid #444c56;background:#21262d;color:#e6edf3;border-radius:6px;padding:3px 10px;cursor:pointer;font-size:12px}
+.note{border-left:4px solid var(--warn);background:rgba(210,153,34,.12);padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0}
+.note.bad{border-color:var(--bad);background:rgba(207,34,46,.10)}
+.note.ok{border-color:var(--ok);background:rgba(26,127,55,.10)}
+.yes{color:var(--ok);font-weight:700}.no{color:var(--bad);font-weight:700}
+ul{padding-left:1.2em}li{margin:.2em 0}
+.btn{display:inline-block;background:var(--accent);color:#fff;border-radius:6px;padding:1px 9px;font-size:.9em;white-space:nowrap}
+</style>
+</head>
+<body>
+<main>
+<h1>Đưa QLBH lên GitHub và cài trên Ubuntu</h1>
+<p class="lead">Không chép mã nguồn qua mạng nội bộ nữa: máy Ubuntu tự tải mã từ GitHub. Mọi thao tác trên server làm bằng nút trong <b>QLBH Server Manager</b>.</p>
+
+<section>
+<h2>Tóm tắt 4 bước</h2>
+<div class="steps">
+<div class="step"><b>1</b> Trên Windows: chuẩn bị <code>.gitignore</code>, kiểm tra không lộ bí mật, rồi <code>git push</code> lên GitHub (kho <b>riêng tư</b>).</div>
+<div class="step"><b>2</b> Trong Manager: kết nối server, bấm <span class="btn">Bước 1: Tạo khóa</span> và dán khóa vào GitHub (chỉ một lần).</div>
+<div class="step"><b>3</b> Bấm <span class="btn">Bước 2: Cài mới QLBH từ GitHub</span>, rồi mở trang <code>/setup</code>.</div>
+<div class="step"><b>4</b> Về sau, mỗi lần sửa code: <code>git push</code> trên Windows, bấm <span class="btn">Cập nhật phiên bản mới</span> trong Manager.</div>
+</div>
+</section>
+
+<section>
+<h2>1. Thư mục và file nào đưa lên GitHub</h2>
+<table>
+<tr><th>Đưa lên</th><th>Ghi chú</th></tr>
+<tr><td><code>app/</code> <code>routes/</code> <code>config/</code> <code>lang/</code> <code>resources/</code></td><td>Mã nguồn Laravel + Vue</td></tr>
+<tr><td><code>database/migrations</code> <code>database/factories</code> (và <code>seeders</code> nếu có)</td><td>Cấu trúc database. Không đưa file <code>*.sqlite</code></td></tr>
+<tr><td><code>bootstrap/app.php</code> <code>bootstrap/providers.php</code></td><td>Không đưa <code>bootstrap/cache/*.php</code></td></tr>
+<tr><td><code>artisan</code> <code>composer.json</code> <code>composer.lock</code> <code>package.json</code> <code>package-lock.json</code></td><td>Bắt buộc có file <code>.lock</code> để server cài đúng phiên bản</td></tr>
+<tr><td><code>vite.config.js</code> <code>tailwind.config.js</code> <code>postcss.config.js</code> <code>jsconfig.json</code> <code>phpunit.xml</code> <code>tests/</code></td><td>Cấu hình build và kiểm thử</td></tr>
+<tr><td><code>public/</code>: <code>index.php</code> <code>.htaccess</code> <code>favicon.ico</code> <code>robots.txt</code> <code>manifest.webmanifest</code> <code>service-worker.js</code> <code>offline.html</code> <code>huong-dan.html</code> <code>setup.php</code> <code>models/human/</code> <code>certs/README.txt</code></td><td><code>models/human</code> (khoảng 9 MB) là model nhận diện chạy trên trình duyệt, cần có</td></tr>
+<tr><td><code>public/build/</code> (khoảng 5,5 MB)</td><td><b>Nên đưa lên</b> để server không phải cài Node và build (chậm, tốn RAM). Xem mục 5</td></tr>
+<tr><td><code>scripts/</code> <code>deploy/</code> <code>docs/</code></td><td>Script cài Ubuntu/Windows, cấu hình camera Docker, tài liệu</td></tr>
+<tr><td><code>camera-intelligence/</code>: <code>app</code> <code>tools</code> <code>tests</code> <code>Dockerfile</code> <code>requirements.txt</code> <code>config.example.yaml</code> <code>README.md</code> <code>run-windows.ps1</code></td><td>Dịch vụ AI nhận diện khuôn mặt (chỉ mã nguồn)</td></tr>
+<tr><td><code>.env.example</code> <code>.gitignore</code> <code>.gitattributes</code> <code>.editorconfig</code> <code>README.md</code></td><td>File cấu hình dự án</td></tr>
+<tr><td><code>QLBH-Manager.bat</code> <code>cai-tro-giup-windows.bat</code> <code>CAP-NHAT-MANAGER.txt</code> <code>TOM-TAT-DU-AN-DANG-SU-DUNG.md</code></td><td>File ở thư mục gốc dành cho bản Windows (kiểm tra nội dung trước khi đưa lên)</td></tr>
+</table>
+
+<h2 style="margin-top:1.2em">2. KHÔNG đưa lên GitHub</h2>
+<table>
+<tr><th>Không đưa</th><th>Lý do</th></tr>
+<tr><td><code>.env</code></td><td class="no">Chứa <code>APP_KEY</code>, mật khẩu database. Mỗi máy có <code>.env</code> riêng, script cài tự tạo trên server</td></tr>
+<tr><td><code>camera-intelligence/config.yaml</code></td><td class="no">Chứa <b>mật khẩu RTSP của camera</b> và camera key. Trên server do trang Cài đặt của website tạo</td></tr>
+<tr><td><code>camera-intelligence/models/</code></td><td>File model AI (YuNet, SFace). Khi chuyển máy hãy chép nguyên thư mục này từ máy cũ để các mẫu khuôn mặt đã đăng ký vẫn khớp</td></tr>
+<tr><td><code>deploy/camera-platform/mediamtx.yml</code> và <code>runtime/ffmpeg/</code></td><td>Sinh tự động, chứa địa chỉ camera riêng của từng máy</td></tr>
+<tr><td><code>vendor/</code> <code>node_modules/</code></td><td>Server tự cài bằng <code>composer install</code> / <code>npm ci</code></td></tr>
+<tr><td><code>storage/</code></td><td>Ảnh, log, file sao lưu: là dữ liệu của từng máy, không phải mã nguồn</td></tr>
+<tr><td><code>public/storage</code> <code>public/hot</code></td><td>Liên kết và file tạm sinh tự động</td></tr>
+<tr><td><code>public/certs/rootCA.*</code> <code>public/qlbh-lan-ca.*</code></td><td>Chứng chỉ HTTPS nội bộ, mỗi máy tự tạo lại khi cài</td></tr>
+<tr><td><code>bootstrap/cache/*.php</code></td><td>Cache sinh tự động; nếu đưa lên sẽ gây xung đột khi cập nhật</td></tr>
+<tr><td><code>dist/</code> <code>offline/</code> <code>QLBH.zip</code> <code>.idea/</code> <code>.vscode/</code></td><td>Gói cài đặt, file nén, cấu hình trình soạn thảo</td></tr>
+</table>
+<div class="note ok">Phần lớn các mục trên đã nằm sẵn trong <code>.gitignore</code> của dự án. Chỉ cần bổ sung vài dòng ở mục 3.</div>
+</section>
+
+<section>
+<h2>3. Đưa code lên GitHub từ Windows</h2>
+<p>Tạo một kho mới trên github.com, chọn <b>Private</b> (mã nguồn bán hàng không nên công khai), <b>không</b> tick thêm README hay .gitignore.</p>
+<p>Mở file <code>.gitignore</code> của dự án, thêm 3 dòng này vào cuối:</p>
+<div class="pre"><pre>/bootstrap/cache/*.php
+/public/certs/rootCA.*
+/storage/</pre></div>
+<p>Mở PowerShell trong thư mục dự án và chạy lần lượt:</p>
+<div class="pre"><pre>git init -b main
+git add .
+git ls-files .env camera-intelligence/config.yaml camera-intelligence/models deploy/camera-platform/mediamtx.yml vendor node_modules storage</pre></div>
+<div class="note bad"><b>Lệnh <code>git ls-files</code> ở trên phải không in ra gì cả.</b> Nếu có dòng nào hiện ra nghĩa là file bí mật hoặc file thừa đang bị đưa lên: chạy <code>git rm -r --cached &lt;đường dẫn&gt;</code> rồi kiểm tra lại.</div>
+<div class="pre"><pre>git status --short
+git commit -m "QLBH lan dau"
+git remote add origin git@github.com:TEN-CUA-BAN/QLBH.git
+git push -u origin main</pre></div>
+<p>Dùng địa chỉ dạng <code>git@github.com:...</code> cho kho riêng tư (khớp với khóa ở mục 4). Nếu push bằng HTTPS, Windows sẽ hiện cửa sổ đăng nhập GitHub.</p>
+<div class="note"><b>Về xuống dòng:</b> <code>install-ubuntu.sh</code> và <code>set-static-ip.sh</code> trong bản zip hiện đang dùng xuống dòng Windows (CRLF) nên sẽ lỗi trên Ubuntu. Dự án có <code>.gitattributes</code> ép LF khi commit, nhưng để chắc chắn hãy chạy thêm một lần: <code>git add --renormalize .</code> rồi commit. Manager cũng tự sửa lỗi này trước khi chạy script.</div>
+<div class="note bad"><b>Nếu lỡ đưa <code>.env</code> hoặc <code>config.yaml</code> lên GitHub:</b> xóa khỏi kho vẫn còn trong lịch sử. Hãy đổi mật khẩu camera, mật khẩu database, tạo <code>APP_KEY</code> mới, hoặc xóa kho rồi tạo lại.</div>
+</section>
+
+<section>
+<h2>4. Cài lần đầu trên Ubuntu bằng Manager</h2>
+<ol>
+<li>Mở <b>Chay_Ubuntu_Manager.bat</b>. Bấm <span class="btn">Tìm máy trong mạng</span>, bấm đúp vào IP máy Ubuntu, nhập tài khoản (nên là <code>root</code>) và mật khẩu, bấm <span class="btn">Kết nối</span>.</li>
+<li>Sang tab <b>Quản lý QLBH</b>, dán địa chỉ kho (ví dụ <code>git@github.com:ten/QLBH.git</code>) vào ô <i>Địa chỉ kho GitHub</i>.</li>
+<li><b>Kho riêng tư:</b> bấm <span class="btn">Bước 1: Tạo khóa truy cập</span>. Cửa sổ hiện ra có sẵn khóa công khai và hướng dẫn: vào kho trên GitHub → <b>Settings → Deploy keys → Add deploy key</b>, dán khóa, <b>không tick</b> "Allow write access". (Kho công khai thì bỏ qua bước này.)</li>
+<li>Chọn tuỳ chọn: giữ HTTPS bật (camera điện thoại bắt buộc HTTPS), bật/tắt camera, Tailscale nếu cần vào từ xa.</li>
+<li>Bấm <span class="btn">Bước 2: Cài mới QLBH từ GitHub</span>, đặt mật khẩu database (để trống thì tự tạo và chép vào clipboard). Chờ vài phút, theo dõi khung nhật ký bên dưới.</li>
+<li>Xong, Manager hỏi có mở trang <code>https://IP/setup</code> không: tạo tài khoản quản trị. Thông tin database nhập ở trang này: máy chủ <code>127.0.0.1</code>, tài khoản <code>qlbh</code>, mật khẩu vừa đặt.</li>
+<li>Nếu chuyển từ máy Windows sang: dùng tab <b>File trên server</b> chép thư mục <code>camera-intelligence/models</code> của máy cũ lên server, rồi bấm <span class="btn">Khởi động lại</span> ở khung Camera. Cấu hình camera Imou nhập lại trong trang Cài đặt của website.</li>
+</ol>
+<div class="note ok">Tab <b>Tổng quan</b> hiển thị đèn xanh/vàng/đỏ cho website, Nginx, PHP, database, cron, Docker, camera và AI cổng 9070. Cài xong nên bấm <span class="btn">Kiểm tra tổng thể</span> một lần.</div>
+</section>
+
+<section>
+<h2>5. Cập nhật mỗi khi sửa code</h2>
+<ol>
+<li>Trên Windows: <code>git add .</code>, <code>git commit -m "mô tả"</code>, <code>git push</code>.</li>
+<li>Trong Manager bấm <span class="btn">Cập nhật phiên bản mới</span>. Ứng dụng tự: sao lưu database, tải mã mới (<code>git pull</code>), cài thư viện, cập nhật database, xóa cache.</li>
+<li>Trên điện thoại/trình duyệt nhấn Ctrl+Shift+R để lấy giao diện mới.</li>
+</ol>
+<p><b>Giao diện (public/build):</b> trước khi push, chạy <code>npm run build</code> trên Windows để file giao diện mới được đưa lên cùng code. Khi đó server không cần Node, cập nhật nhanh. Nếu kho không có <code>public/build</code>, hãy tick ô <i>Build giao diện trên server</i> (mất 1 đến 5 phút và cần khoảng 1,5 GB RAM, thiếu thì script tự tạo swap).</p>
+<p><b>Đã sửa trực tiếp file trên server?</b> <code>git pull</code> sẽ báo xung đột. Hãy sửa code ở Windows rồi push, đừng sửa mã nguồn trên server (riêng <code>.env</code> và <code>config.yaml</code> không nằm trong Git nên sửa thoải mái).</p>
+</section>
+
+<section>
+<h2>6. Những file giữ riêng trên server</h2>
+<table>
+<tr><th>File/thư mục</th><th>Ai tạo</th><th>Cách sao lưu</th></tr>
+<tr><td><code>.env</code></td><td>Script cài đặt</td><td>Tải về từ tab "File trên server"</td></tr>
+<tr><td><code>camera-intelligence/config.yaml</code></td><td>Trang Cài đặt của website</td><td>Cấu hình lại được nếu mất, nhưng nên giữ bản sao</td></tr>
+<tr><td><code>camera-intelligence/models/</code></td><td>Tải model hoặc chép từ máy cũ</td><td>Chép từ máy cũ để khớp mẫu khuôn mặt đã đăng ký</td></tr>
+<tr><td>Database <code>qlbh</code></td><td>MariaDB</td><td>Nút <span class="btn">Sao lưu database</span> rồi <span class="btn">Tải bản sao lưu về máy</span></td></tr>
+<tr><td><code>storage/</code></td><td>Ứng dụng</td><td>Sao lưu tự động của QLBH tạo file <code>backup_*.zip</code> trong đây</td></tr>
+</table>
+</section>
+</main>
+<script>
+document.querySelectorAll('.pre').forEach(function(box){
+  var b=document.createElement('button');b.textContent='Sao chép';
+  b.onclick=function(){
+    var t=box.querySelector('pre').innerText;
+    var done=function(){b.textContent='Đã chép';setTimeout(function(){b.textContent='Sao chép'},1500)};
+    if(navigator.clipboard){navigator.clipboard.writeText(t).then(done)}
+    else{var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();done()}
+  };
+  box.appendChild(b);
+});
+</script>
+</body>
+</html>

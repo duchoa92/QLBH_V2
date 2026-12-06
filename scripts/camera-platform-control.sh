@@ -62,9 +62,24 @@ ${tls_volume}
 YAML
 }
 
+# config.yaml KHÔNG nằm trong Git (chứa địa chỉ/mật khẩu camera) và có thể mất sau khi đổi kho/đồng bộ lại mã nguồn.
+# Nếu thiếu thì dựng lại từ Cài đặt trong database (artisan camera-intelligence:configure), chạy bằng user web để đúng chủ file.
+ensure_config() {
+    [[ -f $CONFIG ]] && return 0
+    local php_bin web_user
+    php_bin="$(command -v php || true)"
+    web_user="$(stat -c %U "$APP_DIR/storage" 2>/dev/null || true)"
+    [[ -z $web_user || $web_user == root || $web_user == UNKNOWN ]] && web_user="www-data"
+    if [[ -n $php_bin && -f $APP_DIR/artisan ]] && id "$web_user" >/dev/null 2>&1; then
+        echo "Chưa có $CONFIG - đang tạo lại từ Cài đặt (camera-intelligence:configure)..." >&2
+        (cd "$APP_DIR" && runuser -u "$web_user" -- "$php_bin" artisan camera-intelligence:configure) >&2 || true
+    fi
+    [[ -f $CONFIG ]]
+}
+
 # Tạo mediamtx.yml từ config.yaml bằng chính generator của Windows, chạy trong image (không cần Python trên máy).
 gen_mediamtx() {
-    [[ -f $CONFIG ]] || { echo "Chưa có $CONFIG. Lưu cấu hình camera trong Cài đặt trước." >&2; exit 3; }
+    ensure_config || { echo "Chưa có $CONFIG. Lưu cấu hình camera trong Cài đặt trước." >&2; exit 3; }
     local tls_args=() cert_mounts=()
     if [[ -f $SSL_DIR/server.crt && -f $SSL_DIR/server.key ]]; then
         cert_mounts=(-v "$SSL_DIR:$SSL_DIR:ro")
@@ -75,7 +90,7 @@ gen_mediamtx() {
         -v "$CONFIG:/qlbh/camera-intelligence/config.yaml:ro" \
         -v "$out_dir:/qlbh/deploy/camera-platform" \
         "${cert_mounts[@]}" \
-        "$IMAGE" python tools/generate_mediamtx_config.py \
+        --entrypoint python "$IMAGE" tools/generate_mediamtx_config.py \
             --config /qlbh/camera-intelligence/config.yaml \
             --output /qlbh/deploy/camera-platform/mediamtx.yml "${tls_args[@]}"
     chmod 600 "$MEDIA_CONF"
@@ -83,7 +98,9 @@ gen_mediamtx() {
 
 ensure_models() {
     mkdir -p "$MODELS"
-    docker run --rm -v "$MODELS:/opt/qlbh-camera-intelligence/models" "$IMAGE" python tools/fetch_models.py
+    # Image có ENTRYPOINT riêng (python -m app.main): phải ghi đè bằng --entrypoint, nếu không "python tools/..." bị
+    # hiểu là tham số của app.main ("unrecognized arguments: python tools/fetch_models.py").
+    docker run --rm -v "$MODELS:/opt/qlbh-camera-intelligence/models" --entrypoint python "$IMAGE" tools/fetch_models.py
 }
 
 remove_legacy_containers() {
@@ -104,7 +121,7 @@ case "$ACTION" in
         ;;
     start)
         image_exists || { echo "Chưa dựng image camera. Chạy: sudo bash scripts/install-camera-helper.sh" >&2; exit 2; }
-        [[ -f $CONFIG ]] || { echo "Chưa có $CONFIG." >&2; exit 3; }
+        ensure_config || { echo "Chưa có $CONFIG. Lưu cấu hình camera trong Cài đặt trước." >&2; exit 3; }
         remove_legacy_containers
         [[ -f $MODELS/face_detection_yunet_2023mar.onnx && -f $MODELS/face_recognition_sface_2021dec.onnx ]] || ensure_models
         gen_mediamtx

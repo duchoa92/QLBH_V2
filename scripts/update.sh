@@ -21,12 +21,40 @@ cd "$APP_DIR"
 export COMPOSER_ALLOW_SUPERUSER=1
 PHP_BIN="$(command -v php)"
 
+# Lấy mã mới, chịu được 2 tình huống hay gặp:
+#  1) File chưa được Git theo dõi (vd. public/build/assets/*, public/certs/rootCA.crt) trùng tên với file bản mới sắp thêm:
+#     "untracked working tree files would be overwritten" -> chuyển sang /var/backups/untracked-<ngày-giờ>/ rồi pull.
+#  2) Lịch sử kho bị viết lại (force-push) hoặc đổi sang kho khác: "Not possible to fast-forward" -> lưu bản cũ vào
+#     nhánh backup-<ngày-giờ> (+ file .patch cho sửa đổi chưa commit) rồi đồng bộ cứng theo GitHub.
+git_pull_safe() {
+    local br stamp d f
+    br="$(git rev-parse --abbrev-ref HEAD)"
+    if [[ $br == HEAD ]]; then git pull --ff-only; return; fi   # đang ở trạng thái detached: không tự đoán nhánh
+    git fetch origin "$br"
+    stamp="$(date +%F-%H%M)"
+    d="/var/backups/untracked-$stamp"
+    git diff --name-only --diff-filter=A HEAD FETCH_HEAD | while IFS= read -r f; do
+        if [[ -e $f ]] && ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
+            mkdir -p "$d/$(dirname "$f")" && mv "$f" "$d/$f" && echo "Đã chuyển file trùng sang $d/$f"
+        fi
+    done
+    if ! git pull --ff-only; then
+        echo "⚠ Lịch sử kho khác với server (kho bị viết lại hoặc đổi kho). Lưu bản cũ rồi đồng bộ theo GitHub..."
+        mkdir -p /var/backups
+        git branch "backup-$stamp" HEAD
+        git diff HEAD > "/var/backups/local-changes-backup-$stamp.patch" 2>/dev/null || true
+        [[ -s /var/backups/local-changes-backup-$stamp.patch ]] || rm -f "/var/backups/local-changes-backup-$stamp.patch"
+        git reset --hard FETCH_HEAD
+        echo "Đã đồng bộ theo origin/$br. Bản cũ lưu ở nhánh backup-$stamp."
+    fi
+}
+
 if [[ $DO_PULL -eq 1 ]]; then
     log "Lấy mã mới từ GitHub"
     git config --global --add safe.directory "$APP_DIR" >/dev/null 2>&1 || true
     # Nếu public/build được Git theo dõi, bỏ thay đổi do lần build trước để git pull không bị xung đột.
     if git ls-files --error-unmatch public/build >/dev/null 2>&1; then git checkout -- public/build 2>/dev/null || true; fi
-    git pull --ff-only
+    git_pull_safe
 fi
 
 log "Cài thư viện PHP"
