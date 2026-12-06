@@ -214,18 +214,24 @@ class ConfigureCameraIntelligence extends Command
             return 'http://127.0.0.1'.(is_int($port) ? ':'.$port : '').'/'.ltrim($path, '/');
         }
 
-        // Docker/Linux deployments can retain APP_URL or pass --api-url
-        // explicitly for their private API.
-        return $route;
+        // Ubuntu: worker chạy trong container network_mode=host nên cũng gọi được loopback của chính máy này. Dùng
+        // APP_URL thẳng (https://IP với chứng chỉ nội bộ) sẽ bị Python từ chối chứng chỉ, còn http://IP lại bị nginx
+        // chuyển hướng 301 sang https -> worker không gửi được tín hiệu về QLBH. Loopback + đúng header Host
+        // (apiHost) + URL dự phòng (apiAlternates) hoạt động cho cả HTTP lẫn HTTPS nội bộ. Muốn khác: --api-url.
+        $path = (string) (parse_url($route, PHP_URL_PATH) ?: '/api');
+        $port = parse_url($route, PHP_URL_PORT);
+        $scheme = strtolower((string) parse_url($route, PHP_URL_SCHEME)) === 'https' ? 'https' : 'http';
+
+        return $scheme.'://127.0.0.1'.(is_int($port) ? ':'.$port : '').'/'.ltrim($path, '/');
     }
 
     /**
-     * Windows: gọi loopback nhưng gửi đúng tên host của QLBH (như trình duyệt), vì cài đặt có thể dùng đường dẫn con.
-     * Trên Linux/Docker không cần (null).
+     * Gọi loopback nhưng gửi đúng tên host của QLBH (như trình duyệt), vì cài đặt có thể dùng đường dẫn con
+     * hoặc nginx/Apache chọn vhost theo tên. Dùng cho cả Windows và Ubuntu (null khi có --api-url).
      */
     private function apiHost(): ?string
     {
-        if (PHP_OS_FAMILY !== 'Windows' || trim((string) $this->option('api-url')) !== '') {
+        if (trim((string) $this->option('api-url')) !== '') {
             return null;
         }
         $parts = parse_url((string) config('app.url'));
