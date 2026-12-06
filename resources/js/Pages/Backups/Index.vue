@@ -45,6 +45,7 @@ const props = defineProps({
         }),
     },
     restore_preview: { type: Object, default: null },
+    location: { type: Object, default: null },
 })
 
 // Báo cho trang Cài đặt mở mục "Kho lưu trữ đám mây" để thêm/bớt kết nối.
@@ -304,6 +305,38 @@ const removeSelectedBackups = () => {
 }
 
 const saveSchedule = () => scheduleForm.put(route('backups.schedule'), { preserveScroll: true })
+
+// --- Nơi lưu bản sao lưu (chọn ổ đĩa / thư mục trên máy chủ)
+const locationForm = useForm({ path: props.location?.is_default === false ? (props.location?.path || '') : '', move_existing: true })
+const locationCheck = ref(null)
+const locationChecking = ref(false)
+const locationDirty = computed(() => (locationForm.path || '').trim() !== (props.location?.is_default === false ? (props.location?.path || '') : ''))
+watch(() => props.location, (value) => {
+    if (!locationDirty.value) locationForm.path = value?.is_default === false ? (value?.path || '') : ''
+})
+watch(() => locationForm.path, () => { locationCheck.value = null })
+const formatDisk = (bytes) => {
+    const value = Number(bytes) || 0
+    if (value >= 1024 ** 4) return `${(value / 1024 ** 4).toFixed(2)} TB`
+    if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(1)} GB`
+    return `${(value / 1024 ** 2).toFixed(0)} MB`
+}
+const pickDisk = (disk) => { locationForm.path = disk.suggested_path }
+const useDefaultLocation = () => { locationForm.path = '' }
+const checkLocation = async () => {
+    const path = (locationForm.path || '').trim()
+    if (!path) { locationCheck.value = { ok: true, message: 'Dùng thư mục mặc định: ' + (props.location?.default_path || 'storage/app/backups') } ; return }
+    locationChecking.value = true
+    try {
+        const { data } = await window.axios.post(route('backups.location.check'), { path })
+        locationCheck.value = data
+    } catch (error) {
+        locationCheck.value = { ok: false, message: error?.response?.data?.message || 'Không kiểm tra được thư mục.' }
+    } finally {
+        locationChecking.value = false
+    }
+}
+const saveLocation = () => locationForm.put(route('backups.location'), { preserveScroll: true })
 const openRestorePreview = (preview, force = false) => {
     if (!preview?.summary || !preview?.tables) return
     inspectionInProgress.value = false
@@ -595,6 +628,82 @@ if (props.restore_preview) openRestorePreview(props.restore_preview)
                 
             </div>
 
+            <!-- Nơi lưu bản sao lưu: chọn ổ đĩa / thư mục -->
+            <div v-if="location" class="mt-4 rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4">
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <HardDrive :size="16" class="text-slate-500" />
+                        <h3 class="text-sm font-bold text-slate-800">Nơi lưu bản sao lưu</h3>
+                    </div>
+                    <p class="text-xs text-slate-500">
+                        Đang lưu tại: <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-700">{{ location.path }}</code>
+                        <span v-if="location.free_bytes !== null"> · còn trống {{ formatDisk(location.free_bytes) }}<template v-if="location.total_bytes"> / {{ formatDisk(location.total_bytes) }}</template></span>
+                    </p>
+                </div>
+
+                <div v-if="location.error" class="mt-2.5 flex items-start gap-2 rounded-lg bg-red-50 p-2.5 text-xs font-medium text-red-700 ring-1 ring-red-200/80">
+                    <AlertTriangle :size="14" class="mt-0.5 shrink-0 text-red-500" />
+                    <span>{{ location.error }}</span>
+                </div>
+
+                <div v-if="location.disks?.length" class="mt-3">
+                    <p class="mb-1.5 text-xs font-semibold text-slate-600">Chọn ổ đĩa</p>
+                    <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                        <button
+                            v-for="disk in location.disks"
+                            :key="disk.mount"
+                            type="button"
+                            class="rounded-lg border px-3 py-2 text-left transition-colors"
+                            :class="locationForm.path === disk.suggested_path ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'"
+                            @click="pickDisk(disk)"
+                        >
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-xs font-bold text-slate-800">{{ disk.label }}</span>
+                                <span v-if="disk.is_system" class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">Cùng ổ với website</span>
+                            </div>
+                            <p class="mt-0.5 text-[11px] text-slate-500">Còn trống {{ formatDisk(disk.free_bytes ?? 0) }} / {{ formatDisk(disk.total_bytes) }}</p>
+                            <p class="mt-0.5 truncate font-mono text-[11px] text-slate-400" :title="disk.suggested_path">{{ disk.suggested_path }}</p>
+                        </button>
+                    </div>
+                    <p class="mt-1.5 text-[11px] text-slate-400">Nên chọn ổ đĩa khác ổ chứa website: nếu ổ chính hỏng, bản sao lưu vẫn còn.</p>
+                </div>
+
+                <form class="mt-3" @submit.prevent="saveLocation">
+                    <label class="mb-1 block text-xs font-semibold text-slate-600" for="backup-location-path">Hoặc nhập đường dẫn thư mục</label>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <input
+                            id="backup-location-path"
+                            v-model="locationForm.path"
+                            type="text"
+                            :placeholder="location.os === 'windows' ? 'D:\\QLBH-Backups' : '/mnt/data/qlbh-backups'"
+                            class="h-10 min-w-[16rem] flex-1 rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs text-slate-800 focus:border-emerald-500 focus:ring-emerald-500"
+                            :disabled="locationForm.processing"
+                            autocomplete="off"
+                            spellcheck="false"
+                        >
+                        <button type="button" class="h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50" :disabled="locationChecking || locationForm.processing" @click="checkLocation">
+                            {{ locationChecking ? 'Đang kiểm tra...' : 'Kiểm tra' }}
+                        </button>
+                        <button v-if="!location.is_default || locationForm.path" type="button" class="h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50" :disabled="locationForm.processing" @click="useDefaultLocation">
+                            Dùng mặc định
+                        </button>
+                        <ActionButton type="submit" :disabled="locationForm.processing || !locationDirty" class="!bg-slate-900 hover:!bg-slate-800 !text-white h-10 px-5 font-semibold shadow-sm">
+                            Lưu nơi sao lưu
+                        </ActionButton>
+                    </div>
+                    <label class="mt-2 flex items-center gap-2 text-xs text-slate-600">
+                        <input v-model="locationForm.move_existing" type="checkbox" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                        Chuyển các bản sao lưu đang có sang nơi mới
+                    </label>
+                    <p v-if="locationCheck" class="mt-2 text-xs font-medium" :class="locationCheck.ok ? 'text-emerald-700' : 'text-red-600'">
+                        {{ locationCheck.message }}
+                        <template v-if="locationCheck.ok && locationCheck.free_bytes">Còn trống {{ formatDisk(locationCheck.free_bytes) }}.</template>
+                    </p>
+                    <p v-if="locationForm.errors.path" class="mt-2 text-xs font-medium text-red-600">{{ locationForm.errors.path }}</p>
+                    <p class="mt-2 text-[11px] text-slate-400">Để trống rồi lưu = dùng thư mục mặc định ({{ location.default_path }}). Ổ đĩa ngoài/USB phải được cắm sẵn khi sao lưu chạy.</p>
+                </form>
+            </div>
+
             <!-- Form Lịch sao lưu tự động -->
             <form class="mt-4" @submit.prevent="saveSchedule">
                 <div class="flex flex-wrap items-center gap-3">
@@ -782,7 +891,7 @@ if (props.restore_preview) openRestorePreview(props.restore_preview)
                 </div>
             </div>
 
-            <p class="mt-3 text-[11px] text-slate-400">Tệp sao lưu gốc được lưu trữ an toàn tại thư mục <code class="rounded bg-slate-100 px-1 py-0.5 text-slate-600 font-mono">storage/app/backups</code>.</p>
+            <p class="mt-3 text-[11px] text-slate-400">Tệp sao lưu gốc được lưu trữ tại thư mục <code class="rounded bg-slate-100 px-1 py-0.5 text-slate-600 font-mono">{{ location?.path || 'storage/app/backups' }}</code>.</p>
         </DataPanel>
 
         <!-- Modal Đối chiếu & Khôi phục -->

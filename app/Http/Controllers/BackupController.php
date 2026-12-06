@@ -29,7 +29,7 @@ class BackupController extends Controller
     /** @return \Illuminate\Support\Collection<int, array{name: string, size: int, created_at: string}> */
     private function localBackups()
     {
-        $directory = storage_path('app/backups');
+        $directory = \App\Support\BackupLocation::directory();
 
         return collect(is_dir($directory) ? File::files($directory) : [])
             ->filter(fn ($file) => preg_match('/^backup_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d{6})?\.zip$/', $file->getFilename()))
@@ -107,6 +107,7 @@ class BackupController extends Controller
             ],
             'restore_preview' => session()->get('restore_preview'),
             'schedule' => $this->scheduleData(),
+            'location' => \App\Support\BackupLocation::summary(),
         ];
     }
 
@@ -263,6 +264,46 @@ class BackupController extends Controller
         }
     }
 
+    public function checkLocation(Request $request)
+    {
+        $data = $request->validate(['path' => ['required', 'string', 'max:500']]);
+
+        return response()->json(\App\Support\BackupLocation::check($data['path']))->header('Cache-Control', 'no-store, private');
+    }
+
+    public function updateLocation(Request $request)
+    {
+        $data = $request->validate([
+            'path' => ['nullable', 'string', 'max:500'],
+            'move_existing' => ['nullable', 'boolean'],
+        ]);
+        $old = \App\Support\BackupLocation::directory();
+        $path = trim((string) ($data['path'] ?? ''));
+
+        if ($path === '') {
+            Setting::forget(\App\Support\BackupLocation::SETTING_KEY);
+            $new = \App\Support\BackupLocation::defaultDirectory();
+            File::ensureDirectoryExists($new);
+        } else {
+            $check = \App\Support\BackupLocation::check($path);
+            if (! $check['ok']) {
+                return $this->backupSettingsRedirect()->with('error', 'Chưa lưu nơi sao lưu: '.$check['message']);
+            }
+            $new = $check['path'];
+            Setting::set(\App\Support\BackupLocation::SETTING_KEY, $new);
+        }
+
+        $message = 'Đã đổi nơi lưu bản sao lưu sang: '.$new;
+        if (! empty($data['move_existing'])) {
+            [$moved, $failed] = \App\Support\BackupLocation::moveBackups($old, $new);
+            $message .= ' · Đã chuyển '.$moved.' bản sao lưu cũ'.($failed ? ', '.$failed.' tệp chuyển lỗi (vẫn còn ở nơi cũ)' : '').'.';
+        } elseif (realpath($old) !== realpath($new)) {
+            $message .= ' · Các bản sao lưu cũ vẫn nằm ở '.$old.' (không tự chuyển).';
+        }
+
+        return $this->backupSettingsRedirect()->with('success', $message);
+    }
+
     public function updateSchedule(Request $request)
     {
         $data = $request->validate([
@@ -309,7 +350,7 @@ class BackupController extends Controller
         $progress->update($userId, $operation, 1, 'Đang nhận tệp sao lưu.');
 
         $filename = 'backup_'.now()->format('Y-m-d_H-i-s-u').'.zip';
-        $directory = storage_path('app/backups');
+        $directory = \App\Support\BackupLocation::directory();
         File::ensureDirectoryExists($directory);
         $data['backup_file']->move($directory, $filename);
 
@@ -406,7 +447,7 @@ class BackupController extends Controller
         $operation = $data['operation_id'];
         $request->session()->save();
         $localName = 'backup_'.now()->format('Y-m-d_H-i-s-u').'.zip';
-        $localPath = storage_path('app/backups/'.$localName);
+        $localPath = \App\Support\BackupLocation::path($localName);
         File::ensureDirectoryExists(dirname($localPath));
         try {
             $progress->update($userId, $operation, 5, 'Đang tải bản sao lưu từ '.$connection->name.'.');
@@ -431,7 +472,7 @@ class BackupController extends Controller
     public function download(string $backup): BinaryFileResponse
     {
         abort_unless(preg_match('/^backup_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d{6})?\.zip$/', $backup), 404);
-        $path = storage_path('app/backups/'.$backup);
+        $path = \App\Support\BackupLocation::path($backup);
         abort_unless(is_file($path), 404);
 
         return response()->download($path);
@@ -440,7 +481,7 @@ class BackupController extends Controller
     public function destroy(Request $request, string $backup, BackupOperationProgress $progress)
     {
         abort_unless(preg_match('/^backup_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d{6})?\.zip$/', $backup), 404);
-        $path = storage_path('app/backups/'.$backup);
+        $path = \App\Support\BackupLocation::path($backup);
         abort_unless(is_file($path), 404);
         $operation = $request->validate(['operation_id' => ['required', 'uuid']])['operation_id'];
         $progress->update((int) $request->user()->id, $operation, 35, 'Đang xóa tệp sao lưu.');
@@ -458,7 +499,7 @@ class BackupController extends Controller
             'operation_id' => ['required', 'uuid'],
         ]);
 
-        $directory = storage_path('app/backups');
+        $directory = \App\Support\BackupLocation::directory();
         $paths = array_map(fn ($name) => $directory.DIRECTORY_SEPARATOR.$name, $data['names']);
         abort_unless(collect($paths)->every(fn ($path) => is_file($path)), 404, 'Một hoặc nhiều tệp sao lưu không còn tồn tại.');
 

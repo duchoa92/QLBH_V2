@@ -12,7 +12,7 @@ class BackupService
     public function create(?callable $progress = null): string
     {
         $progress ??= static fn (int $percent, string $message) => null;
-        $directory = storage_path('app/backups');
+        $directory = \App\Support\BackupLocation::directory();
         File::ensureDirectoryExists($directory);
 
         $stamp = now()->format('Y-m-d_H-i-s-u');

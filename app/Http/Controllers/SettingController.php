@@ -140,7 +140,7 @@ class SettingController extends Controller
             'active_section' => $request->query('section'),
         ], $canManageBackups ? $backupController->pageData($cloudStorage) : [
             'backups' => [], 'cloud_connections' => [], 'cloud_oauth' => [],
-            'restore_preview' => null,
+            'restore_preview' => null, 'location' => null,
             'schedule' => ['enabled' => false, 'frequency' => 'daily', 'time' => '02:00', 'weekday' => 1, 'monthday' => 1],
         ]));
     }

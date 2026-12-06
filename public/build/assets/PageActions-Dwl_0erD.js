@@ -1,1 +1,0 @@
-import{o as s,g as t,q as o}from"./app-COcIm2NS.js";const a={class:"flex flex-wrap items-center gap-2"},_={__name:"PageActions",setup(r){return(e,c)=>(s(),t("div",a,[o(e.$slots,"default")]))}};export{_};

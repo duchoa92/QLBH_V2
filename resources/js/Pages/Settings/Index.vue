@@ -44,6 +44,7 @@ const props = defineProps({
     cloud_oauth: { type: Object, default: () => ({}) },
     schedule: { type: Object, default: () => ({}) },
     restore_preview: { type: Object, default: null },
+    location: { type: Object, default: null },
     purchase_contract_defaults: { type: Object, default: () => ({ title: '', content: '' }) },
 })
 
@@ -1691,7 +1692,7 @@ const bankLockedText = computed(() =>
         </BaseModal>
 
         <BaseModal v-if="activeModal === 'backups' && can_manage_backups" title="Sao lưu và khôi phục" size="xl" body-class="bg-slate-50 p-4 sm:p-5" @close="closeModal">
-            <BackupsIndex hide-header :backups="shownBackups" :cloud_connections="cloud_connections" :cloud_oauth="cloud_oauth" :schedule="shownSchedule" :restore_preview="restore_preview" @manage-cloud="openModal('cloud')" />
+            <BackupsIndex hide-header :backups="shownBackups" :cloud_connections="cloud_connections" :cloud_oauth="cloud_oauth" :schedule="shownSchedule" :restore_preview="restore_preview" :location="location" @manage-cloud="openModal('cloud')" />
         </BaseModal>
         <BaseModal v-if="activeModal === 'mail' && can_edit_settings" title="Email gửi thư" size="lg" body-class="max-h-[70dvh] overflow-y-auto bg-slate-50/60 p-3 sm:p-4" @close="closeModal">
             <MailSettings :mail="mail_settings || {}" />

@@ -409,7 +409,7 @@ class BackupRestoreService
     private function open(string $name): ZipArchive
     {
         if (! preg_match('/^backup_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:-\d{6})?\.zip$/', $name)) throw new RuntimeException('Tên bản sao lưu không hợp lệ.');
-        $path = storage_path('app/backups/'.$name);
+        $path = \App\Support\BackupLocation::path($name);
         if (! is_file($path)) throw new RuntimeException('Không tìm thấy bản sao lưu.');
         $zip = new ZipArchive();
         if ($zip->open($path, ZipArchive::CHECKCONS) !== true) throw new RuntimeException('Tệp ZIP bị hỏng hoặc không đọc được.');
@@ -452,7 +452,7 @@ class BackupRestoreService
     private function restoreFiles(string $name, string $mode, string $conflictPolicy, ?callable $progress = null): array
     {
         $zip = $this->open($name);
-        $staging = storage_path('app/backups/.restore-'.uniqid('', true));
+        $staging = \App\Support\BackupLocation::path('.restore-'.uniqid('', true));
         try {
             $entryCount = max(1, $zip->numFiles);
             for ($entryIndex = 0; $entryIndex < $zip->numFiles; $entryIndex++) {
