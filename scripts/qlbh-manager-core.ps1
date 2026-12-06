@@ -347,15 +347,27 @@ function Invoke-Tailscale([string[]] $ArgList, [int] $TimeoutSec = 6) {
 }
 # State: none (chưa cài Tailscale) | login (chưa đăng nhập) | off (đã đăng nhập, Funnel chưa bật) | on (Funnel đang bật) ; Url = địa chỉ https công khai
 function Get-RemoteInfo {
-    $r = [pscustomobject]@{ State = 'none'; Url = $null; Detail = '' }
+    $r = [pscustomobject]@{ State = 'none'; Url = $null; Detail = ''; AuthUrl = $null }
     if (-not (Get-TailscaleExe)) { return $r }
     $st = Invoke-Tailscale @('status', '--json') 6
-    $backend = ''; $dns = ''
-    try { $j = $st.Out | ConvertFrom-Json; $backend = [string] $j.BackendState; $dns = ([string] $j.Self.DNSName).TrimEnd('.') } catch { }
+    $backend = ''; $dns = ''; $auth = ''
+    try { $j = $st.Out | ConvertFrom-Json; $backend = [string] $j.BackendState; $dns = ([string] $j.Self.DNSName).TrimEnd('.'); $auth = [string] $j.AuthURL } catch { }
+    if ($auth) { $r.AuthUrl = $auth }
     if ($backend -ne 'Running') { $r.State = 'login'; $r.Detail = $backend; return $r }
+    # Chỉ coi là "bật" khi Funnel thật sự công khai ra Internet. Mới có Serve (chỉ trong mạng Tailscale) thì chưa phải.
     $fn = Invoke-Tailscale @('funnel', 'status') 5
-    $m = [regex]::Match([string] $fn.Out, 'https://[a-zA-Z0-9.-]+\.ts\.net')
-    if ($fn.Code -eq 0 -and $m.Success) { $r.State = 'on'; $r.Url = $m.Value; return $r }
+    $text = [string] $fn.Out
+    $m = [regex]::Match($text, 'https://[a-zA-Z0-9.-]+\.ts\.net')
+    if ($fn.Code -eq 0 -and $m.Success -and $text -match '(?i)funnel on') { $r.State = 'on'; $r.Url = $m.Value; return $r }
+    $fj = Invoke-Tailscale @('funnel', 'status', '--json') 5
+    try {
+        $cfg = $fj.Out | ConvertFrom-Json
+        if ($cfg.AllowFunnel) {
+            foreach ($prop in $cfg.AllowFunnel.PSObject.Properties) {
+                if ($prop.Value -eq $true) { $r.State = 'on'; $r.Url = 'https://' + ([string] $prop.Name -replace ':\d+$', ''); return $r }
+            }
+        }
+    } catch { }
     $r.State = 'off'; if ($dns) { $r.Url = "https://$dns" }
     return $r
 }
@@ -367,6 +379,11 @@ function Enable-RemoteAccess {
     if ((Get-EnvValue 'APP_DEBUG') -match '^(1|true|yes|on)$' -or (Get-EnvValue 'APP_ENV') -ne 'production') {
         Fail-Comp 'remote' 'Chỉ bật truy cập từ xa ở chế độ chạy thật. Bấm Áp dụng ở dòng Cài đặt web (cài lại ở chế độ chạy thật), rồi thử lại.'; return
     }
+    $port = 0; try { $port = [int] $state.port } catch { }
+    if ($port -le 0) { $port = 80 }
+    $target = "http://127.0.0.1:$port"      # nói rõ đích (không chỉ số cổng) để Tailscale không đoán sai giao thức
+    if (-not (Test-Tcp '127.0.0.1' $port)) { Fail-Comp 'remote' "Web chưa chạy ở cổng $port. Bấm Chạy web trước rồi bật lại truy cập từ xa."; return }
+
     $ts = Get-TailscaleExe
     if (-not $ts) {
         if (-not (Test-Internet)) { Fail-Comp 'remote' 'Cần Internet để tải Tailscale.'; return }
@@ -378,32 +395,51 @@ function Enable-RemoteAccess {
         if (-not $ts) { Fail-Comp 'remote' 'Cài Tailscale xong nhưng không tìm thấy tailscale.exe.'; return }
         Log '  ⚙ Đã cài Tailscale.' 'RoyalBlue'
     }
+    # Dịch vụ Tailscale phải chạy; vừa cài xong có thể cần vài giây mới sẵn sàng.
+    $svc = Get-Service -Name 'Tailscale' -ErrorAction SilentlyContinue
+    if ($svc -and $svc.Status -ne 'Running') {
+        try { Start-Service -Name 'Tailscale' -ErrorAction Stop } catch { Log ('  Không khởi động được dịch vụ Tailscale: ' + $_.Exception.Message) 'DarkOrange' }
+    }
+    for ($i = 0; $i -lt 10; $i++) { if ((Invoke-Tailscale @('status', '--json') 4).Out -match 'BackendState') { break }; Start-Sleep -Seconds 2 }
+
     $info = Get-RemoteInfo
     if ($info.State -eq 'login') {
         Set-Comp 'remote' 'working' 'Đang chờ đăng nhập Tailscale (trình duyệt sẽ mở) ...'
         $up = Invoke-Tailscale @('up', '--unattended', '--timeout=15s') 25
         $login = [regex]::Match([string] $up.Out, 'https://login\.tailscale\.com/\S+')
-        if ($login.Success) { Log "Đăng nhập Tailscale tại: $($login.Value)" 'Black'; try { Start-Process $login.Value } catch { } }
+        $loginUrl = if ($login.Success) { $login.Value } else { [string] (Get-RemoteInfo).AuthUrl }
+        if ($loginUrl) { Log "Đăng nhập Tailscale tại: $loginUrl" 'Black'; try { Start-Process $loginUrl } catch { } }
+        else { Log ('  tailscale up: ' + [string] $up.Out) 'DarkOrange' }
         $deadline = (Get-Date).AddMinutes(4)
         while ((Get-Date) -lt $deadline) { Start-Sleep -Seconds 3; if ((Get-RemoteInfo).State -ne 'login') { break } }
         if ((Get-RemoteInfo).State -eq 'login') { Fail-Comp 'remote' 'Chưa đăng nhập Tailscale (hết 4 phút). Đăng nhập trong trình duyệt vừa mở rồi bấm lại.'; return }
         Log '  ✓ Đã đăng nhập Tailscale.' 'DarkGreen'
     }
+
     Set-Comp 'remote' 'working' 'Đang bật Funnel ...'
-    $fn = Invoke-Tailscale @('funnel', '--bg', [string] $state.port) 30
-    $approve = [regex]::Match([string] $fn.Out, 'https://login\.tailscale\.com/\S+')
-    if ($approve.Success) {
-        Log "Tailscale cần bạn cho phép Funnel (một lần): $($approve.Value)" 'DarkOrange'; try { Start-Process $approve.Value } catch { }
-        Fail-Comp 'remote' 'Cần duyệt quyền Funnel trong trang Tailscale vừa mở, rồi bấm lại.'; return
+    $opened = $false; $fn = $null; $deadline = (Get-Date).AddMinutes(4)
+    while ($true) {
+        $fn = Invoke-Tailscale @('funnel', '--bg', $target) 25
+        $approve = [regex]::Match([string] $fn.Out, 'https://login\.tailscale\.com/\S+')
+        # Lệnh thành công cũng in địa chỉ công khai; chỉ coi là "cần duyệt" khi có liên kết duyệt và chưa thấy "Available on the internet".
+        if (-not $approve.Success -or ([string] $fn.Out) -match 'Available on the internet') { break }
+        if (-not $opened) {
+            Log "Tailscale cần bạn bật/duyệt Funnel (một lần): $($approve.Value)" 'DarkOrange'; try { Start-Process $approve.Value } catch { }
+            $opened = $true; Set-Comp 'remote' 'working' 'Đang chờ bạn duyệt Funnel trong trình duyệt ...'
+        }
+        if ((Get-Date) -gt $deadline) { Fail-Comp 'remote' 'Chưa duyệt Funnel (hết 4 phút). Duyệt trong trang Tailscale vừa mở rồi bấm lại.'; return }
+        Start-Sleep -Seconds 5
     }
-    $now = Get-RemoteInfo
+    $now = $null
+    for ($i = 0; $i -lt 6; $i++) { $now = Get-RemoteInfo; if ($now.State -eq 'on') { break }; Start-Sleep -Seconds 2 }
     if ($now.State -eq 'on') { Log "  ✓ Truy cập từ xa đã bật: $($now.Url)" 'DarkGreen'; Clear-Comp 'remote' }
-    else { Fail-Comp 'remote' ('Không bật được Funnel. Kiểm tra quyền Funnel, MagicDNS và HTTPS trong Tailscale Admin Console. ' + (([string] $fn.Out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1))) }
+    else { Fail-Comp 'remote' ('Không bật được Funnel. Kiểm tra quyền Funnel, MagicDNS và HTTPS trong Tailscale Admin Console (login.tailscale.com/admin). ' + (([string] $fn.Out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1))) }
     Request-Refresh
 }
 function Disable-RemoteAccess {
     $script:LogComp = 'remote'
     $r = Invoke-Tailscale @('funnel', 'reset') 15
+    if ($r.Code -ne 0) { $r = Invoke-Tailscale @('serve', 'reset') 15 }
     if ($r.Code -eq 0) { Log '  ✓ Đã tắt truy cập từ xa (Funnel).' 'DarkGreen'; Clear-Comp 'remote' } else { Fail-Comp 'remote' ('Không tắt được Funnel: ' + $r.Out) }
     Request-Refresh
 }
