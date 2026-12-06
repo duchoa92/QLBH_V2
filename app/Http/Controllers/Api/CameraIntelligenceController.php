@@ -91,9 +91,29 @@ class CameraIntelligenceController extends Controller
         if (! preg_match('/^[a-z][a-z0-9_-]{1,63}$/', $camera)) {
             return response()->json(['message' => 'Camera không hợp lệ.'], 422);
         }
-        try {
-            $response = Http::timeout(12)->withBody($offer, 'application/sdp')->post(rtrim((string) config('camera_intelligence.mediamtx_webrtc_url'), '/').'/'.$camera.'-view/whep');
-        } catch (\Throwable) {
+        // Thử địa chỉ cấu hình trước, rồi thử scheme còn lại (http<->https): MediaMTX bật/tắt TLS tùy hệ điều hành/lần cài.
+        $base = rtrim((string) config('camera_intelligence.mediamtx_webrtc_url'), '/');
+        $bases = [$base];
+        $alternate = str_starts_with($base, 'https://') ? 'http://'.substr($base, 8) : (str_starts_with($base, 'http://') ? 'https://'.substr($base, 7) : null);
+        if ($alternate !== null) {
+            $bases[] = $alternate;
+        }
+        $response = null;
+        foreach ($bases as $candidate) {
+            try {
+                $host = (string) parse_url($candidate, PHP_URL_HOST);
+                $client = Http::timeout(12)->withBody($offer, 'application/sdp');
+                // Chứng chỉ của MediaMTX là chứng chỉ tự ký gắn với IP; cuộc gọi cùng máy (loopback) nên bỏ kiểm tra là an toàn.
+                if (in_array($host, ['127.0.0.1', 'localhost', '::1', '[::1]'], true)) {
+                    $client = $client->withoutVerifying();
+                }
+                $response = $client->post($candidate.'/'.$camera.'-view/whep');
+                break;
+            } catch (\Throwable) {
+                $response = null;
+            }
+        }
+        if ($response === null) {
             return response()->json(['message' => 'Không gọi được MediaMTX. Kiểm tra dịch vụ camera platform.'], 502);
         }
         if (! $response->successful()) {

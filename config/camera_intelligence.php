@@ -1,12 +1,20 @@
 <?php
 
 return [
-    // Kept for the legacy same-machine WHEP proxy.
-    'mediamtx_webrtc_url' => env('MEDIAMTX_WEBRTC_URL', 'http://127.0.0.1:8889'),
+    // Địa chỉ Laravel (cùng máy) gọi MediaMTX. Tự chọn: Ubuntu có chứng chỉ /etc/ssl/qlbh => MediaMTX chạy TLS (https), còn lại http.
+    // Controller còn tự thử scheme còn lại nếu gọi lỗi, nên đổi máy/cài lại không cần sửa .env.
+    'mediamtx_webrtc_url' => (static function (): string {
+        $value = trim((string) env('MEDIAMTX_WEBRTC_URL', ''));
+        if ($value !== '' && strtolower($value) !== 'auto') {
+            return $value;
+        }
+
+        return (PHP_OS_FAMILY !== 'Windows' && is_file('/etc/ssl/qlbh/server.crt') ? 'https' : 'http').'://127.0.0.1:8889';
+    })(),
     // Địa chỉ trình duyệt dùng để xin luồng WebRTC từ MediaMTX. Mặc định TỰ CHỌN theo hệ điều hành, không cần sửa .env:
     //  - Windows: MediaMTX chỉ nghe ở 127.0.0.1:8889 (không TLS, nên không dính chứng chỉ gắn với một IP và đổi IP không hỏng).
     //    Trình duyệt gọi qua Laravel (HTTPS của chính trang web) => giá trị rỗng, xem useCameraIntelligenceWebrtc.js.
-    //  - Ubuntu/Linux: MediaMTX có chứng chỉ riêng (scripts/camera-platform-control.sh) nên trình duyệt gọi thẳng https://<host>:8889.
+    //  - Ubuntu/Linux: cũng đi qua Laravel (trước đây gọi thẳng https://<host>:8889 nên trình duyệt báo chưa tin chứng chỉ).
     // Đặt trong .env để ép: MEDIAMTX_BROWSER_WEBRTC_URL=proxy (luôn qua Laravel) hoặc =https://địa-chỉ:8889 (gọi thẳng);
     // để trống hoặc =auto thì dùng cách tự chọn.
     'mediamtx_browser_webrtc_url' => (static function (): string {
@@ -17,12 +25,9 @@ return [
         if ($value !== '' && strtolower($value) !== 'auto') {
             return $value;
         }
-        if (PHP_OS_FAMILY === 'Windows') {
-            return '';
-        }
-        $host = parse_url((string) env('APP_URL', 'https://127.0.0.1'), PHP_URL_HOST) ?: '127.0.0.1';
-
-        return 'https://'.$host.':8889';
+        // Mặc định MỌI hệ điều hành: trình duyệt xin luồng qua Laravel (HTTPS của chính trang web), không gọi thẳng :8889.
+        // Nhờ vậy không cần cài chứng chỉ gốc riêng cho cổng MediaMTX. Hình ảnh vẫn truyền thẳng MediaMTX -> trình duyệt (UDP/TCP 8189).
+        return '';
     })(),
     // Laravel calls this loopback-only endpoint to convert enrolment images to
     // the same SFace embedding used by the background camera service.
