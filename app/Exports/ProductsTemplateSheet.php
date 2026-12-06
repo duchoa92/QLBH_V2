@@ -24,16 +24,17 @@ class ProductsTemplateSheet extends DefaultValueBinder implements FromArray, Wit
 
     /**
      * Dòng ví dụ (mỗi dòng minh họa một trường hợp). Thứ tự cột theo ProductImportColumns::HEADINGS:
-     * STT, Tên, SKU, Model, Danh mục, Thương hiệu, Giá bán, Giá nhập, Tồn kho, Đơn vị, Loại, Có IMEI, Trạng thái, Ảnh, Mô tả, Biến thể.
+     * STT, Tên, SKU, Model, Danh mục, Thương hiệu, Giá bán, Giá nhập, Tồn kho, Đơn vị, Loại, Biến thể, Trạng thái, Ảnh, Mô tả.
      */
     public function array(): array
     {
         return [
-            [1, 'Camera Ezviz H8C 2K', 'CAM-EZVIZ-H8C', 'H8C', 'Camera', 'Ezviz', 650000, 520000, 0, 'Cái', 'imei', 1, 1, '', 'Sản phẩm quản lý IMEI: để tồn kho = 0, nhập hàng qua phiếu nhập.', ''],
-            [2, 'Dây mạng Cat6 UTP', 'DAY-CAT6', '', 'Phụ kiện', '', 5000, 3000, 100, 'Mét', 'normal', 0, 1, '', 'Hàng thường có tồn đầu kỳ 100 mét (tự tạo lô tồn đầu kỳ).', ''],
-            [3, 'Công lắp đặt camera', '', '', 'Dịch vụ', '', 200000, 0, 0, 'Lần', 'service', 0, 1, '', 'Dịch vụ, để trống SKU: hệ thống tự tạo (vd. DV-0001).', ''],
-            [4, 'Củ sạc 20W (ngừng bán)', 'SAC-20W', '20W-PD', 'Phụ kiện', 'Anker', 250000, 150000, 0, 'Cái', 'normal', 0, 0, '', 'Trạng thái 0 = ngừng kinh doanh.', ''],
-            [5, 'Áo thun cotton nam', 'AO-THUN-NAM', '', 'Thời trang', '', 150000, 80000, 0, 'Cái', 'normal', 0, 1, '', 'Sản phẩm có biến thể: hệ thống tự sinh 6 biến thể (Đen/M, Đen/L, Đen/XL, Trắng/M, ...). Tồn kho để 0, nhập hàng qua phiếu nhập.', 'Màu: Đen|Trắng; Size: M|L|XL'],
+            [1, 'Camera Ezviz H8C 2K', 'CAM-EZVIZ-H8C', 'H8C', 'Camera', 'Ezviz', 650000, 520000, 0, 'Cái', 'imei', '', 1, '', 'Loại imei = tick "Có Serial / IMEI": để Tồn kho = 0, nhập hàng và quét IMEI qua phiếu nhập.'],
+            [2, 'Dây mạng Cat6 UTP', 'DAY-CAT6', '', 'Phụ kiện', '', 5000, 3000, 100, 'Mét', 'normal', '', 1, '', 'Hàng thường có tồn đầu kỳ 100 mét (tự tạo lô tồn đầu kỳ).'],
+            [3, 'Công lắp đặt camera', '', '', 'Dịch vụ', '', 200000, 0, 0, 'Lần', 'service', '', 1, '', 'Dịch vụ, để trống SKU: hệ thống tự tạo (vd. DV-0001).'],
+            [4, 'Củ sạc 20W (ngừng bán)', 'SAC-20W', '20W-PD', 'Phụ kiện', 'Anker', 250000, 150000, 0, 'Cái', 'normal', '', 0, '', 'Trạng thái 0 = ngừng kinh doanh.'],
+            [5, 'Áo thun cotton nam', 'AO-THUN-NAM', '', 'Thời trang', '', 150000, 80000, 0, 'Cái', 'normal', 'Màu: Đen|Trắng; Size: M|L|XL', 1, '', 'Có biến thể: tự sinh 6 biến thể (Đen/M, Đen/L, Đen/XL, Trắng/M, Trắng/L, Trắng/XL). Tồn kho để 0, nhập hàng qua phiếu nhập.'],
+            [6, 'Điện thoại Samsung Galaxy A15', 'DT-SAM-A15', 'SM-A155', 'Điện thoại', 'Samsung', 4500000, 3900000, 0, 'Cái', 'imei', 'Màu: Đen|Xanh; Dung lượng: 128GB|256GB', 1, '', 'Vừa quản lý IMEI vừa có biến thể (4 biến thể). IMEI nhập theo từng biến thể ở phiếu nhập hàng.'],
         ];
     }
 
@@ -58,11 +59,11 @@ class ProductsTemplateSheet extends DefaultValueBinder implements FromArray, Wit
 
                 /* ===== 5. SKU / MODEL LÀ VĂN BẢN (giữ số 0 đầu) ===== */
                 $sheet->getStyle('C2:D' . self::LAST_ROW)->getNumberFormat()->setFormatCode('@');
+                $sheet->getStyle('L2:L' . self::LAST_ROW)->getNumberFormat()->setFormatCode('@');
 
-                /* ===== 6. DANH SÁCH CHỌN CHO CỘT LOẠI / CÓ IMEI / TRẠNG THÁI ===== */
+                /* ===== 6. DANH SÁCH CHỌN CHO CỘT LOẠI SẢN PHẨM / TRẠNG THÁI ===== */
                 $lists = [
                     'K' => '"normal,imei,service,combo"',
-                    'L' => '"0,1"',
                     'M' => '"0,1"',
                 ];
 

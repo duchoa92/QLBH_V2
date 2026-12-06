@@ -18,11 +18,10 @@ class ProductImportColumns
         'Tồn kho',
         'Đơn vị tính',
         'Loại sản phẩm',
-        'Có IMEI',
+        'Biến thể',
         'Trạng thái',
         'Ảnh',
         'Mô tả',
-        'Biến thể',
     ];
 
     /** Giới hạn biến thể trong một ô (tránh sinh quá nhiều tổ hợp). */
@@ -48,11 +47,18 @@ class ProductImportColumns
         'stock' => ['ton kho', 'stock'],
         'unit' => ['don vi tinh', 'unit'],
         'type' => ['loai san pham', 'loai', 'product type'],
-        'manage_stock_by_serial' => ['co imei', 'imei', 'quan ly imei', 'quan ly serial'],
+        'variants' => ['bien the', 'variants', 'variant', 'thuoc tinh', 'thuoc tinh bien the'],
         'active' => ['trang thai', 'kich hoat', 'is active', 'active'],
         'image' => ['anh', 'image', 'hinh anh'],
         'description' => ['mo ta', 'description'],
-        'variants' => ['bien the', 'variants', 'variant', 'thuoc tinh', 'thuoc tinh bien the'],
+    ];
+
+    /**
+     * Cột cũ không còn trong file mẫu nhưng vẫn đọc được để file xuất/mẫu phiên bản trước nhập lại bình thường.
+     * "Có IMEI" trùng với "Loại sản phẩm = imei" nên đã bỏ khỏi file mẫu.
+     */
+    private const LEGACY_ALIASES = [
+        'manage_stock_by_serial' => ['co imei', 'imei', 'quan ly imei', 'quan ly serial'],
     ];
 
     /**
@@ -277,7 +283,7 @@ class ProductImportColumns
 
         $map = [];
 
-        foreach (self::ALIASES as $field => $aliases) {
+        foreach ([...self::ALIASES, ...self::LEGACY_ALIASES] as $field => $aliases) {
             foreach ($aliases as $alias) {
                 $key = self::normalizeHeader($alias);
 

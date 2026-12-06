@@ -81,14 +81,13 @@ class ProductsDataExport extends DefaultValueBinder implements
             $p->cost_price,
             $p->stock,
             $p->unit?->short_name ?: $p->unit?->name,
-            $p->product_type,
-            $p->manage_stock_by_serial ? 1 : 0,
+            $p->manage_stock_by_serial ? 'imei' : $p->product_type,
+            // Ghi dạng "Màu: Đen|Trắng; Size: M|L" để nhập lại file này ra đúng các biến thể.
+            ProductImportColumns::formatVariants($p->variants),
             $p->is_active ? 1 : 0,
             // Chỉ ghi tên file ảnh (không kèm thư mục) để nhập lại file này vẫn khớp ảnh đã lưu.
             $p->image ? basename($p->image) : '',
             $p->description,
-            // Ghi dạng "Màu: Đen|Trắng; Size: M|L" để nhập lại file này ra đúng các biến thể.
-            ProductImportColumns::formatVariants($p->variants),
         ];
     }
 

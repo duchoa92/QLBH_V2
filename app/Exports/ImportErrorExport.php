@@ -40,11 +40,10 @@ class ImportErrorExport extends DefaultValueBinder implements FromArray, WithHea
                 $e['stock'] ?? '',
                 $e['unit'] ?? '',
                 $e['type'] ?? '',
-                $e['manage_stock_by_serial'] ?? '',
+                $e['variants'] ?? '',
                 $e['active'] ?? '',
                 $e['image_name'] ?? '',
                 $e['description'] ?? '',
-                $e['variants'] ?? '',
                 $e['error'] ?? '',
             ];
         })->toArray();
