@@ -13,6 +13,9 @@ class BackupService
     {
         $progress ??= static fn (int $percent, string $message) => null;
         $directory = \App\Support\BackupLocation::directory();
+        if (\App\Support\BackupLocation::customDirectory() !== null) {
+            \App\Support\BackupLocation::heal($directory); // thư mục tự chọn bị mất sau khi chuyển máy/cài lại: tự tạo lại
+        }
         File::ensureDirectoryExists($directory);
 
         $stamp = now()->format('Y-m-d_H-i-s-u');

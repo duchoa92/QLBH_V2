@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Throwable;
 
@@ -74,14 +75,17 @@ class BackupLocation
         if (! is_dir($path)) {
             @mkdir($path, 0775, true);
         }
+        if (! is_dir($path) || ! is_writable($path)) {
+            self::heal($path); // Ubuntu: dịch vụ nền tự tạo thư mục + cấp quyền, không cần gõ sudo
+        }
         if (! is_dir($path)) {
-            return self::fail('Không tạo được thư mục này. '.self::permissionHint($path));
+            return self::fail('Không tạo được thư mục này. '.self::helperMessage().' '.self::permissionHint($path));
         }
 
         $probe = rtrim($path, '/\\').DIRECTORY_SEPARATOR.'.qlbh-write-test-'.bin2hex(random_bytes(4));
         $written = @file_put_contents($probe, 'ok');
         if ($written === false) {
-            return self::fail('Thư mục có nhưng website không có quyền ghi vào đó. '.self::permissionHint($path));
+            return self::fail('Thư mục có nhưng website không có quyền ghi vào đó. '.self::helperMessage().' '.self::permissionHint($path));
         }
         @unlink($probe);
 
@@ -106,6 +110,11 @@ class BackupLocation
         $writable = $exists && is_writable($path);
         $free = $exists ? @disk_free_space($path) : false;
         $total = $exists ? @disk_total_space($path) : false;
+
+        // Chuyển máy/cài lại: cấu hình trỏ tới thư mục chưa có trên máy mới -> tự nhờ dịch vụ nền tạo (không chờ, không chặn trang).
+        if ($custom !== null && (! $exists || ! $writable)) {
+            self::heal($path, false);
+        }
 
         $error = null;
         if ($custom !== null && ! $exists) {
@@ -136,6 +145,50 @@ class BackupLocation
         } catch (Throwable) {
             return [];
         }
+    }
+
+    /**
+     * Tự sửa thư mục sao lưu thiếu/không ghi được bằng dịch vụ nền của root (Ubuntu). $wait=true: đợi tối đa ~10 giây.
+     * Dùng khi kiểm tra thư mục, khi chạy sao lưu, và khi mở trang (không đợi) để chuyển máy/cài lại vẫn tự chạy.
+     */
+    public static function heal(string $path, bool $wait = true): bool
+    {
+        if (is_dir($path) && is_writable($path)) {
+            return true;
+        }
+        if (! ServerNetwork::backupDirHelperReady()) {
+            return false;
+        }
+        if (! $wait) {
+            if (Cache::add('backup-dir-heal:'.md5($path), 1, 300)) {
+                ServerNetwork::requestBackupDir($path);
+            }
+
+            return false;
+        }
+        if (! ServerNetwork::requestBackupDir($path)) {
+            return false;
+        }
+        for ($i = 0; $i < 20; $i++) {
+            usleep(500000);
+            clearstatcache(true, $path);
+            if (is_dir($path) && is_writable($path)) {
+                return true;
+            }
+            $job = ServerNetwork::backupDirJob();
+            if (($job['state'] ?? '') === 'error' && ($job['time'] ?? 0) >= time() - 15) {
+                break;
+            }
+        }
+
+        return false;
+    }
+
+    private static function helperMessage(): string
+    {
+        $job = ServerNetwork::backupDirJob();
+
+        return ($job['state'] ?? '') === 'error' && ($job['time'] ?? 0) >= time() - 60 ? (string) ($job['message'] ?? '') : '';
     }
 
     /** Chuyển các tệp sao lưu từ thư mục cũ sang thư mục mới; trả về [số tệp đã chuyển, số tệp lỗi]. */
@@ -176,6 +229,9 @@ class BackupLocation
     {
         if (PHP_OS_FAMILY === 'Windows') {
             return 'Kiểm tra ổ đĩa đã cắm/gắn và tài khoản chạy website có quyền ghi.';
+        }
+        if (ServerNetwork::backupDirHelperReady()) {
+            return '';
         }
         $user = function_exists('posix_getpwuid') && function_exists('posix_geteuid') ? (posix_getpwuid(posix_geteuid())['name'] ?? 'www-data') : 'www-data';
 

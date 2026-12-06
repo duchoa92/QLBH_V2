@@ -17,6 +17,38 @@ class ServerNetworkController extends Controller
     /** Tình trạng và địa chỉ Funnel để quản trị viên xem ngay trong Cài đặt. */
     public function remoteAccess(): JsonResponse
     {
+        $data = $this->remoteAccessBase()->getData(true);
+        $data['os'] = PHP_OS_FAMILY === 'Windows' ? 'windows' : 'linux';
+        $data['can_manage'] = ServerNetwork::remoteHelperReady();
+        $data['job'] = ServerNetwork::remoteAccessJob();
+        $data['server_time'] = time();
+
+        return response()->json($data)->header('Cache-Control', 'no-store, private');
+    }
+
+    /** Ubuntu: bật/tắt Funnel từ web (việc cần quyền root do dịch vụ qlbh-remote-access làm; xem scripts/qlbh-remote-access.sh). */
+    public function remoteAccessApply(Request $request): JsonResponse
+    {
+        $data = $request->validate(['action' => ['required', 'in:enable,disable']]);
+        if (PHP_OS_FAMILY === 'Windows') {
+            return response()->json(['message' => 'Trên Windows hãy bật công tắc “Truy cập từ xa” trong QLBH Manager.'], 422);
+        }
+        if (! ServerNetwork::remoteHelperReady()) {
+            return response()->json(['message' => 'Máy chủ chưa cài trợ giúp truy cập từ xa. Chạy một lần trên máy chủ: sudo bash scripts/install-network-helper.sh (hoặc scripts/update.sh).'], 422);
+        }
+        $job = ServerNetwork::remoteAccessJob();
+        if (($job['state'] ?? null) === 'working' && (time() - (int) ($job['time'] ?? 0)) < 180) {
+            return response()->json(['message' => 'Đang có một lần bật/tắt chạy, vui lòng đợi nó xong.'], 409);
+        }
+        if (! ServerNetwork::requestRemoteAccess($data['action'])) {
+            return response()->json(['message' => 'Không gửi được yêu cầu tới máy chủ. '.ServerNetwork::helperHint()], 500);
+        }
+
+        return response()->json(['started' => true, 'action' => $data['action'], 'server_time' => time()], 202);
+    }
+
+    private function remoteAccessBase(): JsonResponse
+    {
         $candidates = PHP_OS_FAMILY === 'Windows'
             ? [rtrim((string) getenv('ProgramFiles'), '\\/').'\\Tailscale\\tailscale.exe', 'C:\\Program Files (x86)\\Tailscale\\tailscale.exe']
             : ['/usr/bin/tailscale', '/usr/local/bin/tailscale'];

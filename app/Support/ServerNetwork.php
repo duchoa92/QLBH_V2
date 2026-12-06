@@ -142,6 +142,62 @@ class ServerNetwork
         return self::drop('power.req', $action."\n", $action === 'restart' ? 'qlbh-reboot.service' : 'qlbh-poweroff.service');
     }
 
+    public const REMOTE_HELPER = '/usr/local/sbin/qlbh-remote-access';
+
+    public const BACKUP_DIR_HELPER = '/usr/local/sbin/qlbh-backup-dir';
+
+    public static function backupDirHelperReady(): bool
+    {
+        return PHP_OS_FAMILY === 'Linux' && is_executable(self::BACKUP_DIR_HELPER) && is_dir(self::inbox()) && is_writable(self::inbox());
+    }
+
+    /** Nhờ dịch vụ nền (root) tạo thư mục sao lưu và cấp quyền cho website. */
+    public static function requestBackupDir(string $path): bool
+    {
+        if (! self::backupDirHelperReady() || ! preg_match('~^/[A-Za-z0-9._@+/-]+$~', $path)) {
+            return false;
+        }
+
+        return self::drop('backup-dir.req', 'path='.$path."\n", 'qlbh-backup-dir.service');
+    }
+
+    public static function backupDirJob(): ?array
+    {
+        $raw = @file_get_contents(self::LINUX_DIR.'/backup-dir.json');
+        $data = is_string($raw) ? json_decode($raw, true) : null;
+
+        return is_array($data) ? $data : null;
+    }
+
+    public static function remoteAccessStatusFile(): string
+    {
+        return self::LINUX_DIR.'/remote-access.json';
+    }
+
+    /** Ubuntu: đã cài trợ giúp bật/tắt truy cập từ xa chưa (scripts/install-network-helper.sh). */
+    public static function remoteHelperReady(): bool
+    {
+        return ! self::isWindows() && PHP_OS_FAMILY === 'Linux' && is_executable(self::REMOTE_HELPER) && is_dir(self::inbox()) && is_writable(self::inbox());
+    }
+
+    /** Kết quả lần bật/tắt truy cập từ xa gần nhất (state = working|needs_login|needs_approval|ok|off|error) hoặc null. */
+    public static function remoteAccessJob(): ?array
+    {
+        $raw = @file_get_contents(self::remoteAccessStatusFile());
+        $data = is_string($raw) ? json_decode($raw, true) : null;
+
+        return is_array($data) ? $data : null;
+    }
+
+    public static function requestRemoteAccess(string $action): bool
+    {
+        if (! in_array($action, ['enable', 'disable'], true) || ! self::remoteHelperReady()) {
+            return false;
+        }
+
+        return self::drop('remote-access.req', 'action='.$action."\n", 'qlbh-remote-access.service');
+    }
+
     private static function drop(string $name, string $content, string $linuxService): bool
     {
         $target = self::inbox().(self::isWindows() ? '\\' : '/').$name;

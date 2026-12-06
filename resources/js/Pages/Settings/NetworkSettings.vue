@@ -46,6 +46,49 @@ const loadRemoteAccess = async () => {
     }
 }
 
+const remoteBusy = ref(false)
+const remoteMessage = ref('')
+const remoteMessageError = ref(false)
+const remoteLink = ref('')
+let remoteTimer = null
+const stopRemotePolling = () => { if (remoteTimer) { clearInterval(remoteTimer); remoteTimer = null } }
+const showRemoteJob = (job) => {
+    remoteMessage.value = job?.message || ''
+    remoteMessageError.value = job?.state === 'error'
+    remoteLink.value = job?.auth_url || job?.approve_url || ''
+}
+const applyRemoteAccess = async (action) => {
+    if (remoteBusy.value) return
+    remoteBusy.value = true
+    remoteMessage.value = action === 'enable' ? 'Đã gửi yêu cầu, đang bật (có thể mất vài phút nếu phải cài Tailscale)...' : 'Đang tắt...'
+    remoteMessageError.value = false
+    remoteLink.value = ''
+    try {
+        const { data } = await window.axios.post(route('settings.network.remote-access.apply'), { action })
+        const sentAt = Number(data.server_time || 0)
+        const startedAt = Date.now()
+        stopRemotePolling()
+        remoteTimer = setInterval(async () => {
+            try {
+                const { data: state } = await window.axios.get(route('settings.network.remote-access'), { timeout: 8000 })
+                remoteAccess.value = state
+                const job = state.job
+                const fresh = job && Number(job.time || 0) >= sentAt - 2
+                if (fresh) showRemoteJob(job)
+                if (fresh && job.state !== 'working') { stopRemotePolling(); remoteBusy.value = false }
+            } catch { /* thử lại ở lần sau */ }
+            if (Date.now() - startedAt > 9 * 60 * 1000) {
+                stopRemotePolling(); remoteBusy.value = false
+                remoteMessage.value = 'Quá lâu chưa có kết quả. Bấm Làm mới để xem lại.'; remoteMessageError.value = true
+            }
+        }, 3000)
+    } catch (error) {
+        remoteBusy.value = false
+        remoteMessage.value = error?.response?.data?.message || 'Không gửi được yêu cầu.'
+        remoteMessageError.value = true
+    }
+}
+
 const selectedIface = ref('')   // card mạng đang xem/đổi khi máy có nhiều card ('' = card đang phục vụ web, do máy chủ chọn)
 const stayOnPage = ref(false)   // đổi IP card KHÔNG phải địa chỉ đang mở: ở lại trang, không chuyển địa chỉ
 const chooseAdapter = (name) => {
@@ -320,7 +363,7 @@ const progressPercent = computed(() => Math.min(95, Math.round((elapsed.value / 
 
 const retry = () => { phase.value = 'idle'; resultMessage.value = ''; scan() }
 onMounted(() => { scan(); loadRemoteAccess(); document.addEventListener('mousedown', onDocClick) })
-onBeforeUnmount(() => { stopPolling(); document.removeEventListener('mousedown', onDocClick) })
+onBeforeUnmount(() => { stopPolling(); stopRemotePolling(); document.removeEventListener('mousedown', onDocClick) })
 </script>
 
 <template>
@@ -339,8 +382,19 @@ onBeforeUnmount(() => { stopPolling(); document.removeEventListener('mousedown',
                     <button type="button" class="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-bold text-indigo-800 hover:bg-indigo-100" :disabled="remoteLoading" @click="loadRemoteAccess"><RefreshCw :size="13" :class="remoteLoading ? 'animate-spin' : ''" /> Làm mới</button>
                 </div>
                 <a v-if="remoteAccess?.enabled && remoteAccess.url" :href="remoteAccess.url" target="_blank" rel="noopener noreferrer" class="break-all font-semibold text-blue-700 underline">{{ remoteAccess.url }}</a>
-                <p v-else-if="remoteAccess?.installed">{{ remoteAccess.state === 'login' ? 'Tailscale đã cài nhưng chưa đăng nhập. Trên máy chủ, mở QLBH Manager và bật công tắc “Truy cập từ xa” để đăng nhập.' : 'Tailscale đã cài nhưng Funnel chưa bật. Trên máy chủ, mở QLBH Manager và bật công tắc “Truy cập từ xa” (chế độ chạy thật; đăng nhập và duyệt Funnel một lần).' }}</p>
-                <p v-else>Chưa cài Tailscale. Trên máy chủ, mở QLBH Manager và bật công tắc “Truy cập từ xa” để tự cài; sau đó điện thoại mở địa chỉ HTTPS tại đây mà không cần cài Tailscale.</p>
+                <p v-else-if="remoteAccess?.job?.state === 'ok' && remoteAccess.job.url">Đã bật. Địa chỉ: <a :href="remoteAccess.job.url" target="_blank" rel="noopener noreferrer" class="break-all font-semibold text-blue-700 underline">{{ remoteAccess.job.url }}</a></p>
+                <p v-else-if="remoteAccess?.os === 'windows'">{{ remoteAccess?.installed ? (remoteAccess.state === 'login' ? 'Tailscale đã cài nhưng chưa đăng nhập. Trên máy chủ, mở QLBH Manager và bật công tắc “Truy cập từ xa” để đăng nhập.' : 'Tailscale đã cài nhưng Funnel chưa bật. Trên máy chủ, mở QLBH Manager và bật công tắc “Truy cập từ xa” (chế độ chạy thật; đăng nhập và duyệt Funnel một lần).') : 'Chưa cài Tailscale. Trên máy chủ, mở QLBH Manager và bật công tắc “Truy cập từ xa” để tự cài; sau đó điện thoại mở địa chỉ HTTPS tại đây mà không cần cài Tailscale.' }}</p>
+                <p v-else>{{ !remoteAccess?.installed ? 'Chưa cài Tailscale. Bấm “Bật truy cập từ xa” để máy chủ tự cài và bật; điện thoại sau đó mở địa chỉ HTTPS hiện ở đây mà không cần cài gì.' : remoteAccess.state === 'login' ? 'Tailscale đã cài nhưng chưa đăng nhập. Bấm “Bật truy cập từ xa” để lấy liên kết đăng nhập.' : 'Tailscale đã cài nhưng Funnel chưa bật. Bấm “Bật truy cập từ xa”.' }}</p>
+
+                <template v-if="remoteAccess?.os !== 'windows'">
+                    <p v-if="remoteAccess && !remoteAccess.can_manage" class="rounded-lg bg-amber-50 p-2.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200">Máy chủ chưa cài trợ giúp bật/tắt. Chạy một lần trên máy chủ: <code class="font-mono">sudo bash scripts/install-network-helper.sh</code> (hoặc <code class="font-mono">scripts/update.sh</code>), rồi bấm Làm mới.</p>
+                    <div v-if="remoteAccess?.can_manage" class="flex flex-wrap items-center gap-2">
+                        <button v-if="!remoteAccess.enabled" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-800 disabled:opacity-50" :disabled="remoteBusy" @click="applyRemoteAccess('enable')"><Loader2 v-if="remoteBusy" :size="13" class="animate-spin" /> Bật truy cập từ xa</button>
+                        <button v-else type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50" :disabled="remoteBusy" @click="applyRemoteAccess('disable')"><Loader2 v-if="remoteBusy" :size="13" class="animate-spin" /> Tắt truy cập từ xa</button>
+                    </div>
+                    <p v-if="remoteMessage" class="text-xs font-medium" :class="remoteMessageError ? 'text-red-700' : 'text-indigo-900'">{{ remoteMessage }}</p>
+                    <a v-if="remoteLink" :href="remoteLink" target="_blank" rel="noopener noreferrer" class="inline-block break-all rounded-lg bg-white px-3 py-2 text-xs font-bold text-blue-700 underline ring-1 ring-indigo-200">{{ remoteLink }}</a>
+                </template>
             </section>
 
             <!-- Đang đổi IP: phủ toàn trang, chặn mọi thao tác -->
