@@ -85,6 +85,12 @@ gen_mediamtx() {
         cert_mounts=(-v "$SSL_DIR:$SSL_DIR:ro")
         tls_args=(--certificate "$SSL_DIR/server.crt" --private-key "$SSL_DIR/server.key")
     fi
+    # mediamtx.yml là file sinh ra, không nằm trong Git. Nếu từng có container mount đường dẫn này khi file chưa tồn tại,
+    # Docker tự tạo THƯ MỤC trùng tên -> generator báo "IsADirectoryError". Xóa thư mục rỗng/sai đó để tạo lại thành file.
+    if [[ -d $MEDIA_CONF && $MEDIA_CONF == */deploy/camera-platform/mediamtx.yml ]]; then
+        echo "$MEDIA_CONF đang là thư mục (do Docker tự tạo) - xóa để tạo lại thành file." >&2
+        rm -rf -- "$MEDIA_CONF"
+    fi
     local out_dir; out_dir="$(dirname "$MEDIA_CONF")"
     docker run --rm --network none \
         -v "$CONFIG:/qlbh/camera-intelligence/config.yaml:ro" \
