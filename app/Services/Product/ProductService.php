@@ -220,6 +220,71 @@ class ProductService extends BaseService
         return $data;
     }
 
+    /**
+     * Nhập file: tạo/bổ sung biến thể cho sản phẩm từ các nhóm thuộc tính (xem ProductImportColumns::parseVariants).
+     * Biến thể đã có giữ nguyên SKU và giá riêng của nó (file không có các cột này); biến thể mới lấy giá của dòng.
+     * Không xóa biến thể nào (muốn bỏ biến thể thì sửa ở form sản phẩm).
+     *
+     * @param array<int, array{name: string, value: array<int, string>}> $groups
+     */
+    public function syncVariantsFromImport(Product $product, array $groups, float $costPrice, float $sellPrice): void
+    {
+        $overrides = [];
+
+        foreach ($product->variants()->get() as $variant) {
+            $overrides[$this->variantAttributeKey($variant->attributes ?? [])] = [
+                'sku' => $variant->sku,
+                'cost_price' => $variant->cost_price,
+                'sell_price' => $variant->sell_price,
+            ];
+        }
+
+        $this->syncVariants($product, [[
+            'attributes' => $groups,
+            'cost_price' => $costPrice,
+            'sell_price' => $sellPrice,
+            'overrides' => $overrides,
+        ]]);
+    }
+
+    /**
+     * Kiểm tra trước (ở bước xem trước khi nhập) việc thêm biến thể từ file vào một sản phẩm có sẵn,
+     * theo cùng quy tắc với form sửa sản phẩm. Trả về lý do nếu không thể, null nếu hợp lệ.
+     *
+     * @param array<int, array{name: string, value: array<int, string>}> $groups
+     */
+    public function importVariantProblem(Product $product, array $groups): ?string
+    {
+        $active = $product->variants()->where('is_active', true)->get();
+
+        if ($active->isEmpty()) {
+            $hasProductLevelStock = (int) $product->stock !== 0
+                || ProductStockBatch::query()->where('product_id', $product->id)->whereNull('variant_id')->where('remaining_quantity', '>', 0)->exists()
+                || $this->inStockImeiQuery($product)->whereNull('variant_id')->exists();
+
+            return $hasProductLevelStock
+                ? 'Không thể thêm biến thể cho sản phẩm còn tồn kho chung (chưa thuộc biến thể nào). Hãy đưa tồn về 0 trước, hoặc bỏ trống cột Biến thể'
+                : null;
+        }
+
+        $normalize = fn (array $names) => collect($names)->map(fn ($name) => mb_strtolower(trim((string) $name)))->unique()->sort()->values()->all();
+
+        $existingNames = $normalize($active->flatMap(
+            fn (ProductVariant $variant) => collect((array) ($variant->attributes ?? []))->map(
+                fn ($attribute, $key) => is_array($attribute) ? ($attribute['name'] ?? $attribute['key'] ?? $key) : $key
+            )
+        )->all());
+
+        $fileNames = $normalize(array_column($groups, 'name'));
+
+        if ($existingNames !== $fileNames) {
+            return 'Thuộc tính biến thể trong file (' . implode(', ', array_column($groups, 'name'))
+                . ') khác với sản phẩm hiện có (' . implode(', ', $existingNames) . '). Hãy sửa ở form sản phẩm';
+        }
+
+        return null;
+    }
+
     private function syncVariants(Product $product, array $variants, bool $pruneMissing = false): void
     {
         if (empty($variants)) {

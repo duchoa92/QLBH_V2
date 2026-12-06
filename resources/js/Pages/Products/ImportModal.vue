@@ -918,12 +918,13 @@ const downloadTemplate = () => {
                                 <th class="border p-2">Tồn kho</th>
                                 <th class="border p-2">Đơn vị</th>
                                 <th class="border p-2">Loại</th>
+                                <th class="border p-2" title="Thuộc tính biến thể: Tên: giá trị 1|giá trị 2; ...">Biến thể</th>
                                 <th class="border p-2">Kết quả</th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr v-if="!visibleRows.length">
-                                <td colspan="13" class="p-4 text-sm text-slate-500">Không có dòng nào cần chú ý.</td>
+                                <td colspan="14" class="p-4 text-sm text-slate-500">Không có dòng nào cần chú ý.</td>
                             </tr>
 
                             <tr v-for="item in visibleRows" :key="item.row" :class="rowClass(item)">
@@ -949,6 +950,7 @@ const downloadTemplate = () => {
                                 <td class="border"><span v-if="item.stock !== ''">{{ item.stock }}</span><span v-else class="text-gray-400 italic">-</span></td>
                                 <td class="border">{{ item.unit || '-' }}</td>
                                 <td class="border">{{ item.type || 'normal' }}</td>
+                                <td class="border text-left text-xs">{{ item.variants || '-' }}</td>
                                 <td class="border text-left">
                                     <span class="rounded-full px-2 py-0.5 text-xs font-semibold" :class="ACTION_LABELS[item.action]?.[1]">{{ ACTION_LABELS[item.action]?.[0] }}</span>
                                     <div v-if="item.action !== 'create' && item.action !== 'update'" class="mt-0.5 text-xs" :class="item.action === 'error' ? 'text-red-600' : 'text-slate-500'">{{ item.status }}</div>

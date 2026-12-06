@@ -22,7 +22,13 @@ class ProductImportColumns
         'Trạng thái',
         'Ảnh',
         'Mô tả',
+        'Biến thể',
     ];
+
+    /** Giới hạn biến thể trong một ô (tránh sinh quá nhiều tổ hợp). */
+    public const MAX_VARIANT_ATTRIBUTES = 5;
+    public const MAX_VARIANT_COMBINATIONS = 200;
+    private const MAX_VARIANT_TEXT = 255;
 
     /** Cột bắt buộc phải có trong file (field => tên hiển thị). */
     public const REQUIRED = [
@@ -46,7 +52,170 @@ class ProductImportColumns
         'active' => ['trang thai', 'kich hoat', 'is active', 'active'],
         'image' => ['anh', 'image', 'hinh anh'],
         'description' => ['mo ta', 'description'],
+        'variants' => ['bien the', 'variants', 'variant', 'thuoc tinh', 'thuoc tinh bien the'],
     ];
+
+    /**
+     * Đọc ô "Biến thể": các thuộc tính cách nhau bằng dấu ";", tên và giá trị cách nhau bằng ":",
+     * các giá trị cách nhau bằng "|". Vd. "Màu: Đen|Trắng; Dung lượng: 128GB|256GB" → hệ thống tự sinh
+     * mọi tổ hợp (Đen/128GB, Đen/256GB, Trắng/128GB, Trắng/256GB) giống form thêm sản phẩm.
+     *
+     * @return array{groups: array<int, array{name: string, value: array<int, string>}>, error: ?string}
+     */
+    public static function parseVariants(string $text): array
+    {
+        $text = trim($text);
+
+        if ($text === '') {
+            return ['groups' => [], 'error' => null];
+        }
+
+        $groups = [];
+        $seenNames = [];
+
+        foreach (preg_split('/[;；\r\n]+/u', $text) ?: [] as $segment) {
+            $segment = trim($segment);
+
+            if ($segment === '') {
+                continue;
+            }
+
+            $parts = preg_split('/[:：]/u', $segment, 2);
+
+            if (count($parts) < 2) {
+                return self::variantError('thiếu dấu ":" ở "' . $segment . '" (cần dạng Tên thuộc tính: giá trị 1|giá trị 2)');
+            }
+
+            $name = self::collapse($parts[0]);
+
+            if ($name === '') {
+                return self::variantError('thiếu tên thuộc tính ở "' . $segment . '"');
+            }
+
+            if (mb_strlen($name) > self::MAX_VARIANT_TEXT) {
+                return self::variantError('tên thuộc tính "' . mb_substr($name, 0, 30) . '…" quá dài');
+            }
+
+            $nameKey = mb_strtolower($name);
+
+            if (isset($seenNames[$nameKey])) {
+                return self::variantError('thuộc tính "' . $name . '" bị lặp');
+            }
+
+            $seenNames[$nameKey] = true;
+
+            $values = [];
+
+            foreach (preg_split('/\|/u', $parts[1]) ?: [] as $value) {
+                $value = self::collapse($value);
+
+                if ($value === '') {
+                    continue;
+                }
+
+                if (mb_strlen($value) > self::MAX_VARIANT_TEXT) {
+                    return self::variantError('giá trị "' . mb_substr($value, 0, 30) . '…" quá dài');
+                }
+
+                $values[mb_strtolower($value)] ??= $value;
+            }
+
+            if ($values === []) {
+                return self::variantError('thuộc tính "' . $name . '" chưa có giá trị');
+            }
+
+            $groups[] = ['name' => $name, 'value' => array_values($values)];
+        }
+
+        if ($groups === []) {
+            return ['groups' => [], 'error' => null];
+        }
+
+        if (count($groups) > self::MAX_VARIANT_ATTRIBUTES) {
+            return self::variantError('tối đa ' . self::MAX_VARIANT_ATTRIBUTES . ' thuộc tính');
+        }
+
+        $combinations = array_product(array_map(fn (array $group) => count($group['value']), $groups));
+
+        if ($combinations > self::MAX_VARIANT_COMBINATIONS) {
+            return self::variantError('sinh ra ' . $combinations . ' biến thể, tối đa ' . self::MAX_VARIANT_COMBINATIONS . ' biến thể mỗi sản phẩm');
+        }
+
+        return ['groups' => $groups, 'error' => null];
+    }
+
+    /**
+     * Ngược lại với parseVariants: từ các biến thể đang có của sản phẩm dựng lại ô "Biến thể" để file xuất
+     * nhập lại được y nguyên. Chỉ tính biến thể đang kinh doanh.
+     *
+     * @param iterable<int, \App\Models\ProductVariant> $variants
+     */
+    public static function formatVariants(iterable $variants): string
+    {
+        $groups = [];
+
+        foreach ($variants as $variant) {
+            if (! $variant->is_active) {
+                continue;
+            }
+
+            foreach ((array) ($variant->attributes ?? []) as $key => $attribute) {
+                if (is_array($attribute)) {
+                    $name = $attribute['name'] ?? $attribute['key'] ?? (is_string($key) ? $key : '');
+                    $value = $attribute['value'] ?? $attribute['label'] ?? '';
+                } else {
+                    $name = is_string($key) ? $key : '';
+                    $value = $attribute;
+                }
+
+                if (is_array($value)) {
+                    $value = implode(' ', array_map('strval', $value));
+                }
+
+                $name = self::sanitizeVariantPart((string) $name, true);
+                $value = self::sanitizeVariantPart((string) $value, false);
+
+                if ($name === '' || $value === '') {
+                    continue;
+                }
+
+                $nameKey = mb_strtolower($name);
+                $groups[$nameKey]['name'] ??= $name;
+                $groups[$nameKey]['values'][mb_strtolower($value)] ??= $value;
+            }
+        }
+
+        return collect($groups)
+            ->map(fn (array $group) => $group['name'] . ': ' . implode('|', $group['values']))
+            ->implode('; ');
+    }
+
+    /** Chuỗi chuẩn của các nhóm đã đọc (cùng dạng với formatVariants). */
+    public static function variantsToText(array $groups): string
+    {
+        return collect($groups)
+            ->map(fn (array $group) => $group['name'] . ': ' . implode('|', $group['value']))
+            ->implode('; ');
+    }
+
+    /** Bỏ ký tự phân cách để chuỗi xuất ra luôn đọc lại đúng (":" ";" "|" trong tên/giá trị thành khoảng trắng). */
+    private static function sanitizeVariantPart(string $text, bool $isName): string
+    {
+        $text = preg_replace($isName ? '/[:：;；|\r\n]+/u' : '/[;；|\r\n]+/u', ' ', $text) ?? $text;
+
+        return self::collapse($text);
+    }
+
+    private static function collapse(string $text): string
+    {
+        return trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+    }
+
+    /** @return array{groups: array, error: string} */
+    private static function variantError(string $message): array
+    {
+        return ['groups' => [], 'error' => 'Cột "Biến thể" không hợp lệ: ' . $message];
+    }
 
     public static function headingsWithError(): array
     {

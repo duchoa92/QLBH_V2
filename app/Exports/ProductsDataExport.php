@@ -43,8 +43,12 @@ class ProductsDataExport extends DefaultValueBinder implements
     public function query()
     {
         // Số thứ tự đếm trong map() nên không cần ROW_NUMBER() (chạy được cả MySQL 5.7).
-        return Product::with(['category', 'brand', 'unit'])
-            ->orderBy('products.id');
+        return Product::with([
+            'category',
+            'brand',
+            'unit',
+            'variants' => fn ($query) => $query->where('is_active', true)->orderBy('id'),
+        ])->orderBy('products.id');
     }
 
     public function headings(): array
@@ -83,6 +87,8 @@ class ProductsDataExport extends DefaultValueBinder implements
             // Chỉ ghi tên file ảnh (không kèm thư mục) để nhập lại file này vẫn khớp ảnh đã lưu.
             $p->image ? basename($p->image) : '',
             $p->description,
+            // Ghi dạng "Màu: Đen|Trắng; Size: M|L" để nhập lại file này ra đúng các biến thể.
+            ProductImportColumns::formatVariants($p->variants),
         ];
     }
 

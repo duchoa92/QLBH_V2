@@ -148,13 +148,20 @@ class ProductImportService
                     }
 
                     $this->applyUpdate($product, $row, $category, $brand, $unit, $cost, $sell, $imagePath);
+
+                    if (! empty($row['variant_groups'])) {
+                        $this->productService->syncVariantsFromImport($product, $row['variant_groups'], $cost, $sell);
+                    }
+
                     $updated++;
 
                     continue;
                 }
 
                 $isImei = $row['type'] === 'imei';
-                $stock = $isImei ? 0 : (int) ($row['stock'] === '' ? 0 : $row['stock']);
+                $variantGroups = $row['variant_groups'] ?? [];
+                // Sản phẩm IMEI hoặc có biến thể: tồn do IMEI/biến thể quyết định (nhập qua phiếu nhập hàng).
+                $stock = ($isImei || $variantGroups !== []) ? 0 : (int) ($row['stock'] === '' ? 0 : $row['stock']);
 
                 // SKU đã được kiểm tra trùng (hoặc tự tạo) ở bước đọc file; nếu vẫn trùng (người khác vừa tạo) thì DB báo lỗi và hoàn tác.
                 $sku = $row['sku'];
@@ -187,6 +194,10 @@ class ProductImportService
                 $product->setRelation('category', $category);
                 $product->setRelation('brand', $brand);
                 $product->save();
+
+                if ($variantGroups !== []) {
+                    $this->productService->syncVariantsFromImport($product, $variantGroups, $cost, $sell);
+                }
 
                 // Tồn nhập trực tiếp phải có lô tồn đầu kỳ thì bán hàng mới trừ kho được.
                 if ($stock > 0) {
@@ -469,6 +480,17 @@ class ProductImportService
                             if ($data['stock'] !== '' && (float) $data['stock'] > 0) {
                                 $warnings[] = 'Cột tồn kho được bỏ qua khi cập nhật';
                             }
+
+                            if ($data['variant_groups'] !== []) {
+                                $existingProduct = Product::withTrashed()->find($existing['id']);
+                                $problem = $existingProduct ? $this->productService->importVariantProblem($existingProduct, $data['variant_groups']) : null;
+
+                                if ($problem !== null) {
+                                    $errors[] = $problem;
+                                } else {
+                                    $warnings[] = 'Sẽ thêm biến thể mới còn thiếu (biến thể có sẵn giữ nguyên SKU, giá và không bị xóa)';
+                                }
+                            }
                         } else {
                             $needAuto = true;
                             $skuAuto = true;
@@ -476,6 +498,11 @@ class ProductImportService
                         }
                     }
                 }
+            }
+
+            if ($action === 'create' && $data['variant_groups'] !== [] && $data['stock'] !== '' && (float) $data['stock'] > 0) {
+                $warnings[] = 'Sản phẩm có biến thể: cột tồn kho được bỏ qua, hãy nhập tồn qua phiếu nhập hàng';
+                $data['stock'] = '';
             }
 
             if ($needAuto && $errors === [] && $action === 'create') {
@@ -595,6 +622,20 @@ class ProductImportService
 
         $finalType = $isImei ? 'imei' : ($type ?? 'normal');
 
+        $variantText = ProductImportColumns::value($row, $headerMap, 'variants');
+        $variantParsed = ProductImportColumns::parseVariants($variantText);
+        $variantGroups = $variantParsed['groups'];
+
+        if ($variantParsed['error'] !== null) {
+            $variantGroups = [];
+
+            if ($optionalIssue($variantParsed['error'])) {
+                $variantText = '';
+            }
+        } elseif ($variantGroups !== []) {
+            $variantText = ProductImportColumns::variantsToText($variantGroups);
+        }
+
         return [
             'row' => $rowNumber,
             'name' => $this->cleanText(ProductImportColumns::value($row, $headerMap, 'name')),
@@ -612,6 +653,8 @@ class ProductImportService
             'active_given' => $activeText !== '' && ! $activeInvalid,
             'image_name' => ProductImportColumns::value($row, $headerMap, 'image'),
             'description' => ProductImportColumns::value($row, $headerMap, 'description'),
+            'variants' => $variantText,
+            'variant_groups' => $variantGroups,
             'parse_errors' => $errors,
             'parse_warnings' => $warnings,
         ];
