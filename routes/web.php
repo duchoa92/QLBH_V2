@@ -18,6 +18,8 @@ use App\Http\Controllers\PosController;
 use App\Http\Controllers\WorkShiftController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\CustomerVisitController;
+use App\Http\Controllers\PortalAdminController;
+use App\Http\Controllers\Portal\PortalController;
 use App\Http\Controllers\ProductImageController;
 use App\Http\Controllers\ProductImeiController;
 use App\Http\Controllers\ProfileController;
@@ -66,6 +68,21 @@ Route::get('/product-images/{filename}', [ProductImageController::class, 'show']
 | Authenticated Routes (Yêu cầu đăng nhập)
 |--------------------------------------------------------------------------
 */
+// Cổng khách hàng công khai (không cần đăng nhập nhân viên). Có giới hạn tốc độ; mọi hành động được ghi nhật ký.
+Route::prefix('khach')->name('portal.')->group(function () {
+    Route::get('/', [PortalController::class, 'page'])->name('page');
+    Route::prefix('api')->group(function () {
+        Route::get('/state', [PortalController::class, 'state'])->middleware('throttle:60,1,portal_state');
+        Route::post('/login', [PortalController::class, 'login'])->middleware('throttle:10,1,portal_login');
+        Route::post('/face-login', [PortalController::class, 'faceLogin'])->middleware('throttle:10,1,portal_face_login');
+        Route::post('/logout', [PortalController::class, 'logout'])->middleware('throttle:30,1,portal_logout');
+        Route::post('/register', [PortalController::class, 'register'])->middleware('throttle:6,10,portal_register');
+        Route::post('/pin', [PortalController::class, 'setPin'])->middleware('throttle:10,1,portal_pin');
+        Route::post('/reserve', [PortalController::class, 'reserve'])->middleware('throttle:20,1,portal_reserve');
+        Route::post('/cancel', [PortalController::class, 'cancel'])->middleware('throttle:20,1,portal_cancel');
+    });
+});
+
 Route::middleware(['auth'])->group(function () {
 
     Route::get('/records/{type}/{id}', [RecordDetailController::class, 'show'])
@@ -362,6 +379,25 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
 
     // Thống kê lượt khách ra vào (camera POS) và gán tên cho khách lạ.
+    // Quản trị cổng khách hàng
+    Route::get('/portal', [PortalAdminController::class, 'index'])->middleware('permission:customers.view')->name('portal.admin');
+    Route::get('/portal/registrations/{registration}/photo/{index}', [PortalAdminController::class, 'photo'])->middleware('permission:customers.view')->whereNumber('index')->name('portal.admin.photo');
+    Route::get('/portal/customers/{customer}/samples', [PortalAdminController::class, 'customerSamples'])->middleware('permission:customers.view')->name('portal.admin.samples');
+    Route::middleware('permission:customers.edit')->prefix('portal')->name('portal.admin.')->group(function () {
+        Route::post('/registrations/{registration}/approve', [PortalAdminController::class, 'approve'])->name('approve');
+        Route::post('/registrations/{registration}/reject', [PortalAdminController::class, 'reject'])->name('reject');
+        Route::post('/redemptions/{redemption}/fulfil', [PortalAdminController::class, 'fulfil'])->name('fulfil');
+        Route::post('/redemptions/{redemption}/cancel', [PortalAdminController::class, 'cancelRedemption'])->name('cancel');
+        Route::post('/gifts', [PortalAdminController::class, 'saveGift'])->name('gifts.create');
+        Route::put('/gifts/{gift}', [PortalAdminController::class, 'saveGift'])->name('gifts.update');
+        Route::delete('/gifts/{gift}', [PortalAdminController::class, 'deleteGift'])->name('gifts.delete');
+        Route::post('/promotions', [PortalAdminController::class, 'savePromotion'])->name('promotions.create');
+        Route::put('/promotions/{promotion}', [PortalAdminController::class, 'savePromotion'])->name('promotions.update');
+        Route::delete('/promotions/{promotion}', [PortalAdminController::class, 'deletePromotion'])->name('promotions.delete');
+        Route::put('/settings', [PortalAdminController::class, 'saveSettings'])->name('settings');
+        Route::post('/customers/{customer}/reset-pin', [PortalAdminController::class, 'resetPin'])->name('reset-pin');
+        Route::post('/devices/unlock', [PortalAdminController::class, 'unlockDevice'])->name('unlock');
+    });
     Route::get('/customer-visits', [CustomerVisitController::class, 'index'])->middleware('permission:customers.view')->name('customer-visits.index');
     Route::get('/customer-visits/{visit}/image', [CustomerVisitController::class, 'image'])->middleware('permission:customers.view')->name('customer-visits.image');
     Route::get('/customer-visits/{visit}/history', [CustomerVisitController::class, 'history'])->middleware('permission:customers.view')->name('customer-visits.history');

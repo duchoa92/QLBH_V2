@@ -57,7 +57,8 @@ class CustomerPointService
             $eligibleAmount = max(0, $eligibleAmount - $costTotal);
         }
         $targetCustomerId = $isEnabled && $sale->status === 'completed' ? $sale->customer_id : null;
-        $targetPoints = $targetCustomerId ? (int) floor(($eligibleAmount * $debtMultiplier) / $threshold) : 0;
+        $promoMultiplier = $targetCustomerId ? \App\Services\Portal\PromotionService::earnMultiplier($sale->created_at ?? now()) : 1.0;
+        $targetPoints = $targetCustomerId ? (int) floor((($eligibleAmount * $debtMultiplier) / $threshold) * $promoMultiplier) : 0;
 
         $entries = CustomerPoint::query()
             ->where('source_type', Sale::class)

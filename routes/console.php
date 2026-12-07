@@ -13,6 +13,7 @@ Schedule::command('backup:scheduled')->everyMinute()->withoutOverlapping(60)->ru
 Schedule::command('camera-platform:watch')->everyTwoMinutes()->withoutOverlapping(10)->runInBackground();
 Schedule::command('work-shifts:prune')->dailyAt('00:10')->withoutOverlapping();
 Schedule::command('exports:prune')->dailyAt('00:20')->withoutOverlapping();
+Schedule::command('portal:expire-redemptions')->hourly()->withoutOverlapping();
 Schedule::command('customer-visits:prune')->dailyAt('00:30')->withoutOverlapping();
 Schedule::command('system:send-reminders')->dailyAt('08:00')->withoutOverlapping();
 Schedule::command('system:send-debt-reminders')->weeklyOn(1, '08:00')->withoutOverlapping();
