@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { router } from '@inertiajs/vue3'
 import AdminLayout from '@/Layouts/AdminLayout.vue'
 import api from '@/Services/api'
@@ -35,6 +35,23 @@ const pendingCount = computed(() => props.registrations.filter((r) => r.status =
 const waitingCount = computed(() => props.redemptions.filter((r) => r.status === 'reserved').length)
 
 const say = (text, type = 'ok') => { notice.value = { type, text } }
+
+// Tự cập nhật ngầm mỗi 15 giây khi tab đang mở (chỉ tải các nhóm dữ liệu thay đổi thường xuyên); báo khi có việc mới.
+const lastUpdate = ref('')
+let liveTimer = null
+const refreshLive = () => {
+    if (document.visibilityState !== 'visible' || busy.value) return
+    router.reload({
+        only: ['registrations', 'redemptions', 'monitor', 'giftList', 'promotions'],
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => { lastUpdate.value = new Date().toLocaleTimeString('vi-VN') },
+    })
+}
+onMounted(() => { lastUpdate.value = new Date().toLocaleTimeString('vi-VN'); liveTimer = setInterval(refreshLive, 15000); document.addEventListener('visibilitychange', refreshLive) })
+onBeforeUnmount(() => { clearInterval(liveTimer); document.removeEventListener('visibilitychange', refreshLive) })
+watch(pendingCount, (now, before) => { if (now > before) say(`Có ${now - before} đăng ký mới chờ duyệt.`) })
+watch(waitingCount, (now, before) => { if (now > before) say(`Có ${now - before} lượt giữ quà mới.`) })
 const call = async (fn, okText) => {
     busy.value = true
     try {
@@ -82,14 +99,14 @@ const deleteGift = (g) => ask('Xóa quà', `Xóa quà "${g.name}"?`, 'Xóa',
 
 // ----- Khuyến mãi
 const days = [['1', 'T2'], ['2', 'T3'], ['3', 'T4'], ['4', 'T5'], ['5', 'T6'], ['6', 'T7'], ['0', 'CN']]
-const emptyPromo = () => ({ id: null, name: '', type: 'multiplier', status: 'draft', starts_at: '', ends_at: '', factor: 2, weekdays: [] })
+const emptyPromo = () => ({ id: null, name: '', type: 'multiplier', status: 'draft', starts_at: '', ends_at: '', factor: 2, weekdays: [], description: '', show_on_portal: true })
 const promoForm = ref(emptyPromo())
 const editPromo = (p) => {
-    promoForm.value = { id: p.id, name: p.name, type: p.type, status: p.status, starts_at: (p.starts_at || '').slice(0, 10), ends_at: (p.ends_at || '').slice(0, 10), factor: p.config?.factor ?? 2, weekdays: (p.config?.weekdays || []).map(String) }
+    promoForm.value = { id: p.id, name: p.name, type: p.type, status: p.status, starts_at: (p.starts_at || '').slice(0, 10), ends_at: (p.ends_at || '').slice(0, 10), factor: p.config?.factor ?? 2, weekdays: (p.config?.weekdays || []).map(String), description: p.description || '', show_on_portal: !!p.show_on_portal }
 }
 const savePromo = () => {
     const f = promoForm.value
-    const body = { name: f.name, type: f.type, status: f.status, starts_at: f.starts_at || null, ends_at: f.ends_at || null, factor: f.type === 'multiplier' ? Number(f.factor) : null, weekdays: f.type === 'multiplier' ? f.weekdays.map(Number) : [] }
+    const body = { name: f.name, description: f.description || null, show_on_portal: !!f.show_on_portal, type: f.type, status: f.status, starts_at: f.starts_at || null, ends_at: f.ends_at || null, factor: f.type === 'multiplier' ? Number(f.factor) : null, weekdays: f.type === 'multiplier' ? f.weekdays.map(Number) : [] }
     call(async () => { f.id ? await api.put(route('portal.admin.promotions.update', f.id), body) : await api.post(route('portal.admin.promotions.create'), body); promoForm.value = emptyPromo() }, 'Đã lưu chương trình.')
 }
 const deletePromo = (p) => ask('Xóa chương trình', `Xóa "${p.name}"? Các quà gắn vào sẽ thành quà không thuộc chương trình nào.`, 'Xóa',
@@ -101,7 +118,7 @@ const dateText = (value) => (value ? new Date(value).toLocaleDateString('vi-VN')
 // ----- Giám sát + cấu hình
 const unlock = (ip) => call(() => api.post(route('portal.admin.unlock'), { ip }), 'Đã mở khóa thiết bị.')
 const maxHour = computed(() => Math.max(1, ...(props.monitor?.hours || [0])))
-const actionLabel = { login_pin: 'Đăng nhập PIN', login_face: 'Đăng nhập khuôn mặt', register: 'Đăng ký mới', reserve: 'Giữ quà', cancel: 'Hủy giữ quà', set_pin: 'Đặt PIN', unlock: 'Mở khóa' }
+const actionLabel = { visit: 'Mở trang', login_pin: 'Đăng nhập PIN', login_face: 'Đăng nhập khuôn mặt', register: 'Đăng ký mới', reserve: 'Giữ quà', cancel: 'Hủy giữ quà', set_pin: 'Đặt PIN', unlock: 'Mở khóa' }
 const settingsForm = ref({ ...props.settings })
 const saveSettings = () => call(() => api.put(route('portal.admin.settings'), {
     portal_enabled: !!settingsForm.value.portal_enabled,
@@ -117,7 +134,7 @@ const portalUrl = computed(() => `${location.origin}/khach`)
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
                 <h1 class="text-lg font-bold text-slate-800">Cổng khách hàng</h1>
-                <p class="text-xs text-slate-500">Trang khách tự đăng ký, tra điểm, giữ quà: <a :href="portalUrl" target="_blank" rel="noopener" class="font-mono text-blue-700 underline">{{ portalUrl }}</a></p>
+                <p class="text-xs text-slate-500">Trang khách tự đăng ký, tra điểm, giữ quà: <a :href="portalUrl" target="_blank" rel="noopener" class="font-mono text-blue-700 underline">{{ portalUrl }}</a> · tự cập nhật ngầm, lần cuối {{ lastUpdate }}</p>
             </div>
             <div class="flex flex-wrap gap-2 text-xs">
                 <span class="rounded-full bg-amber-100 px-3 py-1 font-semibold text-amber-800">{{ pendingCount }} đăng ký chờ duyệt</span>
@@ -242,6 +259,8 @@ const portalUrl = computed(() => `${location.origin}/khach`)
             <form v-if="canManage" class="space-y-3 rounded-xl border border-slate-200 bg-white p-4" @submit.prevent="savePromo">
                 <h2 class="font-bold text-slate-800">{{ promoForm.id ? 'Sửa chương trình' : 'Tạo chương trình mới' }}</h2>
                 <label class="block text-xs font-semibold text-slate-600">Tên chương trình<input v-model="promoForm.name" required maxlength="160" class="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal"></label>
+ <label class="block text-xs font-semibold text-slate-600">Nội dung hiển thị cho khách (không bắt buộc)<textarea v-model="promoForm.description" rows="2" maxlength="500" class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal" placeholder="Ví dụ: Cuối tuần này nhân đôi điểm cho mọi hóa đơn"></textarea></label>
+                <label class="flex items-center gap-2 text-sm"><input v-model="promoForm.show_on_portal" type="checkbox"> Thông báo cho khách trên cổng khách hàng khi chương trình đang chạy</label>
                 <label class="block text-xs font-semibold text-slate-600">Loại<select v-model="promoForm.type" class="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal"><option value="multiplier">Nhân điểm khi mua hàng</option><option value="redeem">Đổi điểm lấy quà</option></select></label>
                 <div class="grid grid-cols-2 gap-3">
                     <label class="block text-xs font-semibold text-slate-600">Từ ngày<input v-model="promoForm.starts_at" type="date" class="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal"></label>
@@ -274,6 +293,25 @@ const portalUrl = computed(() => `${location.origin}/khach`)
                 <div class="mt-3 flex h-36 items-end gap-1" role="img" aria-label="Biểu đồ lượt truy cập theo giờ">
                     <div v-for="(n, h) in monitor.hours" :key="h" class="flex flex-1 flex-col items-center justify-end gap-1"><div class="w-full rounded-t bg-teal-700" :style="{ height: Math.max(2, (n / maxHour) * 110) + 'px' }" :title="n + ' lượt'"></div><span class="text-[10px] text-slate-500">{{ h }}</span></div>
                 </div>
+            </div>
+            <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                <h2 class="p-4 pb-0 font-bold text-slate-800">Thiết bị đã truy cập</h2>
+                <p class="px-4 text-xs text-slate-500">Mỗi thiết bị được nhận biết bằng một mã ngẫu nhiên lưu trên chính thiết bị đó. Chỉ ghi loại máy, ngôn ngữ, múi giờ, kích thước màn hình và loại kết nối.</p>
+                <table class="mt-2 w-full text-sm">
+                    <thead><tr class="border-b border-slate-200 text-left text-xs text-slate-500"><th class="p-3">Thiết bị</th><th class="p-3">Kênh</th><th class="p-3">Màn hình</th><th class="p-3">Ngôn ngữ / múi giờ</th><th class="p-3">Lượt</th><th class="p-3">Khách đã đăng nhập</th><th class="p-3">Lần cuối</th></tr></thead>
+                    <tbody>
+                        <tr v-for="d in monitor.devices" :key="d.id" class="border-b border-slate-100">
+                            <td class="p-3">{{ d.device }} · {{ d.ip }}</td>
+                            <td class="p-3">{{ d.channel === 'remote' ? 'Từ xa' : 'Cửa hàng' }}</td>
+                            <td class="p-3">{{ d.screen || '—' }}</td>
+                            <td class="p-3">{{ d.lang || '—' }} · {{ d.tz || '—' }}</td>
+                            <td class="p-3">{{ d.visits }}</td>
+                            <td class="p-3">{{ d.customer || '—' }}</td>
+                            <td class="p-3 whitespace-nowrap">{{ d.last_seen }}</td>
+                        </tr>
+                        <tr v-if="!monitor.devices.length"><td colspan="7" class="p-6 text-center text-slate-500">Chưa có thiết bị nào.</td></tr>
+                    </tbody>
+                </table>
             </div>
             <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
                 <table class="w-full text-sm">

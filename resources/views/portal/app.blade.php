@@ -51,14 +51,50 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 <script>
 (function () {
   var P = window.PORTAL, root = document.getElementById('app');
-  var S = { view: 'login', tab: 'pin', data: null, busy: false, msg: null, err: null, stream: null, shots: [], form: {}, reservedCode: null };
+  var S = { view: 'login', tab: 'pin', data: null, busy: false, msg: null, err: null, stream: null, shots: [], form: {}, reservedCode: null, rev: null, newIds: {} };
   var csrf = document.querySelector('meta[name=csrf-token]').content;
+
+  // Mã thiết bị ngẫu nhiên lưu ngay trên máy khách để cửa hàng nhận biết thiết bị quay lại (không phải vân tay trình duyệt).
+  function getDeviceId() {
+    var id = null;
+    try { id = localStorage.getItem('qlbh_dev'); } catch (e) {}
+    if (id && /^[a-f0-9]{16,40}$/.test(id)) return id;
+    var a = new Uint8Array(12);
+    (window.crypto || window.msCrypto).getRandomValues(a);
+    id = Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    try { localStorage.setItem('qlbh_dev', id); } catch (e) {}
+    return id;
+  }
+  var DEV = getDeviceId();
+  function yn(v) { return v ? 'yes' : 'no'; }
+  function deviceInfo() {
+    var n = navigator, ud = n.userAgentData || {}, c = n.connection || {}, mm = window.matchMedia ? window.matchMedia.bind(window) : null;
+    return {
+      lang: n.language || '', langs: (n.languages || []).slice(0, 3).join(','),
+      tz: (window.Intl && Intl.DateTimeFormat().resolvedOptions().timeZone) || '',
+      screen: screen.width + 'x' + screen.height, viewport: window.innerWidth + 'x' + window.innerHeight,
+      dpr: window.devicePixelRatio || 1, touch: n.maxTouchPoints || 0, platform: ud.platform || n.platform || '',
+      mobile: yn(ud.mobile), conn: c.effectiveType || '',
+      dark: yn(mm && mm('(prefers-color-scheme: dark)').matches),
+      standalone: yn(n.standalone === true || (mm && mm('(display-mode: standalone)').matches))
+    };
+  }
+  function ping() { api('POST', '/ping', { device_id: DEV, info: deviceInfo() }).catch(function () {}); }
+
+  // Nhận dữ liệu mới; đánh dấu "Mới" cho chương trình khách chưa từng thấy.
+  function setData(d) {
+    S.data = d; S.rev = d.rev || S.rev;
+    var seen = [];
+    try { seen = JSON.parse(localStorage.getItem('qlbh_seen') || '[]'); } catch (e) {}
+    (d.announcements || []).forEach(function (x) { if (seen.indexOf(x.id) < 0) { S.newIds[x.id] = true; seen.push(x.id); } });
+    try { localStorage.setItem('qlbh_seen', JSON.stringify(seen.slice(-50))); } catch (e) {}
+  }
 
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function fmt(n) { return Number(n || 0).toLocaleString('vi-VN'); }
 
   function api(method, url, body) {
-    var opt = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrf } };
+    var opt = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrf, 'X-Device-Id': DEV } };
     if (body) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     return fetch('/khach/api' + url, opt).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
@@ -76,12 +112,23 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
   function header(title, sub) { return '<div class="hd"><small>' + esc(P.shop) + '</small><h1>' + esc(title) + '</h1>' + (sub ? '<p>' + esc(sub) + '</p>' : '') + '</div>'; }
   function alerts() { return (S.err ? '<div class="err" role="alert">' + esc(S.err) + '</div>' : '') + (S.msg ? '<div class="okmsg">' + esc(S.msg) + '</div>' : ''); }
 
+  function announce() {
+    var a = (S.data && S.data.announcements) || [];
+    if (!a.length) return '';
+    var h = '<div class="card" style="border-color:#f59e0b;background:#fffaf0"><b style="font-size:15px">Chương trình đang diễn ra</b>';
+    a.forEach(function (x) {
+      h += '<div style="margin-top:10px"><div style="font-weight:600">' + (S.newIds[x.id] ? '<span class="tg wa" style="margin-right:6px">Mới</span>' : '') + esc(x.title) + '</div><div class="mu">' + esc(x.text) + (x.until ? ' (đến ' + esc(x.until) + ')' : '') + '</div></div>';
+    });
+    return h + '</div>';
+  }
+  var TECH = '<div class="mu" style="font-size:12px">Khi truy cập, cửa hàng ghi nhận thông tin kỹ thuật của thiết bị (loại máy, trình duyệt, ngôn ngữ, múi giờ, kích thước màn hình) để bảo mật và thống kê. Cửa hàng không ghi vị trí hay dữ liệu cá nhân khác từ máy của bạn.</div>';
+
   function viewDisabled() { return header('Cổng khách hàng') + '<div class="bd"><div class="card">' + esc(P.disabled) + '</div></div>'; }
 
   function viewLogin() {
     var face = P.config.faceEnabled;
     return header('Xem điểm & đổi quà', 'Đăng nhập để xem điểm và giữ quà ngay tại nhà.') +
-      '<div class="bd">' + alerts() +
+      '<div class="bd">' + alerts() + announce() +
       (face ? '<div class="tabs"><button class="btn sm ' + (S.tab === 'pin' ? '' : 'b2') + '" data-tab="pin">Số điện thoại + PIN</button><button class="btn sm ' + (S.tab === 'face' ? '' : 'b2') + '" data-tab="face">Quét khuôn mặt</button></div>' : '') +
       (S.tab === 'face' && face
         ? '<div class="card mu">Nhìn thẳng vào camera ở nơi đủ sáng. Cửa hàng không lưu ảnh khi bạn chỉ đăng nhập.</div><button class="btn am" data-act="open-face">Mở camera</button>'
@@ -89,7 +136,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
           '<div class="fld"><label for="pn">Mã PIN (4–6 số)</label><input id="pn" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></div>' +
           '<button class="btn am" data-act="login"' + (S.busy ? ' disabled' : '') + '>Đăng nhập</button>') +
       '<div class="sep"></div><button class="btn b2" data-act="go-register">Chưa có tài khoản? Đăng ký thành viên</button>' +
-      '<div class="mu">Quên mã PIN? Hãy nhờ nhân viên đặt lại tại quầy.</div></div>';
+      '<div class="mu">Quên mã PIN? Hãy nhờ nhân viên đặt lại tại quầy.</div>' + TECH + '</div>';
   }
 
   function viewRegister() {
@@ -104,7 +151,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
       (face ? '<label class="card row" style="align-items:flex-start;font-size:13px;line-height:1.5"><input id="rc" type="checkbox" style="width:22px;height:22px;margin-top:2px"' + (f.consent ? ' checked' : '') + '><span>Tôi đồng ý cho cửa hàng lưu <b>ảnh và đặc trưng khuôn mặt</b> để nhân viên đối chiếu và để tôi đăng nhập bằng khuôn mặt. Tôi có thể rút lại tại quầy bất cứ lúc nào.</span></label>' +
         '<button class="btn am" data-act="reg-face">Quét khuôn mặt &amp; gửi đăng ký</button>' : '') +
       '<button class="btn ' + (face ? 'b2' : 'am') + '" data-act="reg-submit">' + (face ? 'Gửi đăng ký, không quét mặt' : 'Gửi đăng ký') + '</button>' +
-      '<button class="btn b2" data-act="go-login">Quay lại đăng nhập</button></div>';
+      '<button class="btn b2" data-act="go-login">Quay lại đăng nhập</button>' + TECH + '</div>';
   }
 
   function viewDone() {
@@ -135,6 +182,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
     var html = header('Xin chào, ' + c.name, 'Mã khách: ' + c.code) + '<div class="bd">' + alerts();
     html += '<div class="card"><div class="mu">Điểm có thể dùng</div><div class="big">' + fmt(c.available) + '</div>' +
       (c.reserved > 0 ? '<div class="mu" style="margin-top:6px">Tổng ' + fmt(c.points) + ' điểm, đang giữ ' + fmt(c.reserved) + ' điểm cho quà chờ nhận.</div>' : '') + '</div>';
+    html += announce();
     if (!c.has_pin) {
       html += '<div class="card"><b style="font-size:14px">Đặt mã PIN</b><div class="mu" style="margin:4px 0 10px">Để đăng nhập khi không quét mặt (ví dụ ở nhà).</div><div class="fld"><input id="np" type="password" inputmode="numeric" maxlength="6" placeholder="4–6 chữ số" aria-label="Mã PIN mới"></div><button class="btn sm" style="margin-top:10px" data-act="set-pin">Lưu mã PIN</button></div>';
     }
@@ -214,16 +262,16 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
     if (needConsent && !f.consent) return 'Cần đồng ý lưu khuôn mặt để quét mặt.';
     return null;
   }
-  function refresh() { return api('GET', '/state').then(function (d) { S.data = d; if (d.authenticated) { if (S.view === 'login') S.view = 'home'; } else if (S.view === 'home') S.view = 'login'; }); }
+  function refresh() { return api('GET', '/state').then(function (d) { setData(d); if (d.authenticated) { if (S.view === 'login') S.view = 'home'; } else if (S.view === 'home') S.view = 'login'; }); }
 
   root.addEventListener('click', function (e) {
     var t = e.target.closest('button'); if (!t) return;
     var tab = t.getAttribute('data-tab'), act = t.getAttribute('data-act'), gift = t.getAttribute('data-gift'), cancel = t.getAttribute('data-cancel');
     if (tab) { S.tab = tab; S.err = null; draw(); return; }
-    if (gift) { if (!confirm('Giữ quà này? Điểm chỉ bị trừ khi bạn đến quầy nhận.')) return; run(function () { return api('POST', '/reserve', { gift_id: Number(gift) }).then(function (d) { S.data = d; S.reservedCode = d.reserved_code; S.view = 'code'; }); }); return; }
-    if (cancel) { if (!confirm('Hủy giữ quà và trả điểm về tài khoản?')) return; run(function () { return api('POST', '/cancel', { id: Number(cancel) }).then(function (d) { S.data = d; S.msg = 'Đã hủy giữ quà.'; }); }); return; }
+    if (gift) { if (!confirm('Giữ quà này? Điểm chỉ bị trừ khi bạn đến quầy nhận.')) return; run(function () { return api('POST', '/reserve', { gift_id: Number(gift) }).then(function (d) { setData(d); S.reservedCode = d.reserved_code; S.view = 'code'; }); }); return; }
+    if (cancel) { if (!confirm('Hủy giữ quà và trả điểm về tài khoản?')) return; run(function () { return api('POST', '/cancel', { id: Number(cancel) }).then(function (d) { setData(d); S.msg = 'Đã hủy giữ quà.'; }); }); return; }
     switch (act) {
-      case 'login': run(function () { var ph = document.getElementById('ph').value, pn = document.getElementById('pn').value; S.form.phone = ph; return api('POST', '/login', { phone: ph, pin: pn }).then(function (d) { S.data = d; S.view = 'home'; }); }); break;
+      case 'login': run(function () { var ph = document.getElementById('ph').value, pn = document.getElementById('pn').value; S.form.phone = ph; return api('POST', '/login', { phone: ph, pin: pn }).then(function (d) { setData(d); S.view = 'home'; ping(); }); }); break;
       case 'open-face': startCamera('login', 2); break;
       case 'go-register': S.view = 'register'; S.err = null; draw(); break;
       case 'go-login': S.view = 'login'; S.err = null; draw(); break;
@@ -240,15 +288,33 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
             return submitRegister(S.shots);
           }
           var a = snap(); if (!a) throw new Error('Camera chưa sẵn sàng, vui lòng thử lại.');
-          return wait(500).then(function () { var b = snap(); return api('POST', '/face-login', { images: b ? [a, b] : [a] }); }).then(function (d) { stopCamera(); S.data = d; S.view = 'home'; });
+          return wait(500).then(function () { var b = snap(); return api('POST', '/face-login', { images: b ? [a, b] : [a] }); }).then(function (d) { stopCamera(); setData(d); S.view = 'home'; ping(); });
         });
         break;
       case 'logout': run(function () { return api('POST', '/logout').then(function () { S.data = null; S.view = 'login'; S.tab = 'pin'; }); }); break;
-      case 'set-pin': run(function () { var v = document.getElementById('np').value; return api('POST', '/pin', { pin: v }).then(function (d) { S.data = d; S.msg = 'Đã lưu mã PIN.'; }); }); break;
+      case 'set-pin': run(function () { var v = document.getElementById('np').value; return api('POST', '/pin', { pin: v }).then(function (d) { setData(d); S.msg = 'Đã lưu mã PIN.'; }); }); break;
     }
   });
 
+  // Cập nhật ngầm: 20 giây/lần khi trang đang hiển thị. Gửi kèm mã phiên bản; không đổi thì máy chủ chỉ trả về vài byte.
+  function hasTyped() {
+    return Array.prototype.some.call(root.querySelectorAll('input[type=text],input[type=tel],input[type=password],input[type=date]'), function (i) { return i.value; });
+  }
+  function poll() {
+    if (P.disabled || document.visibilityState !== 'visible' || S.busy || S.view === 'camera' || S.view === 'register' || S.view === 'done') return;
+    if (hasTyped()) return;
+    api('GET', '/state?rev=' + encodeURIComponent(S.rev || '')).then(function (d) {
+      if (d.unchanged) return;
+      setData(d);
+      if (!d.authenticated && (S.view === 'home' || S.view === 'code')) S.view = 'login';
+      draw();
+    }).catch(function () {});
+  }
+  setInterval(poll, 20000);
+  document.addEventListener('visibilitychange', poll);
+
   if (P.disabled) { draw(); return; }
+  ping();
   refresh().catch(function () {}).then(draw);
 })();
 </script>

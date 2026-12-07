@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\CustomerPoint;
 use App\Models\GiftRedemption;
+use App\Models\PortalDevice;
 use App\Models\PortalRegistration;
+use App\Models\Promotion;
 use App\Models\RewardGift;
 use App\Services\FaceImageStorage;
 use App\Services\Portal\GiftRedemptionService;
@@ -47,6 +49,53 @@ class PortalController extends Controller
         }
 
         return $this->stateResponse($request);
+    }
+
+    /**
+     * Ghi nhận thiết bị khi khách mở trang. Chỉ lấy thông tin kỹ thuật không nhạy cảm (loại máy, trình duyệt,
+     * ngôn ngữ, múi giờ, kích thước màn hình); không lấy vị trí, danh bạ hay dữ liệu cá nhân khác.
+     */
+    public function ping(Request $request): JsonResponse
+    {
+        if ($this->disabledMessage($request)) {
+            return response()->json(['ok' => false]);
+        }
+        $data = $request->validate([
+            'device_id' => ['required', 'regex:/^[a-f0-9]{16,40}$/'],
+            'info' => ['nullable', 'array'],
+        ]);
+        $info = [];
+        foreach (['lang', 'langs', 'tz', 'screen', 'viewport', 'dpr', 'touch', 'platform', 'mobile', 'conn', 'dark', 'standalone'] as $key) {
+            $value = $data['info'][$key] ?? null;
+            if (is_scalar($value) && $value !== '') {
+                $info[$key] = mb_substr((string) $value, 0, 80);
+            }
+        }
+        $customerId = PortalAccess::customerId($request);
+        $now = now();
+        $device = PortalDevice::query()->where('device_id', $data['device_id'])->first();
+        $newVisit = ! $request->session()->get('portal.visit_logged');
+        $attributes = [
+            'channel' => PortalAccess::channel($request),
+            'ip' => mb_substr((string) $request->ip(), 0, 45),
+            'user_agent' => mb_substr((string) $request->userAgent(), 0, 255),
+            'info' => $info ?: null,
+            'last_seen_at' => $now,
+        ];
+        if ($customerId) {
+            $attributes['customer_id'] = $customerId;
+        }
+        if ($device) {
+            $device->update($attributes + ($newVisit ? ['visits' => $device->visits + 1] : []));
+        } else {
+            PortalDevice::query()->create($attributes + ['device_id' => $data['device_id'], 'visits' => 1, 'first_seen_at' => $now]);
+        }
+        if ($newVisit) {
+            $request->session()->put('portal.visit_logged', true);
+            PortalAccess::log($request, 'visit', 'ok', $customerId);
+        }
+
+        return response()->json(['ok' => true]);
     }
 
     public function login(Request $request): JsonResponse
@@ -326,7 +375,7 @@ class PortalController extends Controller
     {
         $this->gifts->expireDue();
         $customer = $this->customer($request);
-        $payload = ['authenticated' => (bool) $customer, 'customer' => null, 'gifts' => [], 'reservations' => [], 'history' => []];
+        $payload = ['authenticated' => (bool) $customer, 'customer' => null, 'gifts' => [], 'reservations' => [], 'history' => [], 'announcements' => $this->announcements()];
 
         if ($customer) {
             $reserved = $this->gifts->reservedPoints((int) $customer->id);
@@ -372,6 +421,40 @@ class PortalController extends Controller
                 ])->values();
         }
 
-        return response()->json($payload + $extra)->header('Cache-Control', 'no-store, private');
+        // Mã phiên bản nội dung: trang khách gửi lại mã đã có, nếu không đổi thì chỉ trả về {unchanged:true} để cập nhật ngầm rất nhẹ.
+        $rev = md5(json_encode($payload));
+        if ($extra === [] && $request->query('rev') === $rev) {
+            return response()->json(['unchanged' => true, 'rev' => $rev])->header('Cache-Control', 'no-store, private');
+        }
+
+        return response()->json($payload + $extra + ['rev' => $rev])->header('Cache-Control', 'no-store, private');
+    }
+
+    /** Chương trình đang chạy và được bật hiển thị cho khách. */
+    private function announcements(): array
+    {
+        $days = ['0' => 'Chủ nhật', '1' => 'Thứ hai', '2' => 'Thứ ba', '3' => 'Thứ tư', '4' => 'Thứ năm', '5' => 'Thứ sáu', '6' => 'Thứ bảy'];
+
+        return Promotion::query()->running()->where('show_on_portal', true)->orderByDesc('id')->limit(5)->get()
+            ->map(function (Promotion $promotion) use ($days): array {
+                $config = (array) $promotion->config;
+                $text = trim((string) $promotion->description);
+                if ($text === '') {
+                    if ($promotion->type === 'multiplier') {
+                        $factor = rtrim(rtrim(number_format((float) ($config['factor'] ?? 2), 1, '.', ''), '0'), '.');
+                        $on = array_map(fn ($d) => $days[(string) $d] ?? '', (array) ($config['weekdays'] ?? []));
+                        $text = 'Nhân '.$factor.' điểm khi mua hàng'.($on ? ' vào '.implode(', ', array_filter($on)) : '').'.';
+                    } else {
+                        $text = 'Đổi điểm lấy quà với ưu đãi đặc biệt.';
+                    }
+                }
+
+                return [
+                    'id' => $promotion->id,
+                    'title' => $promotion->name,
+                    'text' => $text,
+                    'until' => $promotion->ends_at?->format('d/m/Y'),
+                ];
+            })->values()->all();
     }
 }

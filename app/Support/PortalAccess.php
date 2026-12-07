@@ -54,6 +54,7 @@ final class PortalAccess
                 'action' => $action,
                 'result' => $result,
                 'customer_id' => $customerId,
+                'device_id' => self::deviceId($request),
                 'meta' => $meta ?: null,
             ]);
         } catch (\Throwable) {
@@ -74,6 +75,14 @@ final class PortalAccess
         }
 
         return $query->count() >= self::MAX_FAILURES;
+    }
+
+    /** Mã thiết bị do trang khách tự sinh và gửi kèm mỗi yêu cầu (header X-Device-Id); bỏ qua nếu sai định dạng. */
+    public static function deviceId(Request $request): ?string
+    {
+        $value = (string) $request->header('X-Device-Id', '');
+
+        return preg_match('/^[a-f0-9]{16,40}$/', $value) ? $value : null;
     }
 
     public static function enabled(): bool

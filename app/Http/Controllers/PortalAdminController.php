@@ -7,6 +7,7 @@ use App\Models\CustomerFaceProfile;
 use App\Models\CustomerFaceSample;
 use App\Models\GiftRedemption;
 use App\Models\PortalAccessLog;
+use App\Models\PortalDevice;
 use App\Models\PortalRegistration;
 use App\Models\Promotion;
 use App\Models\RewardGift;
@@ -32,7 +33,65 @@ class PortalAdminController extends Controller
 
     public function index(Request $request): Response
     {
+        // Mỗi nhóm dữ liệu là một hàm riêng: khi trang tự làm mới ngầm (partial reload) chỉ nhóm được yêu cầu mới được tính.
+        return Inertia::render('Portal/Index', [
+            'canManage' => (bool) $request->user()?->can('customers.edit'),
+            'settings' => fn () => [
+                'portal_enabled' => PortalAccess::enabled(),
+                'portal_remote_enabled' => PortalAccess::remoteEnabled(),
+                'portal_face_enabled' => filter_var(setting('portal_face_enabled', true), FILTER_VALIDATE_BOOLEAN),
+                'portal_hold_days' => PortalAccess::holdDays(),
+                'face_recognition_enabled' => filter_var(setting('face_recognition_enabled', false), FILTER_VALIDATE_BOOLEAN),
+            ],
+            'registrations' => fn () => $this->registrationsData(),
+            'redemptions' => fn () => $this->redemptionsData(),
+            'giftList' => fn () => RewardGift::query()->with('promotion:id,name')->orderByDesc('id')->get(),
+            'promotions' => fn () => Promotion::query()->orderByDesc('id')->get(),
+            'monitor' => fn () => $this->monitorData(),
+        ]);
+    }
+
+    private function registrationsData(): array
+    {
+        return PortalRegistration::query()->latest('id')->limit(60)->get()->map(fn (PortalRegistration $r): array => [
+            'id' => $r->id,
+            'full_name' => $r->full_name,
+            'phone' => $r->phone,
+            'birthday' => $r->birthday?->format('d/m/Y'),
+            'status' => $r->status,
+            'reject_reason' => $r->reject_reason,
+            'channel' => $r->channel,
+            'ip' => $r->ip,
+            'created_at' => $r->created_at?->format('d/m/Y H:i'),
+            'photos' => count((array) $r->photo_paths),
+            'matched' => $r->matched_customer_id ? Customer::withTrashed()->whereKey($r->matched_customer_id)->first(['id', 'code', 'full_name', 'phone']) : null,
+        ])->values()->all();
+    }
+
+    private function redemptionsData(): array
+    {
         $this->gifts->expireDue();
+
+        return GiftRedemption::query()->with(['gift:id,name', 'customer:id,code,full_name'])->latest('id')->limit(80)->get()
+            ->map(fn (GiftRedemption $r): array => [
+                'id' => $r->id,
+                'code' => $r->code,
+                'customer' => $r->customer?->full_name,
+                'customer_code' => $r->customer?->code,
+                'customer_id' => $r->customer_id,
+                'gift' => $r->gift?->name,
+                'points' => $r->points,
+                'status' => $r->status,
+                'channel' => $r->channel,
+                'reserved_at' => $r->reserved_at?->format('d/m H:i'),
+                'expires_at' => $r->expires_at?->format('d/m/Y'),
+                'verify_method' => $r->verify_method,
+                'has_face' => CustomerFaceSample::query()->where('customer_id', $r->customer_id)->exists(),
+            ])->values()->all();
+    }
+
+    private function monitorData(): array
+    {
         $today = now()->startOfDay();
         $logsToday = PortalAccessLog::query()->where('created_at', '>=', $today);
 
@@ -47,65 +106,42 @@ class PortalAdminController extends Controller
             ->select('ip', DB::raw('count(*) as n'))->groupBy('ip')->having('n', '>=', PortalAccess::MAX_FAILURES)->pluck('n', 'ip')
             ->filter(fn ($n, $ip) => PortalAccess::deviceLocked((string) $ip))->map(fn ($n, $ip) => ['ip' => $ip, 'failures' => $n])->values();
 
-        return Inertia::render('Portal/Index', [
-            'canManage' => (bool) $request->user()?->can('customers.edit'),
-            'settings' => [
-                'portal_enabled' => PortalAccess::enabled(),
-                'portal_remote_enabled' => PortalAccess::remoteEnabled(),
-                'portal_face_enabled' => filter_var(setting('portal_face_enabled', true), FILTER_VALIDATE_BOOLEAN),
-                'portal_hold_days' => PortalAccess::holdDays(),
-                'face_recognition_enabled' => filter_var(setting('face_recognition_enabled', false), FILTER_VALIDATE_BOOLEAN),
-            ],
-            'registrations' => PortalRegistration::query()->latest('id')->limit(60)->get()->map(fn (PortalRegistration $r): array => [
-                'id' => $r->id,
-                'full_name' => $r->full_name,
-                'phone' => $r->phone,
-                'birthday' => $r->birthday?->format('d/m/Y'),
-                'status' => $r->status,
-                'reject_reason' => $r->reject_reason,
-                'channel' => $r->channel,
-                'ip' => $r->ip,
-                'created_at' => $r->created_at?->format('d/m/Y H:i'),
-                'photos' => count((array) $r->photo_paths),
-                'matched' => $r->matched_customer_id ? Customer::withTrashed()->whereKey($r->matched_customer_id)->first(['id', 'code', 'full_name', 'phone']) : null,
-            ])->values(),
-            'redemptions' => GiftRedemption::query()->with(['gift:id,name', 'customer:id,code,full_name'])->latest('id')->limit(80)->get()
-                ->map(fn (GiftRedemption $r): array => [
-                    'id' => $r->id,
-                    'code' => $r->code,
-                    'customer' => $r->customer?->full_name,
-                    'customer_code' => $r->customer?->code,
-                    'customer_id' => $r->customer_id,
-                    'gift' => $r->gift?->name,
-                    'points' => $r->points,
-                    'status' => $r->status,
-                    'channel' => $r->channel,
-                    'reserved_at' => $r->reserved_at?->format('d/m H:i'),
-                    'expires_at' => $r->expires_at?->format('d/m/Y'),
-                    'verify_method' => $r->verify_method,
-                    'has_face' => CustomerFaceSample::query()->where('customer_id', $r->customer_id)->exists(),
-                ])->values(),
-            'giftList' => RewardGift::query()->with('promotion:id,name')->orderByDesc('id')->get(),
-            'promotions' => Promotion::query()->orderByDesc('id')->get(),
-            'monitor' => [
-                'visits_today' => (clone $logsToday)->count(),
-                'remote_today' => (clone $logsToday)->where('channel', 'remote')->count(),
-                'registrations_today' => (clone $logsToday)->where('action', 'register')->count(),
-                'face_success_rate' => $faceAll > 0 ? (int) round($faceOk * 100 / $faceAll) : null,
-                'reserve_today' => (clone $logsToday)->where('action', 'reserve')->where('result', 'ok')->count(),
-                'hours' => $hours,
-                'locked' => $lockedIps,
-                'logs' => PortalAccessLog::query()->latest('id')->limit(60)->get()->map(fn (PortalAccessLog $l): array => [
-                    'time' => $l->created_at?->format('d/m H:i:s'),
-                    'channel' => $l->channel,
-                    'ip' => $l->ip,
-                    'device' => $this->deviceLabel((string) $l->user_agent),
-                    'action' => $l->action,
-                    'result' => $l->result,
-                    'customer' => $l->customer_id ? Customer::withTrashed()->whereKey($l->customer_id)->value('full_name') : null,
-                ])->values(),
-            ],
-        ]);
+        return [
+            'visits_today' => (clone $logsToday)->where('action', 'visit')->count(),
+            'remote_today' => (clone $logsToday)->where('action', 'visit')->where('channel', 'remote')->count(),
+            'registrations_today' => (clone $logsToday)->where('action', 'register')->count(),
+            'face_success_rate' => $faceAll > 0 ? (int) round($faceOk * 100 / $faceAll) : null,
+            'reserve_today' => (clone $logsToday)->where('action', 'reserve')->where('result', 'ok')->count(),
+            'hours' => $hours,
+            'locked' => $lockedIps,
+            'devices' => PortalDevice::query()->latest('last_seen_at')->limit(30)->get()->map(function (PortalDevice $d): array {
+                $info = (array) $d->info;
+
+                return [
+                    'id' => $d->id,
+                    'device' => $this->deviceLabel((string) $d->user_agent),
+                    'channel' => $d->channel,
+                    'ip' => $d->ip,
+                    'visits' => $d->visits,
+                    'screen' => $info['screen'] ?? null,
+                    'lang' => $info['lang'] ?? null,
+                    'tz' => $info['tz'] ?? null,
+                    'conn' => $info['conn'] ?? null,
+                    'customer' => $d->customer_id ? Customer::withTrashed()->whereKey($d->customer_id)->value('full_name') : null,
+                    'first_seen' => $d->first_seen_at?->format('d/m/Y'),
+                    'last_seen' => $d->last_seen_at?->format('d/m H:i'),
+                ];
+            })->values()->all(),
+            'logs' => PortalAccessLog::query()->latest('id')->limit(60)->get()->map(fn (PortalAccessLog $l): array => [
+                'time' => $l->created_at?->format('d/m H:i:s'),
+                'channel' => $l->channel,
+                'ip' => $l->ip,
+                'device' => $this->deviceLabel((string) $l->user_agent),
+                'action' => $l->action,
+                'result' => $l->result,
+                'customer' => $l->customer_id ? Customer::withTrashed()->whereKey($l->customer_id)->value('full_name') : null,
+            ])->values()->all(),
+        ];
     }
 
     public function photo(Request $request, PortalRegistration $registration, int $index)
@@ -274,11 +310,15 @@ class PortalAdminController extends Controller
             'factor' => ['nullable', 'numeric', 'min:1', 'max:10'],
             'weekdays' => ['nullable', 'array'],
             'weekdays.*' => ['integer', 'between:0,6'],
+            'description' => ['nullable', 'string', 'max:500'],
+            'show_on_portal' => ['boolean'],
         ]);
         $payload = [
             'name' => $data['name'],
             'type' => $data['type'],
             'status' => $data['status'],
+            'description' => $data['description'] ?? null,
+            'show_on_portal' => (bool) ($data['show_on_portal'] ?? true),
             'starts_at' => $data['starts_at'] ?? null,
             'ends_at' => isset($data['ends_at']) ? \Illuminate\Support\Carbon::parse($data['ends_at'])->endOfDay() : null,
             'config' => $data['type'] === 'multiplier' ? ['factor' => (float) ($data['factor'] ?? 2), 'weekdays' => array_values($data['weekdays'] ?? [])] : null,

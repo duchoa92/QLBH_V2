@@ -72,7 +72,8 @@ Route::get('/product-images/{filename}', [ProductImageController::class, 'show']
 Route::prefix('khach')->name('portal.')->group(function () {
     Route::get('/', [PortalController::class, 'page'])->name('page');
     Route::prefix('api')->group(function () {
-        Route::get('/state', [PortalController::class, 'state'])->middleware('throttle:60,1,portal_state');
+        Route::get('/state', [PortalController::class, 'state'])->middleware('throttle:120,1,portal_state');
+        Route::post('/ping', [PortalController::class, 'ping'])->middleware('throttle:30,1,portal_ping');
         Route::post('/login', [PortalController::class, 'login'])->middleware('throttle:10,1,portal_login');
         Route::post('/face-login', [PortalController::class, 'faceLogin'])->middleware('throttle:10,1,portal_face_login');
         Route::post('/logout', [PortalController::class, 'logout'])->middleware('throttle:30,1,portal_logout');
