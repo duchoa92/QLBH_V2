@@ -1,3 +1,10 @@
+// v8: mobile networks.
+//  - POS navigation fetches now time out (10s) and retry, so a request that
+//    hangs on a weak phone connection no longer freezes the page or lands on
+//    the offline page too early.
+//  - Hashed /build/ assets stay cache-first; every other script/style/image is
+//    network-first (cache only as a fallback) so a changed file is never stale.
+//  - A failed asset fetch no longer throws out of the service worker.
 // v7: stop trapping the phone on the offline page after the server PC restarts.
 //  - Only POS pages are handled for navigation. Every other page goes straight
 //    to the browser, so a server that is still booting (or a certificate prompt)
@@ -17,7 +24,7 @@
 //    Deleting the whole cache removed the offline page for good, leaving only
 //    the plain-text 503 fallback until the next service worker install.
 //  - Cache writes never delay or fail a response that already succeeded.
-const CACHE_NAME = 'qlbh-offline-shell-v7'
+const CACHE_NAME = 'qlbh-offline-shell-v8'
 const OFFLINE_PAGE = new URL('offline.html', self.registration.scope).href
 const APP_SHELL = new URL('__offline_app_shell__.html', self.registration.scope).href
 
@@ -27,6 +34,12 @@ const APP_SHELL = new URL('__offline_app_shell__.html', self.registration.scope)
 const isOfflinePosPage = value => {
     const url = value instanceof URL ? value : new URL(value, self.registration.scope)
     return /\/pos(?:\/|$)/.test(url.pathname)
+}
+
+const fetchWithTimeout = (request, init, ms) => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), ms)
+    return fetch(request, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer))
 }
 
 const escapeAttribute = value => String(value)
@@ -154,7 +167,7 @@ self.addEventListener('fetch', event => {
                 // requests fail while the web server / database are still booting.
                 for (let attempt = 0; ; attempt++) {
                     try {
-                        response = await fetch(request, { cache: 'no-store' })
+                        response = await fetchWithTimeout(request, { cache: 'no-store' }, 10000)
                         break
                     } catch (error) {
                         if (attempt >= 2) throw error
@@ -196,20 +209,28 @@ self.addEventListener('fetch', event => {
     }
 
     if (['script', 'style', 'font', 'image'].includes(request.destination)) {
+        const hashedBuildAsset = /\/build\//.test(url.pathname)
         event.respondWith((async () => {
-            try {
-                const cache = await caches.open(CACHE_NAME)
-                const cached = await cache.match(request)
+            let cache = null
+            try { cache = await caches.open(CACHE_NAME) } catch (error) { console.warn('[sw] asset cache unavailable:', error) }
+            const lookup = async () => { try { return cache ? await cache.match(request) : undefined } catch { return undefined } }
+
+            if (hashedBuildAsset) {
+                const cached = await lookup()
                 if (cached) return cached
+            }
+            try {
+                const response = await fetch(request)
+                if (response.status === 200 && cache) {
+                    const copy = response.clone()
+                    event.waitUntil(cache.put(request, copy).catch(error => console.warn('[sw] could not store asset:', error)))
+                }
+                return response
             } catch (error) {
-                console.warn('[sw] asset cache lookup failed:', error)
+                const cached = await lookup()
+                if (cached) return cached
+                return Response.error()
             }
-            const response = await fetch(request)
-            if (response.status === 200) {
-                const copy = response.clone()
-                event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(error => console.warn('[sw] could not store asset:', error)))
-            }
-            return response
         })())
     }
 })

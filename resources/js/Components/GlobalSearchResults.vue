@@ -4,12 +4,13 @@ import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
 // Danh sách kết quả tìm kiếm toàn hệ thống (dùng chung cho ô tìm của trang và cửa sổ Ctrl+K).
 defineProps({
     groups: { type: Array, default: () => [] },
+    more: { type: Array, default: () => [] },
     total: { type: Number, default: 0 },
     loading: { type: Boolean, default: false },
     keyword: { type: String, default: '' },
     activeIndex: { type: Number, default: -1 },
 })
-const emit = defineEmits(['select', 'hover'])
+const emit = defineEmits(['select', 'hover', 'expand'])
 </script>
 
 <template>
@@ -38,6 +39,12 @@ const emit = defineEmits(['select', 'hover'])
                             <span v-if="result.detail" class="mt-0.5 block truncate text-xs text-slate-500"><SearchHighlight :text="result.detail" :keyword="keyword" /></span>
                         </span>
                     </a>
+                    <button
+                        v-if="more.includes(group.type)"
+                        type="button"
+                        class="w-full rounded-xl px-2.5 py-2 text-center text-xs font-bold text-blue-600 transition hover:bg-blue-50"
+                        @click="emit('expand', group.type)"
+                    >Xem thêm {{ group.type.toLowerCase() }}</button>
                 </div>
             </section>
         </div>

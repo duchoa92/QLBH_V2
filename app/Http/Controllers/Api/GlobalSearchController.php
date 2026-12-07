@@ -20,6 +20,19 @@ use Illuminate\Http\Request;
 
 class GlobalSearchController extends Controller
 {
+    /** Nhóm đang được người dùng bấm "Xem thêm" (hiện nhiều kết quả hơn mức mặc định). */
+    private string $expand = '';
+
+    /** Các nhóm còn kết quả chưa hiển thị. */
+    private array $more = [];
+
+    private const EXPANDED_LIMIT = 50;
+
+    private function limitFor(string $group, int $default): int
+    {
+        return $this->expand === $group ? self::EXPANDED_LIMIT : $default;
+    }
+
     public function __invoke(Request $request): JsonResponse
     {
         $term = trim((string) $request->query('q', ''));
@@ -32,6 +45,7 @@ class GlobalSearchController extends Controller
             return response()->json(['results' => []]);
         }
 
+        $this->expand = trim((string) $request->query('expand', ''));
         $results = collect();
         $user = $request->user();
 
@@ -39,7 +53,7 @@ class GlobalSearchController extends Controller
             $results = $results->concat($this->search(
                 Product::query()->with(['category:id,name', 'brand:id,name']),
                 $tokens, ['name', 'sku', 'model', 'search_text'],
-                ['imeis' => ['imei', 'serial']], 5,
+                ['imeis' => ['imei', 'serial']], $this->limitFor('Sản phẩm', 5),
                 fn (Product $p) => [$p->name, $p->sku, $p->model, $p->brand?->name, $p->category?->name],
                 fn (Product $p) => $this->result('Sản phẩm', 'product', $p->id, $p->name,
                     collect([$p->sku, $p->model, $p->brand?->name])->filter()->join(' · '),
@@ -48,7 +62,7 @@ class GlobalSearchController extends Controller
 
             $results = $results->concat($this->search(
                 ProductImei::query()->with('product:id,name'),
-                $tokens, ['imei', 'serial'], [], 4,
+                $tokens, ['imei', 'serial'], [], $this->limitFor('IMEI / Serial', 4),
                 fn (ProductImei $i) => [$i->imei, $i->serial, $i->product?->name],
                 fn (ProductImei $i) => $this->result('IMEI / Serial', 'imei', $i->id, $i->imei ?: $i->serial,
                     $i->product?->name ?: 'Sản phẩm', route('products.index', ['open_imei_product' => $i->product_id], false),
@@ -58,7 +72,7 @@ class GlobalSearchController extends Controller
 
         if ($user->can('customers.view')) {
             $results = $results->concat($this->search(
-                Customer::query(), $tokens, ['full_name', 'phone', 'email', 'code', 'search_text'], [], 5,
+                Customer::query(), $tokens, ['full_name', 'phone', 'email', 'code', 'search_text'], [], $this->limitFor('Khách hàng', 5),
                 fn (Customer $c) => [$c->full_name, $c->phone, $c->email, $c->code],
                 fn (Customer $c) => $this->result('Khách hàng', 'customer', $c->id, $c->full_name,
                     collect([$c->phone, $c->code])->filter()->join(' · '),
@@ -68,7 +82,7 @@ class GlobalSearchController extends Controller
 
         if ($user->can('suppliers.view')) {
             $results = $results->concat($this->search(
-                Supplier::query(), $tokens, ['name', 'phone', 'email', 'code', 'search_text'], [], 5,
+                Supplier::query(), $tokens, ['name', 'phone', 'email', 'code', 'search_text'], [], $this->limitFor('Nhà cung cấp', 5),
                 fn (Supplier $s) => [$s->name, $s->phone, $s->email, $s->code],
                 fn (Supplier $s) => $this->result('Nhà cung cấp', 'supplier', $s->id, $s->name,
                     collect([$s->phone, $s->code])->filter()->join(' · '),
@@ -80,7 +94,7 @@ class GlobalSearchController extends Controller
             $results = $results->concat($this->search(
                 Sale::query()->with(['customer:id,full_name,phone', 'items.product:id,name,sku']),
                 $tokens, ['code'],
-                ['customer' => ['full_name', 'phone'], 'items.product' => ['name', 'sku', 'search_text']], 6,
+                ['customer' => ['full_name', 'phone'], 'items.product' => ['name', 'sku', 'search_text']], $this->limitFor('Hóa đơn', 6),
                 fn (Sale $s) => [$s->code, $s->customer?->full_name, $s->customer?->phone,
                     ...$s->items->map(fn ($item) => $item->product?->name)->all()],
                 fn (Sale $s) => $this->result('Hóa đơn', 'sale', $s->id, $s->code,
@@ -97,7 +111,7 @@ class GlobalSearchController extends Controller
         if ($user->can('stock_imports.view')) {
             $results = $results->concat($this->search(
                 StockImport::query()->with('supplier:id,name'),
-                $tokens, ['code'], ['supplier' => ['name']], 5,
+                $tokens, ['code'], ['supplier' => ['name']], $this->limitFor('Phiếu nhập', 5),
                 fn (StockImport $i) => [$i->code, $i->supplier?->name],
                 fn (StockImport $i) => $this->result('Phiếu nhập', 'stock-import', $i->id, $i->code,
                     collect([$i->supplier?->name, $i->import_date?->format('d/m/Y')])->filter()->join(' · '),
@@ -111,7 +125,7 @@ class GlobalSearchController extends Controller
                 Repair::query()->with(['customer:id,full_name,phone', 'parts:id,repair_id,product_name']),
                 $tokens,
                 ['code', 'contact_phone', 'device_name', 'model', 'imei', 'serial', 'repair_request'],
-                ['customer' => ['full_name', 'phone'], 'parts' => ['product_name', 'sku']], 5,
+                ['customer' => ['full_name', 'phone'], 'parts' => ['product_name', 'sku']], $this->limitFor('Phiếu sửa chữa', 5),
                 fn (Repair $r) => [$r->code, $r->customer?->full_name, $r->contact_phone, $r->customer?->phone,
                     $r->device_name, $r->model, $r->imei, $r->serial, $r->repair_request,
                     ...$r->parts->pluck('product_name')->all()],
@@ -129,7 +143,7 @@ class GlobalSearchController extends Controller
 
         if ($user->can('categories.view')) {
             $results = $results->concat($this->search(
-                Category::query(), $tokens, ['name'], [], 4,
+                Category::query(), $tokens, ['name'], [], $this->limitFor('Danh mục', 4),
                 fn (Category $c) => [$c->name],
                 fn (Category $c) => $this->result('Danh mục', 'category', $c->id, $c->name, 'Danh mục sản phẩm',
                     route('categories.index', ['open_category' => $c->id], false)),
@@ -138,7 +152,7 @@ class GlobalSearchController extends Controller
 
         if ($user->can('brands.view')) {
             $results = $results->concat($this->search(
-                Brand::query()->with('categories:id,name'), $tokens, ['name'], [], 4,
+                Brand::query()->with('categories:id,name'), $tokens, ['name'], [], $this->limitFor('Thương hiệu', 4),
                 fn (Brand $b) => [$b->name],
                 fn (Brand $b) => $this->result('Thương hiệu', 'brand', $b->id, $b->name,
                     $b->categories->pluck('name')->join(', ') ?: null,
@@ -148,7 +162,7 @@ class GlobalSearchController extends Controller
 
         if ($user->can('settings.view')) {
             $results = $results->concat($this->search(
-                Unit::query(), $tokens, ['name', 'short_name'], [], 4,
+                Unit::query(), $tokens, ['name', 'short_name'], [], $this->limitFor('Đơn vị tính', 4),
                 fn (Unit $u) => [$u->name, $u->short_name],
                 fn (Unit $u) => $this->result('Đơn vị tính', 'unit', $u->id, $u->name, $u->short_name,
                     route('units.index', ['open_unit' => $u->id], false)),
@@ -157,14 +171,14 @@ class GlobalSearchController extends Controller
 
         if ($user->can('users.view')) {
             $results = $results->concat($this->search(
-                User::query(), $tokens, ['name', 'email'], [], 4,
+                User::query(), $tokens, ['name', 'email'], [], $this->limitFor('Nhân viên', 4),
                 fn (User $u) => [$u->name, $u->email],
                 fn (User $u) => $this->result('Nhân viên', 'user', $u->id, $u->name, $u->email,
                     route('users.index', ['open_user' => $u->id], false)),
             ));
         }
 
-        return response()->json(['results' => $results->take(40)->values()]);
+        return response()->json(['results' => $results->values(), 'more' => array_values(array_unique($this->more))]);
     }
 
     /**
@@ -206,7 +220,7 @@ class GlobalSearchController extends Controller
                     $matchPiece($q, $token);
                 }
             })
-            ->limit($limit)->get();
+            ->limit($limit + 1)->get();
 
         $models = $exact;
         // Đã có kết quả khớp chính xác thì không thêm kết quả "gần đúng" (tránh thừa kết quả khi gõ nguyên mã); chỉ gợi ý khi không khớp gì.
@@ -225,12 +239,18 @@ class GlobalSearchController extends Controller
                 ->filter(fn ($pair) => $pair[1] !== null)
                 ->sortBy(fn ($pair) => $pair[1])
                 ->map(fn ($pair) => $pair[0])
-                ->take($limit - $exact->count());
+                ->take($limit + 1 - $exact->count());
 
             $models = $exact->concat($fuzzy);
         }
 
-        return $models->map($map);
+        $hasMore = $models->count() > $limit;
+        $mapped = $models->take($limit)->map($map)->values();
+        if ($hasMore && $mapped->isNotEmpty()) {
+            $this->more[] = $mapped->first()['type'];
+        }
+
+        return $mapped;
     }
 
     /** Tên sản phẩm/linh kiện khớp từ khóa, để hiện trong phần tóm tắt. */

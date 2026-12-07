@@ -52,9 +52,12 @@ if ('serviceWorker' in navigator && (window.isSecureContext || location.hostname
     // A newly activated worker owns an already-open tab only after
     // `controllerchange`. Reload once so that an ordinary F5 immediately
     // reflects the new cache policy instead of requiring Shift+F5.
+    // Lần vào đầu tiên (chưa có worker nào điều khiển trang) thì không cần tải lại: trang đã chạy bình
+    // thường, tải lại chỉ làm web nháy liên tục. Chỉ tải lại khi một worker cũ được thay bằng bản mới.
+    const hadServiceWorker = Boolean(navigator.serviceWorker.controller)
     let reloadedForServiceWorker = false
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (reloadedForServiceWorker) return
+        if (!hadServiceWorker || reloadedForServiceWorker) return
         reloadedForServiceWorker = true
         // Không tải lại giữa lúc đang nhập liệu: đợi trang rảnh (xem utils/pageBusy.js).
         reloadWhenIdle()

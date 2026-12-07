@@ -32,6 +32,8 @@ const modalFor = (record, keyword) => {
  */
 export function useGlobalSearch(query, { enabled = ref(true), onSelected = null } = {}) {
     const results = ref([])
+    const more = ref([])
+    const expanded = ref('')
     const loading = ref(false)
     const activeIndex = ref(-1)
     let timer = null
@@ -43,29 +45,50 @@ export function useGlobalSearch(query, { enabled = ref(true), onSelected = null 
         controller?.abort()
         requestId += 1
         results.value = []
+        more.value = []
         loading.value = false
         activeIndex.value = -1
     }
 
-    watch([query, enabled], ([value, isEnabled]) => {
-        reset()
-        const keyword = String(value ?? '').trim()
-        if (!isEnabled || keyword.length < 2) return
-
+    const fetchResults = (keyword, { silent = false } = {}) => {
+        clearTimeout(timer)
+        controller?.abort()
+        requestId += 1
         const id = requestId
         loading.value = true
         timer = setTimeout(async () => {
             controller = new AbortController()
             try {
-                const { data } = await api.get('/api/global-search', { params: { q: keyword }, signal: controller.signal })
-                if (id === requestId) results.value = data.results || []
+                const params = { q: keyword }
+                if (expanded.value) params.expand = expanded.value
+                const { data } = await api.get('/api/global-search', { params, signal: controller.signal })
+                if (id === requestId) {
+                    results.value = data.results || []
+                    more.value = Array.isArray(data.more) ? data.more : []
+                }
             } catch (error) {
-                if (error.name !== 'CanceledError' && id === requestId) results.value = []
+                if (error.name !== 'CanceledError' && id === requestId) { results.value = []; more.value = [] }
             } finally {
                 if (id === requestId) loading.value = false
             }
-        }, 180)
+        }, silent ? 0 : 180)
+    }
+
+    watch([query, enabled], ([value, isEnabled]) => {
+        reset()
+        expanded.value = ''
+        const keyword = String(value ?? '').trim()
+        if (!isEnabled || keyword.length < 2) return
+        fetchResults(keyword)
     })
+
+    // Bấm "Xem thêm" ở một nhóm: tải lại, nhóm đó hiện nhiều kết quả hơn (giữ nguyên danh sách hiện có trong lúc tải).
+    const expand = (type) => {
+        const keyword = String(query.value ?? '').trim()
+        if (!type || keyword.length < 2) return
+        expanded.value = type
+        fetchResults(keyword, { silent: true })
+    }
 
     onBeforeUnmount(reset)
 
@@ -109,5 +132,5 @@ export function useGlobalSearch(query, { enabled = ref(true), onSelected = null 
         return false
     }
 
-    return { results, loading, activeIndex, groups, select, handleKey, reset }
+    return { results, more, loading, activeIndex, groups, select, handleKey, reset, expand }
 }

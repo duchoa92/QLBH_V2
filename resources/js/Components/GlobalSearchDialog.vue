@@ -10,7 +10,7 @@ import { globalSearchDialogOpen } from '@/Stores/globalSearch'
 const query = ref('')
 const input = ref(null)
 const close = () => { globalSearchDialogOpen.value = false }
-const { results, loading, activeIndex, groups, select, handleKey } = useGlobalSearch(query, { onSelected: close })
+const { results, more, loading, activeIndex, groups, select, handleKey, expand } = useGlobalSearch(query, { onSelected: close })
 const hasKeyword = computed(() => query.value.trim().length >= 2)
 
 watch(globalSearchDialogOpen, async (open) => {
@@ -44,7 +44,7 @@ const onKeydown = (event) => {
                 <BarcodeCameraButton class="absolute right-4 top-1/2 z-10 -translate-y-1/2" @scanned="query = $event" />
             </div>
             <div class="overflow-y-auto p-1.5">
-                <GlobalSearchResults v-if="hasKeyword" :groups="groups" :total="results.length" :loading="loading" :keyword="query" :active-index="activeIndex" @select="select" @hover="activeIndex = $event" />
+                <GlobalSearchResults v-if="hasKeyword" :groups="groups" :more="more" :total="results.length" :loading="loading" :keyword="query" :active-index="activeIndex" @select="select" @expand="expand" @hover="activeIndex = $event" />
                 <p v-else class="px-4 py-6 text-center text-xs font-medium text-slate-400">Nhập ít nhất 2 ký tự để tìm sản phẩm, IMEI, khách hàng, hóa đơn, phiếu sửa...</p>
             </div>
         </div>

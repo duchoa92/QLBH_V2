@@ -22,13 +22,32 @@ export const isUserBusy = () => {
     return Date.now() - lastInputAt < RECENT_INPUT_MS
 }
 
+// Chốt chặn vòng lặp: dù nguyên nhân là gì (service worker, lệch phiên bản 409...), không tải lại quá
+// 2 lần trong 60 giây. Lưu ở sessionStorage nên vẫn đúng khi trang tự nạp lại.
+const RELOAD_KEY = 'qlbh:auto-reloads'
+const canAutoReload = () => {
+    try {
+        const now = Date.now()
+        const recent = JSON.parse(window.sessionStorage.getItem(RELOAD_KEY) || '[]').filter((t) => now - t < 60000)
+        if (recent.length >= 2) {
+            console.warn('Bỏ qua tự tải lại: đã tải lại nhiều lần trong 1 phút.')
+            return false
+        }
+        window.sessionStorage.setItem(RELOAD_KEY, JSON.stringify([...recent, now]))
+    } catch {
+        // sessionStorage không dùng được: vẫn cho tải lại.
+    }
+    return true
+}
+const autoReload = () => { if (canAutoReload()) window.location.reload() }
+
 let waiting = false
 
 /** Tải lại trang ngay nếu rảnh; nếu đang bận thì kiểm tra lại mỗi vài giây và chỉ tải lại khi trang rảnh. */
 export const reloadWhenIdle = () => {
     if (waiting || typeof window === 'undefined') return
     if (!isUserBusy()) {
-        window.location.reload()
+        autoReload()
         return
     }
     waiting = true
@@ -37,6 +56,6 @@ export const reloadWhenIdle = () => {
         if (isUserBusy()) return
         window.clearInterval(timer)
         waiting = false
-        window.location.reload()
+        autoReload()
     }, CHECK_MS)
 }

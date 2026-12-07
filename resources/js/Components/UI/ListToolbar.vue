@@ -33,7 +33,7 @@ const keyword = computed(() => String(props.modelValue ?? ''))
 const hasKeyword = computed(() => keyword.value.trim().length >= 2)
 const panelOpen = computed(() => props.globalSearch && focused.value && hasKeyword.value)
 const closePanel = () => { focused.value = false; globalMode.value = false }
-const { results: globalResults, loading: globalLoading, activeIndex, groups: globalGroups, select: selectGlobal, handleKey } = useGlobalSearch(keyword, {
+const { results: globalResults, more: globalMore, loading: globalLoading, activeIndex, groups: globalGroups, select: selectGlobal, handleKey, expand: expandGlobal } = useGlobalSearch(keyword, {
     enabled: globalMode,
     onSelected: closePanel,
 })
@@ -121,7 +121,7 @@ const toggleFilters = () => { manualOpen.value = !filtersOpen.value }
                                 <ChevronLeft class="h-3.5 w-3.5" />Quay lại tìm trong trang
                             </button>
                             <div class="max-h-[60dvh] overflow-y-auto">
-                                <GlobalSearchResults :groups="globalGroups" :total="globalResults.length" :loading="globalLoading" :keyword="keyword" :active-index="activeIndex" @select="selectGlobal" @hover="activeIndex = $event" />
+                                <GlobalSearchResults :groups="globalGroups" :more="globalMore" :total="globalResults.length" :loading="globalLoading" :keyword="keyword" :active-index="activeIndex" @select="selectGlobal" @expand="expandGlobal" @hover="activeIndex = $event" />
                             </div>
                         </template>
                     </div>
