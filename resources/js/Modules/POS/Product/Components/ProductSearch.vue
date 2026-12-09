@@ -111,6 +111,21 @@ let costPriceHoldTimer = null
 let costPriceHoldTriggered = false
 let suppressImageClick = false
 
+// Tìm trúng theo mã tương thích (không phải theo tên): hiện mã khớp để người bán biết vì sao sản phẩm này xuất hiện.
+const plainText = (text) => String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase()
+const compatMatches = (product) => {
+    const term = plainText(keyword.value).trim()
+    if (term.length < 2 || !product.search_keywords) return ''
+    if (plainText(product.name).includes(term)) return ''
+
+    return String(product.search_keywords)
+        .split(/[,;\n]+/)
+        .map(item => item.trim())
+        .filter(item => item && plainText(item).includes(term))
+        .slice(0, 3)
+        .join(', ')
+}
+
 const isShowingCostPrice = (product) => costPriceSuggestionEnabled.value && showingCostPriceFor.value === (product.variant_id ?? product.id)
 const startShowingCostPrice = (product, event) => {
     if (!costPriceSuggestionEnabled.value) return
@@ -459,7 +474,7 @@ const selectedSortLabel = computed(() => SORT_OPTIONS.find(option => option.valu
                         label="Tìm tên, SKU, model hoặc IMEI"
                         input-class="pr-12"
                     />
-                    <BarcodeCameraButton class="absolute right-2 top-1/2 z-10 -translate-y-1/2 " @scanned="onCameraScan" />
+                    <BarcodeCameraButton class="absolute right-1 top-1/2 z-10 -translate-y-1/2" @scanned="onCameraScan" />
                 </div>
 
                 <button
@@ -646,7 +661,7 @@ const selectedSortLabel = computed(() => SORT_OPTIONS.find(option => option.valu
                             v-else-if="product.variants && product.variants.length"
                             class="absolute top-2 right-2 rounded-md bg-amber-500 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white shadow-sm"
                         >
-                            {{ product.variants.length }} bản
+                            {{ product.variants.filter(v => Number(v.stock_quantity ?? v.stock ?? v.quantity ?? 0) > 0).length || product.variants.length }} bản
                         </div>
                     </div>
 
@@ -659,6 +674,7 @@ const selectedSortLabel = computed(() => SORT_OPTIONS.find(option => option.valu
                         >
                             {{ product.name }}
                         </div>
+                        <div v-if="compatMatches(product)" class="mt-1 truncate text-[10px] font-semibold text-amber-600 sm:text-[11px]" :title="product.search_keywords">Hợp: {{ compatMatches(product) }}</div>
 
                         <div class="mt-2 border-t border-slate-100 pt-1.5 text-[10px] font-medium sm:mt-2.5 sm:pt-2 sm:text-[11px]">
                             <span

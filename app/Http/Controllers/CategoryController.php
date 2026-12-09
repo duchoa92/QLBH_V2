@@ -209,6 +209,52 @@ class CategoryController extends Controller
         return back()->with('success', 'Đã khôi phục danh mục');
     }
 
+    public function bulkRestore(Request $request)
+    {
+        $data = $request->validate([
+            'ids' => 'required|array|min:1',
+            'ids.*' => 'integer',
+        ]);
+
+        $count = Category::onlyTrashed()->whereIn('id', $data['ids'])->count();
+        Category::onlyTrashed()->whereIn('id', $data['ids'])->restore();
+
+        return back()->with('success', "Đã khôi phục {$count} danh mục");
+    }
+
+    public function bulkForceDelete(Request $request)
+    {
+        $data = $request->validate([
+            'ids' => 'required|array|min:1',
+            'ids.*' => 'integer',
+        ]);
+
+        $deleted = 0;
+        $blocked = [];
+
+        foreach (Category::onlyTrashed()->whereIn('id', $data['ids'])->get() as $category) {
+            if ($category->products()->withTrashed()->exists()) {
+                $blocked[] = $category->name;
+                continue;
+            }
+
+            $category->forceDelete();
+            $deleted++;
+        }
+
+        $redirect = back();
+
+        if ($deleted > 0) {
+            $redirect = $redirect->with('success', "Đã xóa vĩnh viễn {$deleted} danh mục");
+        }
+
+        if ($blocked !== []) {
+            $redirect = $redirect->withErrors(['error' => count($blocked) . ' danh mục không xóa được vì còn sản phẩm (kể cả trong thùng rác): ' . implode(', ', array_slice($blocked, 0, 5)) . (count($blocked) > 5 ? '...' : '') . '. Hãy chuyển hoặc xóa sản phẩm trước.']);
+        }
+
+        return $redirect;
+    }
+
     public function forceDelete($id)
     {
         $category = Category::withTrashed()->find($id);

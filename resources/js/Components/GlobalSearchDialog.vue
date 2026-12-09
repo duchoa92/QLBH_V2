@@ -39,9 +39,9 @@ const onKeydown = (event) => {
                     class="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/80 pl-9 pr-24 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"
                     @keydown="onKeydown"
                 />
-                <LoaderCircle v-if="loading" class="absolute right-[4.25rem] top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-blue-500" />
-                <button v-else-if="query" type="button" class="absolute right-[4.25rem] top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100" aria-label="Xóa tìm kiếm" @click="query = ''; input?.focus()"><X class="h-3.5 w-3.5" /></button>
-                <BarcodeCameraButton class="absolute right-4 top-1/2 z-10 -translate-y-1/2" @scanned="query = $event" />
+                <LoaderCircle v-if="loading" class="absolute right-12 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-blue-500" />
+                <button v-else-if="query" type="button" class="absolute right-12 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100" aria-label="Xóa tìm kiếm" @click="query = ''; input?.focus()"><X class="h-3.5 w-3.5" /></button>
+                <BarcodeCameraButton class="absolute right-1 top-1/2 z-10 -translate-y-1/2" @scanned="query = $event" />
             </div>
             <div class="overflow-y-auto p-1.5">
                 <GlobalSearchResults v-if="hasKeyword" :groups="groups" :more="more" :total="results.length" :loading="loading" :keyword="query" :active-index="activeIndex" @select="select" @expand="expand" @hover="activeIndex = $event" />

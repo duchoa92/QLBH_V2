@@ -785,7 +785,7 @@ onBeforeUnmount(() => {
                                 type="text"
                                 autocomplete="off"
                                 placeholder=" "
-                                class="peer w-full rounded-lg border border-gray-300 px-2 pb-2 pt-2.5 pr-10 text-sm transition-all focus:border-blue-500 focus:outline-none focus:ring-0"
+                                class="peer w-full rounded-lg border border-gray-300 px-2 pb-2 pt-2.5 pr-12 text-sm transition-all focus:border-blue-500 focus:outline-none focus:ring-0"
                                 @keydown.enter.prevent="addEntry"
                             />
                             <label
@@ -795,7 +795,7 @@ onBeforeUnmount(() => {
                             <BarcodeCameraButton
                                 ref="imeiScannerRef"
                                 multi-toggle
-                                class="absolute right-1 top-1 z-10"
+                                class="absolute right-1 top-1/2 z-10 -translate-y-1/2"
                                 @scanned="handleImeiScanned"
                             />
                         </div>

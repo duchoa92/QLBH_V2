@@ -55,6 +55,9 @@ class ProductImportService
     /** Ghi chú cho người dùng sau khi đọc file (vd. file không có dòng tiêu đề). */
     public ?string $notice = null;
 
+    /** File không có dòng tiêu đề nên cột được đoán theo file mẫu: người dùng phải xác nhận trước khi nhập. */
+    public bool $headerAssumed = false;
+
     public function __construct(
         private readonly OpeningStockBatchService $openingStock,
         private readonly ProductService $productService,
@@ -187,6 +190,7 @@ class ProductImportService
                     'manage_stock_by_serial' => $isImei,
                     'is_active' => $row['active'] === '1',
                     'description' => $row['description'] !== '' ? $row['description'] : null,
+                    'search_keywords' => $row['search_keywords'] !== '' ? $row['search_keywords'] : null,
                     'image' => $imagePath,
                 ]);
 
@@ -278,6 +282,10 @@ class ProductImportService
             $attributes['description'] = $row['description'];
         }
 
+        if ($row['search_keywords'] !== '') {
+            $attributes['search_keywords'] = $row['search_keywords'];
+        }
+
         if ($row['active_given']) {
             $attributes['is_active'] = $row['active'] === '1';
         }
@@ -312,6 +320,7 @@ class ProductImportService
     private function readRows(array $rows, array $images, ProductImportOptions $options, array $skipRows): array
     {
         $this->notice = null;
+        $this->headerAssumed = false;
         $header = ProductImportColumns::detectHeader($rows);
 
         // Không có dòng tiêu đề (dữ liệu bắt đầu từ dòng 1): đọc theo thứ tự cột của file mẫu và báo rõ cho người dùng.
@@ -319,7 +328,8 @@ class ProductImportService
             $header = ProductImportColumns::headerlessMap($rows);
 
             if ($header !== null) {
-                $this->notice = 'File không có dòng tiêu đề nên dòng 1 được đọc như dữ liệu, theo thứ tự cột của file mẫu. Hãy kiểm tra cột trong bảng bên dưới; nếu sai, hãy thêm dòng tiêu đề (dùng file mẫu).';
+                $this->headerAssumed = true;
+                $this->notice = 'File không có dòng tiêu đề nên dòng 1 được đọc như dữ liệu, theo thứ tự cột của file mẫu. Hãy kiểm tra cột trong bảng bên dưới và xác nhận trước khi nhập; nếu sai, hãy thêm dòng tiêu đề (dùng file mẫu).';
             }
         }
 
@@ -378,7 +388,9 @@ class ProductImportService
         foreach ($records as $data) {
             $errors = $data['parse_errors'];
             $warnings = $data['parse_warnings'];
-            unset($data['parse_errors'], $data['parse_warnings']);
+            // Các loại lỗi dòng này gặp phải (kể cả khi đã được xử lý bằng lựa chọn) để giao diện chỉ hiện đúng cách xử lý cần thiết.
+            $issues = $data['parse_issues'];
+            unset($data['parse_errors'], $data['parse_warnings'], $data['parse_issues']);
 
             // Người dùng chọn bỏ qua dòng này: không tham gia kiểm tra trùng hay cấp SKU.
             if (isset($skipLookup[$data['row']])) {
@@ -386,9 +398,10 @@ class ProductImportService
                 continue;
             }
 
-            [$fieldErrors, $fieldWarnings] = $this->validateFields($data, $options);
+            [$fieldErrors, $fieldWarnings, $fieldIssues] = $this->validateFields($data, $options);
             $errors = [...$errors, ...$fieldErrors];
             $warnings = [...$warnings, ...$fieldWarnings];
+            $issues = [...$issues, ...$fieldIssues];
 
             // Danh mục / thương hiệu / đơn vị chưa có trong hệ thống.
             foreach ([
@@ -402,6 +415,9 @@ class ProductImportService
                 if ($name === '' || isset($known[$key])) {
                     continue;
                 }
+
+                // Luôn ghi nhận loại vấn đề để giao diện còn hiện lựa chọn xử lý (kể cả khi đang chọn "tự tạo mới").
+                $issues[] = 'missing_reference';
 
                 if ($options->missingReference === 'create') {
                     if (! isset($announced[$kind][$key])) {
@@ -428,9 +444,11 @@ class ProductImportService
                 if ($match['error'] === null) {
                     $imageSources[$data['row']] = $match['source'];
                 } elseif ($options->optionalField === 'ignore') {
+                    $issues[] = 'optional_field';
                     $warnings[] = $match['error'] . ' → nhập không kèm ảnh';
                     $data['image_name'] = '';
                 } else {
+                    $issues[] = 'optional_field';
                     $errors[] = $match['error'];
                 }
             }
@@ -446,6 +464,8 @@ class ProductImportService
                 $key = $this->dupKey($data['sku']);
 
                 if (isset($seenSku[$key])) {
+                    $issues[] = 'duplicate_in_file';
+
                     if ($options->duplicateInFile === 'error') {
                         $errors[] = 'SKU trong file bị lặp (trùng dòng ' . $seenSku[$key] . ')';
                     } elseif ($options->duplicateInFile === 'skip') {
@@ -460,6 +480,7 @@ class ProductImportService
                     $seenSku[$key] = $data['row'];
 
                     if (isset($existingSku[$key])) {
+                        $issues[] = 'duplicate_sku';
                         $existing = $existingSku[$key];
                         $trashed = $existing['state'] === 'trashed';
 
@@ -478,7 +499,13 @@ class ProductImportService
                                 : 'Sẽ cập nhật sản phẩm có sẵn (không đổi tồn kho)';
 
                             if ($data['stock'] !== '' && (float) $data['stock'] > 0) {
-                                $warnings[] = 'Cột tồn kho được bỏ qua khi cập nhật';
+                                $issues[] = 'optional_field';
+
+                                if ($options->optionalField === 'ignore') {
+                                    $warnings[] = 'Cập nhật sản phẩm có sẵn không đổi tồn kho → đã bỏ qua cột tồn kho';
+                                } else {
+                                    $errors[] = 'Cập nhật sản phẩm có sẵn không đổi được tồn kho (hãy bỏ trống cột tồn kho hoặc chọn bỏ giá trị này)';
+                                }
                             }
 
                             if ($data['variant_groups'] !== []) {
@@ -500,14 +527,23 @@ class ProductImportService
                 }
             }
 
+            // Mâu thuẫn dữ liệu: không tự bỏ giá trị người dùng đã nhập, mà báo lỗi và hỏi cách xử lý.
             if ($action === 'create' && $data['variant_groups'] !== [] && $data['stock'] !== '' && (float) $data['stock'] > 0) {
-                $warnings[] = 'Sản phẩm có biến thể: cột tồn kho được bỏ qua, hãy nhập tồn qua phiếu nhập hàng';
-                $data['stock'] = '';
+                $issues[] = 'optional_field';
+
+                if ($options->optionalField === 'ignore') {
+                    $warnings[] = 'Sản phẩm có biến thể nhưng có nhập tồn kho (tồn do biến thể quyết định, nhập qua phiếu nhập hàng) → đã bỏ qua giá trị tồn kho';
+                    $data['stock'] = '';
+                } else {
+                    $errors[] = 'Sản phẩm có biến thể nhưng có nhập tồn kho (tồn do biến thể quyết định, nhập qua phiếu nhập hàng)';
+                }
             }
 
             if ($needAuto && $errors === [] && $action === 'create') {
                 $data['sku'] = $this->generateSku($data, $skuCounters, $explicitSku, $seenSku);
             }
+
+            $data['issues'] = array_values(array_unique($issues));
 
             if ($errors !== []) {
                 $result[] = $this->finishRow($data, 'error', implode('; ', $errors), $warnings, null, $skuAuto);
@@ -573,9 +609,12 @@ class ProductImportService
     {
         $errors = [];
         $warnings = [];
+        $issues = [];
 
         // Giá trị sai ở cột không bắt buộc: bỏ qua giá trị (dùng mặc định) hoặc coi cả dòng là lỗi, theo lựa chọn.
-        $optionalIssue = function (string $message) use (&$errors, &$warnings, $options): bool {
+        $optionalIssue = function (string $message) use (&$errors, &$warnings, &$issues, $options): bool {
+            $issues[] = 'optional_field';
+
             if ($options->optionalField === 'ignore') {
                 $warnings[] = $message . ' → đã bỏ qua giá trị này';
 
@@ -617,7 +656,8 @@ class ProductImportService
         $isImei = $hasImei === true || $type === 'imei';
 
         if ($hasImei === false && $type === 'imei') {
-            $warnings[] = 'Loại sản phẩm là imei nên vẫn quản lý theo IMEI';
+            // Hai cột mâu thuẫn nhau: không tự chọn giúp người dùng.
+            $optionalIssue('Loại sản phẩm là imei nhưng cột "Có IMEI" là Không (mâu thuẫn)');
         }
 
         $finalType = $isImei ? 'imei' : ($type ?? 'normal');
@@ -653,10 +693,12 @@ class ProductImportService
             'active_given' => $activeText !== '' && ! $activeInvalid,
             'image_name' => ProductImportColumns::value($row, $headerMap, 'image'),
             'description' => ProductImportColumns::value($row, $headerMap, 'description'),
+            'search_keywords' => ProductImportColumns::value($row, $headerMap, 'search_keywords'),
             'variants' => $variantText,
             'variant_groups' => $variantGroups,
             'parse_errors' => $errors,
             'parse_warnings' => $warnings,
+            'parse_issues' => $issues,
         ];
     }
 
@@ -664,14 +706,17 @@ class ProductImportService
      * Kiểm tra từng ô (không phụ thuộc các dòng khác). Cột bắt buộc sai luôn là lỗi dòng;
      * cột không bắt buộc sai thì bỏ qua giá trị hoặc báo lỗi tùy lựa chọn.
      *
-     * @return array{0: array<int, string>, 1: array<int, string>} [lỗi, cảnh báo]
+     * @return array{0: array<int, string>, 1: array<int, string>, 2: array<int, string>} [lỗi, cảnh báo, loại vấn đề]
      */
     private function validateFields(array &$row, ProductImportOptions $options): array
     {
         $errors = [];
         $warnings = [];
+        $issues = [];
 
-        $optional = function (string $message, string $field, string $resetTo = '') use (&$errors, &$warnings, &$row, $options): void {
+        $optional = function (string $message, string $field, string $resetTo = '') use (&$errors, &$warnings, &$issues, &$row, $options): void {
+            $issues[] = 'optional_field';
+
             if ($options->optionalField === 'ignore') {
                 $warnings[] = $message . ' → đã bỏ qua giá trị này';
                 $row[$field] = $resetTo;
@@ -709,6 +754,10 @@ class ProductImportService
             }
         }
 
+        if (mb_strlen($row['search_keywords']) > 2000) {
+            $optional('Mã tương thích quá dài (tối đa 2000 ký tự)', 'search_keywords');
+        }
+
         if (mb_strlen($row['image_name']) > self::MAX_NAME) {
             $optional('Tên ảnh quá dài', 'image_name');
         }
@@ -739,7 +788,7 @@ class ProductImportService
             }
         }
 
-        return [$errors, $warnings];
+        return [$errors, $warnings, $issues];
     }
 
     /** @return array<int, string> */

@@ -25,6 +25,7 @@ class Product extends Model
         'slug',
         'sku',
         'model',
+        'search_keywords',
         'image',
         'cost_price',
         'sell_price',
@@ -132,12 +133,19 @@ class Product extends Model
     protected static function booted()
     {
         static::saving(function ($product) {
-            $product->search_text = strtolower(
-            $product->name . ' ' .
-            $product->sku . ' ' .
-            optional($product->category)->name . ' ' .
-            optional($product->brand)->name
-        );
+            // Tên, SKU, danh mục, thương hiệu, mã tương thích và mô tả đều tìm được (có dấu và không dấu).
+            $raw = mb_strtolower(trim(implode(' ', array_filter([
+                $product->name,
+                $product->sku,
+                optional($product->category)->name,
+                optional($product->brand)->name,
+                mb_substr((string) $product->search_keywords, 0, 2000),
+                mb_substr((string) $product->description, 0, 5000),
+            ], fn ($part) => filled($part)))));
+
+            $plain = self::normalizeSearch($raw);
+
+            $product->search_text = $plain === $raw ? $raw : $raw . ' ' . $plain;
         });
     }
 

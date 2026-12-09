@@ -410,7 +410,7 @@ const openImeiList = (row) => {
             option-value="id"
             placeholder-text="Tất cả thương hiệu"
         /></template>
-        <template #search-end><BarcodeCameraButton class="absolute right-8 top-1/2 z-10 -translate-y-1/2" @scanned="(code) => search = code" /></template>
+        <template #search-end><BarcodeCameraButton class="absolute right-1 top-1/2 z-10 -translate-y-1/2" @scanned="(code) => search = code" /></template>
         <template #actions>
             <ActionButton @click="openCreate"><Plus :size="16" />Thêm sản phẩm</ActionButton>
             <!-- Gộp Nhập & Xuất Excel vào một menu cho gọn -->

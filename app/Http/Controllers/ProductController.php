@@ -605,6 +605,7 @@ class ProductController extends Controller
         return response()->json([
             'valid' => $valid,
             'notice' => $service->notice,
+            'header_assumed' => $service->headerAssumed,
             'error_count' => collect($valid)->where('action', 'error')->count(),
             'summary' => [
                 'total' => count($valid),

@@ -237,6 +237,7 @@ class ProductController extends Controller
                 'name' => $product->name,
                 'sku' => $product->sku,
                 'model' => $product->model,
+                'search_keywords' => $product->search_keywords,
                 'image' => $product->image,
                 'image_url' => $product->image_url,
                 'product_type' => $product->product_type,

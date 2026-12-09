@@ -36,6 +36,7 @@ class SaleController extends Controller
                 $query->where('name', 'like', "%{$term}%")
                     ->orWhere('sku', 'like', "%{$term}%")
                     ->orWhere('model', 'like', "%{$term}%")
+                    ->orWhere('search_text', 'like', '%' . Product::normalizeSearch($term) . '%')
                     ->orWhereHas('variants', fn ($variantQuery) => $variantQuery
                         ->where('barcode', $term)
                         ->orWhere('sku', 'like', "%{$term}%"));

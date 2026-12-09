@@ -1,7 +1,6 @@
 <script setup>
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import BaseModal from '@/Components/UI/BaseModal.vue'
-import FloatingSelect from '@/Components/UI/FloatingSelect.vue'
 import { closeModal } from '@/Stores/modal'
 import axios from 'axios'
 import { ArrowDownToLine, Check, CircleCheck, CircleFadingArrowUp, CircleX, Download, Minus, Plus, RefreshCw, Folder, Image, Lightbulb, Sheet, SquareMousePointer, TriangleAlert, Undo2, X } from 'lucide-vue-next'
@@ -83,68 +82,61 @@ const DEFAULT_OPTIONS = {
     optional_field: 'error',
     duplicate_sku: 'error',
     duplicate_in_file: 'error',
-    missing_reference: 'create',
+    missing_reference: 'reject', // không tự tạo danh mục/thương hiệu/đơn vị: hỏi người dùng
 }
 
-// short: chữ ngắn dùng trong dòng tóm tắt; hint: giải thích dưới ô chọn
-const OPTION_GROUPS = [
-    {
-        key: 'on_error',
-        label: 'Dòng bị lỗi',
-        hint: 'Thiếu tên, danh mục hoặc giá bán...',
-        choices: [
-            { value: 'abort', label: 'Không cho nhập khi còn lỗi', short: 'không cho nhập khi còn lỗi' },
-            { value: 'skip_row', label: 'Bỏ qua dòng lỗi, nhập phần còn lại', short: 'bỏ qua dòng lỗi' },
-        ],
-    },
-    {
-        key: 'optional_field',
-        label: 'Cột không bắt buộc bị sai',
-        hint: 'Giá nhập, tồn kho, loại, IMEI, trạng thái, ảnh...',
-        choices: [
-            { value: 'error', label: 'Tính là lỗi dòng', short: 'tính là lỗi' },
-            { value: 'ignore', label: 'Bỏ qua giá trị sai, vẫn nhập dòng', short: 'bỏ qua giá trị sai' },
-        ],
-    },
+// Mỗi loại lỗi chỉ hiện cách xử lý khi file thực sự có lỗi đó (xem issueGroups bên dưới).
+const ISSUE_GROUPS = [
     {
         key: 'duplicate_sku',
         label: 'SKU đã có trong hệ thống',
-        hint: 'Kể cả sản phẩm trong thùng rác.',
         choices: [
-            { value: 'error', label: 'Tính là lỗi dòng', short: 'tính là lỗi' },
-            { value: 'skip', label: 'Bỏ qua dòng đó', short: 'bỏ qua' },
-            { value: 'update', label: 'Cập nhật sản phẩm cũ (không đổi tồn kho)', short: 'cập nhật sản phẩm cũ' },
-            { value: 'new_sku', label: 'Thêm mới với SKU tự tạo', short: 'thêm mới SKU tự tạo' },
+            { value: 'error', label: 'Báo lỗi' },
+            { value: 'skip', label: 'Bỏ qua dòng' },
+            { value: 'update', label: 'Cập nhật SP cũ' },
+            { value: 'new_sku', label: 'Tạo SKU mới' },
         ],
     },
     {
         key: 'duplicate_in_file',
         label: 'SKU lặp trong file',
-        hint: 'Dòng đầu tiên luôn được giữ.',
         choices: [
-            { value: 'error', label: 'Tính là lỗi các dòng lặp', short: 'tính là lỗi' },
-            { value: 'skip', label: 'Bỏ qua các dòng lặp', short: 'bỏ qua' },
-            { value: 'new_sku', label: 'Thêm mới với SKU tự tạo', short: 'SKU tự tạo' },
+            { value: 'error', label: 'Báo lỗi' },
+            { value: 'skip', label: 'Bỏ qua dòng lặp' },
+            { value: 'new_sku', label: 'Tạo SKU mới' },
+        ],
+    },
+    {
+        key: 'optional_field',
+        label: 'Cột phụ nhập sai hoặc mâu thuẫn (giá nhập, tồn kho, loại, ảnh...)',
+        choices: [
+            { value: 'error', label: 'Báo lỗi' },
+            { value: 'ignore', label: 'Bỏ giá trị sai' },
         ],
     },
     {
         key: 'missing_reference',
         label: 'Danh mục / thương hiệu / đơn vị chưa có',
-        hint: 'Danh mục bắt buộc; thương hiệu, đơn vị thì không.',
         choices: [
-            { value: 'create', label: 'Tự tạo mới', short: 'tự tạo mới' },
-            { value: 'reject', label: 'Không chấp nhận', short: 'không chấp nhận' },
+            { value: 'reject', label: 'Báo lỗi' },
+            { value: 'create', label: 'Tự tạo mới' },
         ],
     },
+]
+
+// Dòng còn lỗi sau khi xử lý (thiếu tên, danh mục, giá bán...): chỉ có thể bỏ qua hoặc dừng để sửa file.
+const RESIDUAL_CHOICES = [
+    { value: 'skip_row', label: 'Bỏ qua dòng lỗi' },
+    { value: 'abort', label: 'Dừng, tôi sửa file' },
 ]
 
 // Mỗi lần nhập đều bắt đầu từ cách xử lý an toàn (không lưu lựa chọn cũ), tránh vô tình ghi đè/bỏ qua dữ liệu.
 const options = ref({ ...DEFAULT_OPTIONS })
 const skipRows = ref([]) // số dòng (theo file Excel) người dùng chọn bỏ qua
 const viewMode = ref('issues') // all | issues
-// Hướng xử lý lỗi: null = chưa chọn (còn lỗi thì chưa cho nhập); skip = TH1 bỏ qua dòng lỗi; custom = TH2 chọn cách xử lý từng loại lỗi
-const errorMode = ref(null) // null = chưa chọn: còn lỗi thì chưa cho nhập
 const notice = ref('')
+const headerAssumed = ref(false) // file không có dòng tiêu đề: cột được đoán theo file mẫu
+const headerConfirmed = ref(false) // người dùng đã xem bảng và xác nhận cột đúng
 let recheckTimer = null
 
 onBeforeUnmount(() => {
@@ -555,6 +547,8 @@ const previewFile = async ({ silent = false } = {}) => {
         previewData.value = res.data.valid
         summary.value = res.data.summary || summary.value
         notice.value = res.data.notice || ''
+        headerAssumed.value = Boolean(res.data.header_assumed)
+        if (!headerAssumed.value) headerConfirmed.value = false
         step.value = 'preview'
     } catch (e) {
         toast.error(apiError(e, 'Không đọc được file, vui lòng kiểm tra lại'))
@@ -579,25 +573,20 @@ const toggleSkip = (row) => {
     scheduleRecheck()
 }
 
-const setErrorMode = (mode) => {
-    errorMode.value = mode
-    if (mode === 'skip') options.value = { ...DEFAULT_OPTIONS, on_error: 'skip_row' }
-    else options.value = { ...options.value, on_error: 'skip_row' }
+const setOption = (key, value) => {
+    options.value = { ...options.value, [key]: value }
 }
 
-const ERROR_MODES = [
-    { value: 'skip', title: 'Bỏ qua dòng lỗi' },
-    { value: 'custom', title: 'Xử lý từng loại lỗi' },
-]
-
-// Các loại lỗi chọn riêng ở TH2 (lỗi bắt buộc như thiếu tên/danh mục/giá bán chỉ có thể bỏ qua dòng hoặc dừng)
-const CUSTOM_GROUPS = OPTION_GROUPS.filter(g => g.key !== 'on_error')
-const RESIDUAL_GROUP = OPTION_GROUPS.find(g => g.key === 'on_error')
+// Chỉ hiện các loại lỗi mà file này thực sự có (kèm số dòng).
+const issueGroups = computed(() => ISSUE_GROUPS
+    .map(group => ({ ...group, count: previewData.value.filter(row => row.issues?.includes(group.key)).length }))
+    .filter(group => group.count > 0))
 
 const backToUpload = () => {
     step.value = 'upload'
+    headerAssumed.value = false
+    headerConfirmed.value = false
     skipRows.value = []
-    errorMode.value = null
     options.value = { ...DEFAULT_OPTIONS }
 }
 
@@ -605,7 +594,9 @@ const importableCount = computed(() => Number(summary.value.create || 0) + Numbe
 
 const blockedByAbort = computed(() => options.value.on_error === 'abort' && Number(summary.value.error || 0) > 0)
 
-const canImport = computed(() => importableCount.value > 0 && !blockedByAbort.value && !checking.value)
+const blockedByHeader = computed(() => headerAssumed.value && !headerConfirmed.value)
+
+const canImport = computed(() => importableCount.value > 0 && !blockedByAbort.value && !blockedByHeader.value && !checking.value)
 
 const needsAttention = (item) => item.action !== 'create' || Boolean(item.warning)
 
@@ -842,47 +833,48 @@ const downloadTemplate = () => {
                 <!-- File không có dòng tiêu đề -->
                 <div v-if="notice" class="flex items-start gap-2 rounded bg-yellow-100 p-3 text-sm">
                     <TriangleAlert class="shrink-0" :size="18" />
-                    <span>{{ notice }}</span>
+                    <div class="space-y-2">
+                        <span>{{ notice }}</span>
+                        <label v-if="headerAssumed" class="flex cursor-pointer items-center gap-2 font-semibold">
+                            <input v-model="headerConfirmed" type="checkbox" class="h-4 w-4 rounded border-slate-400">
+                            Tôi đã kiểm tra, các cột trong bảng bên dưới đúng
+                        </label>
+                    </div>
                 </div>
 
-                <!-- Hướng xử lý lỗi: một khối duy nhất -->
-                <div v-if="summary.error > 0 || errorMode" class="rounded-lg border-2 bg-amber-50 p-3" :class="blockedByAbort ? 'border-amber-400' : 'border-amber-200'">
-                    <div class="mb-2 flex items-center gap-1.5 text-sm font-bold text-amber-800">
+                <!-- Cách xử lý lỗi: chỉ hiện loại lỗi file đang có -->
+                <div v-if="summary.error > 0 || issueGroups.length" class="space-y-2 rounded-lg border bg-amber-50 p-3" :class="blockedByAbort ? 'border-amber-400' : 'border-amber-200'">
+                    <div class="flex items-center gap-1.5 text-sm font-bold text-amber-800">
                         <TriangleAlert :size="18" />
-                        <span v-if="summary.error > 0">Có {{ summary.error }} dòng lỗi<span v-if="blockedByAbort"> - chưa thể nhập, chọn cách xử lý:</span><span v-else> - cách xử lý:</span></span>
+                        <span v-if="blockedByAbort">Chưa thể nhập - chọn cách xử lý lỗi:</span>
                         <span v-else>Cách xử lý lỗi</span>
                     </div>
 
-                    <div class="grid grid-cols-1 gap-2 md:grid-cols-2">
-                        <label
-                            v-for="mode in ERROR_MODES"
-                            :key="mode.value"
-                            class="flex cursor-pointer items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm transition"
-                            :class="errorMode === mode.value ? 'border-blue-500 ring-1 ring-blue-500' : 'border-slate-200 hover:border-slate-300'"
-                        >
-                            <input type="radio" :checked="errorMode === mode.value" @change="setErrorMode(mode.value)" />
-                            <span class="font-semibold text-slate-800">{{ mode.title }}</span>
-                        </label>
+                    <div v-for="group in issueGroups" :key="group.key" class="rounded-lg bg-white px-3 py-2">
+                        <div class="mb-1.5 text-sm text-slate-700"><strong>{{ group.label }}</strong> <span class="text-slate-500">({{ group.count }} dòng)</span></div>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button
+                                v-for="choice in group.choices"
+                                :key="choice.value"
+                                type="button"
+                                class="rounded-full border px-3 py-1.5 text-xs font-medium transition"
+                                :class="options[group.key] === choice.value ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-blue-400'"
+                                @click="setOption(group.key, choice.value)"
+                            >{{ choice.label }}</button>
+                        </div>
                     </div>
 
-                    <div v-if="errorMode === 'custom'" class="mt-3 space-y-3 rounded-lg bg-white p-3">
-                        <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
-                            <div v-for="group in CUSTOM_GROUPS" :key="group.key" :title="group.hint">
-                                <FloatingSelect
-                                    v-model="options[group.key]"
-                                    :label="group.label"
-                                    :options="group.choices"
-                                    :show-placeholder="false"
-                                />
-                            </div>
-                            <div :title="RESIDUAL_GROUP.hint">
-                                <FloatingSelect
-                                    v-model="options.on_error"
-                                    label="Dòng còn lỗi sau khi xử lý (thiếu tên, danh mục, giá bán...)"
-                                    :options="RESIDUAL_GROUP.choices"
-                                    :show-placeholder="false"
-                                />
-                            </div>
+                    <div v-if="summary.error > 0" class="rounded-lg bg-white px-3 py-2">
+                        <div class="mb-1.5 text-sm text-slate-700"><strong>Dòng còn lỗi</strong> <span class="text-slate-500">({{ summary.error }} dòng<template v-if="!issueGroups.length">, thiếu tên / danh mục / giá bán...</template>)</span></div>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button
+                                v-for="choice in RESIDUAL_CHOICES"
+                                :key="choice.value"
+                                type="button"
+                                class="rounded-full border px-3 py-1.5 text-xs font-medium transition"
+                                :class="options.on_error === choice.value ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-blue-400'"
+                                @click="setOption('on_error', choice.value)"
+                            >{{ choice.label }}</button>
                         </div>
                     </div>
                 </div>

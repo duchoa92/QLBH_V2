@@ -231,6 +231,14 @@ const shouldSuppressCostPriceClick = (event) => {
     suppressCostPriceClick = false
     return true
 }
+// Biến thể hết hàng (tồn = 0) thì ẩn; vẫn giữ biến thể đang chọn / đang sửa trong giỏ.
+const visibleVariants = computed(() => (props.product?.variants || []).filter(variant =>
+    allowNegativeStock.value
+    || remainingVariantStock(variant) + cartQuantityForVariant(variant) > 0
+    || Number(variant.id) === Number(props.currentVariant?.id || 0)
+    || Number(variant.id) === Number(selectedVariant.value?.id || 0)
+))
+
 const handleVariantClick = (variant, event) => {
     if (shouldSuppressCostPriceClick(event)) return
     selectVariant(variant)
@@ -398,7 +406,7 @@ const confirm = () => {
 
                     <div class="grid grid-cols-2 gap-2.5">
                         <button
-                            v-for="variant in product.variants"
+                            v-for="variant in visibleVariants"
                             :key="variant.id"
                             type="button"
                             class="cost-price-hold-area flex flex-col justify-between rounded-xl border p-3 text-left transition-all relative overflow-hidden"
@@ -442,7 +450,7 @@ const confirm = () => {
                                 </span>
                             </div>
                         </button>
-                        <p v-if="!product.variants?.length" class="col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">Các biến thể của sản phẩm hiện đã hết hàng.</p>
+                        <p v-if="!visibleVariants.length" class="col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">Các biến thể của sản phẩm hiện đã hết hàng.</p>
                     </div>
                 </div>
 

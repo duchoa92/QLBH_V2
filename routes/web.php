@@ -283,6 +283,8 @@ Route::middleware(['auth'])->group(function () {
 
     // Categories
     Route::get('/categories/trash', [CategoryController::class, 'trash'])->middleware('permission:categories.view')->name('categories.trash');
+    Route::post('/categories/bulk-restore', [CategoryController::class, 'bulkRestore'])->middleware('permission:categories.edit')->name('categories.bulkRestore');
+    Route::post('/categories/bulk-force-delete', [CategoryController::class, 'bulkForceDelete'])->middleware('permission:categories.delete')->name('categories.bulkForceDelete');
     Route::post('/categories/{id}/restore', [CategoryController::class, 'restore'])->middleware('permission:categories.edit')->name('categories.restore');
     Route::delete('/categories/{id}/force', [CategoryController::class, 'forceDelete'])->middleware('permission:categories.delete')->name('categories.forceDelete');
     Route::patch('/categories/{id}/toggle-status', [CategoryController::class, 'toggleStatus'])->middleware('permission:categories.edit')->name('categories.toggleStatus');
@@ -294,6 +296,8 @@ Route::middleware(['auth'])->group(function () {
 
     // Brands
     Route::get('/brands/trash', [BrandController::class, 'trash'])->middleware('permission:brands.view')->name('brands.trash');
+    Route::post('/brands/bulk-restore', [BrandController::class, 'bulkRestore'])->middleware('permission:brands.edit')->name('brands.bulkRestore');
+    Route::post('/brands/bulk-force-delete', [BrandController::class, 'bulkForceDelete'])->middleware('permission:brands.delete')->name('brands.bulkForceDelete');
     Route::post('/brands/{id}/restore', [BrandController::class, 'restore'])->middleware('permission:brands.edit')->name('brands.restore');
     Route::delete('/brands/{id}/force', [BrandController::class, 'forceDelete'])->middleware('permission:brands.delete')->name('brands.forceDelete');
     Route::patch('/brands/{id}/toggle-status', [BrandController::class, 'toggleStatus'])->middleware('permission:brands.edit')->name('brands.toggleStatus');

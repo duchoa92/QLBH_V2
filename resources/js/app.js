@@ -1,4 +1,5 @@
 import '../css/app.css';
+import '../css/appearance.css';
 import './bootstrap';
 
 import { createApp, defineAsyncComponent, h } from 'vue';
@@ -16,6 +17,7 @@ import { installAppPathSupport, appBaseUrl } from '@/utils/appPaths'
 import { installInsecureNotice, syncInsecureNotice } from '@/utils/insecureNotice'
 import { installMobileTables } from '@/utils/mobileTables'
 import { installViewportFix } from '@/utils/viewportFix'
+import { installAppearance } from '@/utils/appearance'
 import { reloadWhenIdle } from '@/utils/pageBusy'
 import { installModalScrollLock } from '@/utils/modalScrollLock'
 import { pageTitles } from '@/utils/pageTitles'
@@ -45,6 +47,7 @@ const pageComponents = import.meta.glob([
 installAppPathSupport(router)
 installInsecureNotice()
 installMobileTables()
+installAppearance()
 installViewportFix()
 installModalScrollLock()
 

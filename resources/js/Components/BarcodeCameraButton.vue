@@ -726,8 +726,8 @@ defineExpose({ start, close })
 </script>
 
 <template>
-    <button v-bind="$attrs" type="button" class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border-0 bg-transparent text-slate-400 hover:bg-slate-100 hover:text-slate-600" title="Quét mã bằng camera" aria-label="Quét mã bằng camera" @click="openFromButton">
-        <Camera class="h-3.5 w-3.5" />
+    <button v-bind="$attrs" type="button" class="inline-flex h-9 w-9 shrink-0 touch-manipulation items-center justify-center rounded-lg border-0 bg-transparent text-slate-500 transition hover:bg-slate-100 hover:text-blue-600 active:scale-95 active:bg-slate-200" title="Quét mã bằng camera" aria-label="Quét mã bằng camera" @click="openFromButton">
+        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11V7.5A4.5 4.5 0 0 1 7.5 3h9A4.5 4.5 0 0 1 21 7.5V11M3 13v3.5A4.5 4.5 0 0 0 7.5 21h9a4.5 4.5 0 0 0 4.5-4.5V13" stroke="currentColor" /><path d="M3 12h18" stroke="currentColor" /></svg>
     </button>
     <Teleport to="body">
         <div v-if="open" class="fixed inset-0 z-[1200] flex items-center justify-center overflow-y-auto bg-black/70 p-3 sm:p-4" @click.self="close">

@@ -19,8 +19,9 @@ import DoorCameraTest from './DoorCameraTest.vue'
 import CloudStorageSettings from './CloudStorageSettings.vue'
 import MailSettings from './MailSettings.vue'
 import NetworkSettings from './NetworkSettings.vue'
+import AppearanceSettings from './AppearanceSettings.vue'
 import { mergeLabelTemplate } from '@/utils/printLabels'
-import { Plus, Save, Trash2, Mail, Store, DatabaseBackup, Cloud, ChevronRight, CreditCard, Boxes, Printer, QrCode, HardDrive, RefreshCw, Volume2, Award, Network, Camera as CameraIcon, AlertTriangle, Pencil, Bell as BellIcon } from 'lucide-vue-next'
+import { Plus, Save, Trash2, Mail, Store, DatabaseBackup, Cloud, ChevronRight, CreditCard, Boxes, Printer, QrCode, HardDrive, RefreshCw, Volume2, Award, Network, Palette, Camera as CameraIcon, AlertTriangle, Pencil, Bell as BellIcon } from 'lucide-vue-next'
 import BackupsIndex from '@/Pages/Backups/Index.vue'
 import { liveBackupState } from '@/Services/backupState'
 import { VIET_QR_THEMES } from '@/Modules/POS/Payment/Utils/qrThemes'
@@ -182,6 +183,7 @@ const applySection = (section) => {
     else if (section === 'mail' && props.can_edit_settings) activeModal.value = section
     else if (section === 'network' && props.can_edit_settings) activeModal.value = section
     else if (section === 'camera' && props.can_edit_settings) activeModal.value = section
+    else if (section === 'appearance') activeModal.value = 'appearance' // giao diện riêng của thiết bị: ai vào được trang Thiết lập cũng chỉnh được
     else if (!section) activeModal.value = null
 }
 
@@ -695,6 +697,12 @@ const modalTitles = {
 
 // Thẻ mục ở trang chính, gom theo nhóm công việc: cửa hàng, bán hàng, dữ liệu.
 const settingGroups = computed(() => [
+    {
+        title: 'Giao diện',
+        cards: [
+            { key: 'appearance', title: 'Giao diện', description: 'Màu sắc, cỡ chữ, ô nhập, khoảng cách (riêng cho thiết bị này).', icon: Palette, tone: 'bg-fuchsia-50 text-fuchsia-700', hover: 'hover:border-fuchsia-300', visible: true },
+        ],
+    },
     {
         title: 'Cửa hàng',
         cards: [
@@ -1696,6 +1704,9 @@ const bankLockedText = computed(() =>
         </BaseModal>
         <BaseModal v-if="activeModal === 'mail' && can_edit_settings" title="Email gửi thư" size="lg" body-class="max-h-[70dvh] overflow-y-auto bg-slate-50/60 p-3 sm:p-4" @close="closeModal">
             <MailSettings :mail="mail_settings || {}" />
+        </BaseModal>
+        <BaseModal v-if="activeModal === 'appearance'" title="Giao diện" size="lg" body-class="max-h-[75dvh] overflow-y-auto bg-slate-50/60 p-3 sm:p-4" @close="closeModal">
+            <AppearanceSettings />
         </BaseModal>
         <BaseModal v-if="activeModal === 'network' && can_edit_settings" title="Mạng & máy chủ" size="lg" body-class="max-h-[70dvh] overflow-y-auto bg-slate-50/60 p-3 sm:p-4" @close="closeModal">
             <NetworkSettings />

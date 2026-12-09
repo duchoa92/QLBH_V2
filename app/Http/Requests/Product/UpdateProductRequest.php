@@ -96,8 +96,12 @@ class UpdateProductRequest extends FormRequest
                 'min:0',
             ],
 
+            'search_keywords' => ['nullable', 'string', 'max:2000'],
+
             'description' => [
                 'nullable',
+                'string',
+                'max:5000',
             ],
 
             'is_active' => [

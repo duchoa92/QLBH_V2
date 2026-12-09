@@ -22,6 +22,7 @@ class ProductImportColumns
         'Trạng thái',
         'Ảnh',
         'Mô tả',
+        'Mã tương thích',
     ];
 
     /** Giới hạn biến thể trong một ô (tránh sinh quá nhiều tổ hợp). */
@@ -51,6 +52,7 @@ class ProductImportColumns
         'active' => ['trang thai', 'kich hoat', 'is active', 'active'],
         'image' => ['anh', 'image', 'hinh anh'],
         'description' => ['mo ta', 'description'],
+        'search_keywords' => ['ma tuong thich', 'tu khoa tim kiem', 'tu khoa', 'search keywords'],
     ];
 
     /**

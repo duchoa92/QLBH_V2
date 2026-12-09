@@ -113,6 +113,53 @@ class BrandController extends Controller
         return back()->with('success', 'Đã khôi phục thương hiệu thành công');
     }
 
+    public function bulkRestore(Request $request)
+    {
+        $data = $request->validate([
+            'ids' => 'required|array|min:1',
+            'ids.*' => 'integer',
+        ]);
+
+        $count = Brand::onlyTrashed()->whereIn('id', $data['ids'])->count();
+        Brand::onlyTrashed()->whereIn('id', $data['ids'])->restore();
+
+        return back()->with('success', "Đã khôi phục {$count} thương hiệu");
+    }
+
+    public function bulkForceDelete(Request $request)
+    {
+        $data = $request->validate([
+            'ids' => 'required|array|min:1',
+            'ids.*' => 'integer',
+        ]);
+
+        $deleted = 0;
+        $blocked = [];
+
+        foreach (Brand::onlyTrashed()->whereIn('id', $data['ids'])->get() as $brand) {
+            if ($brand->products()->withTrashed()->exists()) {
+                $blocked[] = $brand->name;
+                continue;
+            }
+
+            $brand->categories()->detach();
+            $brand->forceDelete();
+            $deleted++;
+        }
+
+        $redirect = back();
+
+        if ($deleted > 0) {
+            $redirect = $redirect->with('success', "Đã xóa vĩnh viễn {$deleted} thương hiệu");
+        }
+
+        if ($blocked !== []) {
+            $redirect = $redirect->withErrors(['error' => count($blocked) . ' thương hiệu không xóa được vì còn sản phẩm thuộc thương hiệu: ' . implode(', ', array_slice($blocked, 0, 5)) . (count($blocked) > 5 ? '...' : '') . '. Hãy đổi thương hiệu của sản phẩm trước.']);
+        }
+
+        return $redirect;
+    }
+
     public function forceDelete($id)
     {
         $brand = Brand::withTrashed()->find($id);

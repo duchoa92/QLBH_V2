@@ -284,6 +284,7 @@ class ReportController extends Controller
                 $sub->where('name', 'like', "%{$keyword}%")
                     ->orWhere('sku', 'like', "%{$keyword}%")
                     ->orWhere('model', 'like', "%{$keyword}%")
+                    ->orWhere('search_text', 'like', '%' . \App\Models\Product::normalizeSearch((string) $keyword) . '%')
                     ->orWhereHas('variants', fn ($variantQuery) => $variantQuery
                         ->where('barcode', 'like', "%{$keyword}%")
                         ->orWhere('sku', 'like', "%{$keyword}%"));

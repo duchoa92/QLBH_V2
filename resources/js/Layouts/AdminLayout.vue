@@ -211,7 +211,7 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- MAIN CONTENT AREA -->
-        <div class="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-slate-50">
+        <div class="app-page-bg flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-slate-50">
 
 
             <!-- MAIN CONTENT AREA (vùng cuộn, gồm cả thanh trên) -->

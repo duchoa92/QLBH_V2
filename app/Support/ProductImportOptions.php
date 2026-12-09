@@ -20,7 +20,7 @@ final class ProductImportOptions
     /** SKU lặp lại ngay trong file (các dòng sau dòng đầu). */
     public const DUPLICATE_IN_FILE = ['error', 'skip', 'new_sku'];
 
-    /** Danh mục/thương hiệu/đơn vị chưa có: tự tạo mới hay không chấp nhận. */
+    /** Danh mục/thương hiệu/đơn vị chưa có: không chấp nhận (mặc định, phải hỏi người dùng) hay tự tạo mới khi người dùng chọn. */
     public const MISSING_REFERENCE = ['create', 'reject'];
 
     public function __construct(
@@ -28,7 +28,7 @@ final class ProductImportOptions
         public readonly string $optionalField = 'error',
         public readonly string $duplicateSku = 'error',
         public readonly string $duplicateInFile = 'error',
-        public readonly string $missingReference = 'create',
+        public readonly string $missingReference = 'reject',
     ) {
     }
 
@@ -44,7 +44,7 @@ final class ProductImportOptions
             $pick('optional_field', self::OPTIONAL_FIELD, 'error'),
             $pick('duplicate_sku', self::DUPLICATE_SKU, 'error'),
             $pick('duplicate_in_file', self::DUPLICATE_IN_FILE, 'error'),
-            $pick('missing_reference', self::MISSING_REFERENCE, 'create'),
+            $pick('missing_reference', self::MISSING_REFERENCE, 'reject'),
         );
     }
 

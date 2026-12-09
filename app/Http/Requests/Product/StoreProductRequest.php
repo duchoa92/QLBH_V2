@@ -99,6 +99,10 @@ class StoreProductRequest extends FormRequest
                 'string',
             ],
 
+            'search_keywords' => ['nullable', 'string', 'max:2000'],
+
+            'description' => ['nullable', 'string', 'max:5000'],
+
             'model' => [
                 'nullable',
                 'string',

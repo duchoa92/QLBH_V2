@@ -781,7 +781,7 @@ onBeforeUnmount(() => {
                 </section>
 
                 <ListToolbar v-model="inventoryFilters.search" placeholder="Tìm sản phẩm theo tên, SKU hoặc model...">
-                    <template #search-end><BarcodeCameraButton class="absolute right-8 top-1/2 z-10 -translate-y-1/2" @scanned="(code) => inventoryFilters.search = code" /></template>
+                    <template #search-end><BarcodeCameraButton class="absolute right-1 top-1/2 z-10 -translate-y-1/2" @scanned="(code) => inventoryFilters.search = code" /></template>
                     <template #filters>
                         <ListFilterSelect v-model="inventoryFilters.category_id" label="Danh mục" :show-placeholder="false" :options="categoryOptions" />
                         <ListFilterSelect v-model="inventoryFilters.brand_id" label="Thương hiệu" :show-placeholder="false" :options="brandOptions" />
