@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hướng dẫn QLBH: chuẩn bị, cài đặt, sử dụng, xử lý sự cố, gỡ bỏ (Windows và Ubuntu)</title>
+<style>
+  :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.6;color:#172033;background:#f4f7fb;--blue:#0d3b72;--line:#d8e2ef}
+  *{box-sizing:border-box}
+  body{max-width:1040px;margin:0 auto;padding:28px 16px 70px}
+  main{background:#fff;padding:clamp(20px,5vw,48px);border-radius:18px;box-shadow:0 10px 30px #19386418}
+  h1{color:var(--blue);margin-top:0;line-height:1.25}
+  h2{margin-top:2.4em;color:var(--blue);border-bottom:2px solid var(--line);padding-bottom:.35em;scroll-margin-top:12px}
+  h3{margin-top:1.8em;color:#14518f;scroll-margin-top:12px}
+  h4{margin:1.4em 0 .3em;color:#243b57}
+  code{background:#eef3f8;border-radius:4px;padding:.1em .35em;font-family:Consolas,"Cascadia Mono",monospace;font-size:.92em;overflow-wrap:anywhere}
+  pre{position:relative;overflow:auto;background:#112235;color:#eef6ff;padding:16px 16px 14px;border-radius:10px;margin:.8em 0;font-size:.9em;line-height:1.5}
+  pre code{background:none;padding:0;color:inherit;overflow-wrap:normal}
+  .copy{position:absolute;top:6px;right:6px;border:0;border-radius:6px;background:#2b4a6b;color:#fff;font-size:12px;padding:3px 9px;cursor:pointer;opacity:.85}
+  .copy:hover{opacity:1}
+  li{margin:.35em 0}
+  .lead{font-size:1.05em;color:#33445c}
+  .note,.warn,.danger,.ok{border-left:4px solid #2676c9;background:#eef7ff;padding:12px 16px;border-radius:0 8px 8px 0;margin:1.2em 0}
+  .warn{border-left-color:#c66b13;background:#fff7e8}
+  .danger{border-left-color:#c62828;background:#fdecec}
+  .ok{border-left-color:#2e8b57;background:#eefaf2}
+  .note>:first-child,.warn>:first-child,.danger>:first-child,.ok>:first-child{margin-top:0}
+  .note>:last-child,.warn>:last-child,.danger>:last-child,.ok>:last-child{margin-bottom:0}
+  .tablewrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;margin:1em 0;font-size:.95em}
+  th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+  th{background:#eef5fc}
+  .os{display:inline-block;font-size:.78em;font-weight:700;letter-spacing:.03em;padding:2px 9px;border-radius:999px;vertical-align:middle;margin-right:6px;color:#fff}
+  .os.win{background:#0a66c2}.os.ubu{background:#d4541a}.os.all{background:#5b6b80}
+  .toc{background:#f3f8fe;border:1px solid var(--line);border-radius:12px;padding:14px 20px;margin:1.4em 0}
+  .toc ol{margin:.3em 0;padding-left:1.3em;columns:2;column-gap:32px}
+  .toc a{color:#0d4a8f;text-decoration:none}.toc a:hover{text-decoration:underline}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .card{border:1px solid var(--line);border-radius:12px;padding:6px 16px 12px;background:#fcfdff}
+  .card.win{border-top:4px solid #0a66c2}.card.ubu{border-top:4px solid #d4541a}
+  .steps{counter-reset:s;list-style:none;padding-left:0}
+  .steps>li{counter-increment:s;position:relative;padding-left:42px;margin:.9em 0}
+  .steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;background:var(--blue);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center}
+  .check li{list-style:none;margin-left:-1.1em}
+  .check li::before{content:"☐ ";color:#5b6b80}
+  kbd{background:#eef3f8;border:1px solid #c5d3e3;border-bottom-width:2px;border-radius:5px;padding:0 6px;font-size:.9em}
+  @media(max-width:760px){.cols{grid-template-columns:1fr}.toc ol{columns:1}}
+  @media print{body{background:#fff;padding:0}main{box-shadow:none}.copy{display:none}pre{white-space:pre-wrap}h2{break-after:avoid}}
+</style>
+</head>
+<body><main>
+
+<h1>Hướng dẫn QLBH</h1>
+<p class="lead">Chuẩn bị, cài đặt, thao tác hằng ngày, xử lý sự cố và gỡ bỏ toàn bộ dự án. Mỗi phần có hướng dẫn riêng cho <span class="os win">WINDOWS</span> và <span class="os ubu">UBUNTU</span>; phần dùng chung cho cả hai ghi <span class="os all">CHUNG</span>.</p>
+
+<nav class="toc" aria-label="Mục lục">
+<strong>Mục lục</strong>
+<ol>
+<li><a href="#chon">Chọn hệ điều hành cho máy chủ</a></li>
+<li><a href="#chuanbi">1. Chuẩn bị</a></li>
+<li><a href="#caidat">2. Cài đặt</a></li>
+<li><a href="#saucaidat">3. Việc làm ngay sau khi cài</a></li>
+<li><a href="#thaotac">4. Thao tác hằng ngày</a></li>
+<li><a href="#vanhanh">5. Vận hành, sao lưu, cập nhật</a></li>
+<li><a href="#suco">6. Xử lý sự cố</a></li>
+<li><a href="#go">7. Gỡ toàn bộ dự án</a></li>
+<li><a href="#phuluc">8. Phụ lục: thành phần, đường dẫn, tên dịch vụ</a></li>
+</ol>
+</nav>
+
+<h2 id="chon">Chọn hệ điều hành cho máy chủ</h2>
+<div class="tablewrap"><table>
+<thead><tr><th></th><th><span class="os win">WINDOWS</span> 10/11 64-bit</th><th><span class="os ubu">UBUNTU</span> 22.04 / 24.04</th></tr></thead>
+<tbody>
+<tr><td>Cách cài</td><td>Bộ cài <code>QLBH-Setup.exe</code> (kèm sẵn mọi thành phần)</td><td>Giải nén <code>QLBH-Ubuntu-Server.tar.gz</code> rồi chạy <code>scripts/install-ubuntu.sh</code></td></tr>
+<tr><td>Cần Internet khi cài</td><td>Không (đã đóng gói sẵn thư mục <code>offline</code>)</td><td><strong>Có</strong> (tải gói qua apt, Composer, Node.js để dựng giao diện)</td></tr>
+<tr><td>Web server / PHP</td><td>FrankenPHP (kèm PHP)</td><td>Nginx + PHP-FPM</td></tr>
+<tr><td>Cơ sở dữ liệu</td><td>MySQL 8.4 riêng của QLBH (service <code>QLBHMySQL</code>, cổng 3307)</td><td>MariaDB (cổng 3306, chỉ nghe nội bộ)</td></tr>
+<tr><td>Công cụ quản lý</td><td><strong>QLBH Manager</strong> (giao diện, tự kiểm tra và sửa lỗi)</td><td>Dòng lệnh: <code>qlbh-doctor.sh</code>, <code>update.sh</code></td></tr>
+<tr><td>Thích hợp</td><td>Máy tính để bàn của cửa hàng, người dùng quen Windows</td><td>Máy chủ chạy liên tục, ít bảo trì, cần ổn định lâu dài</td></tr>
+</tbody></table></div>
+
+<!-- ============================ 1. CHUẨN BỊ ============================ -->
+<h2 id="chuanbi">1. Chuẩn bị</h2>
+
+<h3><span class="os all">CHUNG</span> Danh sách kiểm tra trước khi cài</h3>
+<ul class="check">
+<li>Chọn <strong>một máy chạy liên tục</strong> làm máy chủ (không dùng máy hay bị tắt, không đặt chế độ ngủ).</li>
+<li>Máy chủ nối mạng <strong>bằng dây LAN</strong> vào router nếu được (ổn định hơn Wi-Fi). Máy bán hàng, điện thoại cùng mạng với máy chủ.</li>
+<li>Chuẩn bị đặt <strong>IP cố định</strong> cho máy chủ (đặt trên router bằng DHCP reservation, hoặc đặt trong QLBH sau khi cài).</li>
+<li>Gắn <strong>bộ lưu điện (UPS)</strong> nếu có thể: mất điện đột ngột có thể làm hỏng cơ sở dữ liệu.</li>
+<li>Cài đặt trong BIOS/UEFI để máy <strong>tự bật khi có điện trở lại</strong> (xem mục <a href="#tubat">Tự bật khi có điện</a>).</li>
+<li>Nếu cần vào QLBH từ ngoài cửa hàng: chuẩn bị tài khoản <strong>Tailscale</strong> (Windows) hoặc Tailscale/Cloudflare Tunnel (Ubuntu), và máy phải có Internet.</li>
+<li>Nếu đang dùng phần mềm cũ: <strong>xuất dữ liệu ra file</strong> (sản phẩm, khách hàng, tồn kho) để nhập vào QLBH sau.</li>
+<li>Chọn <strong>nơi lưu sao lưu</strong> nằm trên ổ khác hoặc máy khác (ổ USB, ổ cứng ngoài, thư mục mạng). Mặc định sao lưu nằm trong chính thư mục dự án, nên mất ổ đĩa là mất cả dữ liệu lẫn bản sao lưu.</li>
+</ul>
+
+<div class="cols">
+<div class="card win">
+<h3><span class="os win">WINDOWS</span> Chuẩn bị</h3>
+<ul>
+<li>Windows 10/11 64-bit, có tài khoản <strong>Administrator</strong>.</li>
+<li>Ổ đĩa trống khoảng <strong>3 GB</strong> (khoảng 5 GB nếu dùng Camera AI).</li>
+<li>Cổng <strong>80, 443, 3307</strong> chưa bị chiếm. Tắt hoặc gỡ Apache/nginx của Laragon, IIS, MySQL cũ nếu có.</li>
+<li>Có file <code>QLBH-Windows-Setup.zip</code>. Giải nén sang thư mục bình thường (không chạy trực tiếp trong file zip).</li>
+<li>Tạm tắt phần mềm diệt virus nếu nó chặn hoặc xóa file trong lúc cài (rồi bật lại sau khi xong).</li>
+<li>Đặt Windows <strong>không tự ngủ</strong>: Cài đặt → Hệ thống → Nguồn → Màn hình và ngủ → chọn "Không bao giờ" cho phần ngủ.</li>
+<li>Nên tắt Windows Update tự khởi động lại vào giờ bán hàng (đặt giờ hoạt động).</li>
+</ul>
+</div>
+<div class="card ubu">
+<h3><span class="os ubu">UBUNTU</span> Chuẩn bị</h3>
+<ul>
+<li>Ubuntu <strong>22.04 hoặc 24.04</strong> (script từ chối bản khác), tài khoản có quyền <code>sudo</code>.</li>
+<li><strong>Có Internet</strong> trong lúc cài.</li>
+<li>Có file <code>QLBH-Ubuntu-Server.tar.gz</code> trên máy (chép bằng USB hoặc <code>scp</code>).</li>
+<li>Quyết định trước: tên người dùng và <strong>mật khẩu database</strong>; có dùng HTTPS không (cần cho camera điện thoại); có dùng camera không (<code>--no-camera</code> nếu không); có đặt IP tĩnh ngay lúc cài không (<code>--static-ip</code>).</li>
+<li>Máy xách tay: script tự tắt chế độ ngủ khi gập màn hình; nên cắm sạc liên tục.</li>
+<li>Nếu bật tường lửa <code>ufw</code>, script tự mở cổng 80 và 443.</li>
+</ul>
+</div>
+</div>
+
+<!-- ============================ 2. CÀI ĐẶT ============================ -->
+<h2 id="caidat">2. Cài đặt</h2>
+
+<h3><span class="os win">WINDOWS</span> Cài bằng bộ cài</h3>
+<ol class="steps">
+<li>Giải nén <code>QLBH-Windows-Setup.zip</code>.</li>
+<li>Bấm phải <code>QLBH-Setup.exe</code> → <strong>Run as administrator</strong>.</li>
+<li>Ở bước chọn tùy chọn:
+  <ul>
+  <li><strong>Truy cập từ xa qua HTTPS (Tailscale Funnel)</strong>: chỉ tích khi cần vào từ điện thoại hoặc máy ngoài cửa hàng. Mục này <strong>bắt buộc có Internet</strong>.</li>
+  <li><strong>Cài nền tảng camera cửa</strong>: chỉ tích khi dùng nhận diện khuôn mặt.</li>
+  </ul></li>
+<li>Chờ bước <strong>Cài runtime và cấu hình QLBH</strong> chạy xong. Bộ cài lấy file từ <code>C:\QLBH\offline</code>, không tải gì từ Internet.</li>
+<li>Bộ cài tạo hai lối tắt ngoài màn hình: <strong>QLBH Manager</strong> và <strong>QLBH (mở website)</strong>.</li>
+<li>Bấm đúp <strong>QLBH Manager</strong> (chọn <strong>Yes</strong> ở hộp thoại Administrator), bấm <strong>Kiểm tra &amp; tự sửa lỗi</strong>. Bước này cài MySQL, tạo <code>.env</code> và database nếu chưa có.</li>
+<li>Mở <code>http://localhost/setup</code> để tạo cơ sở dữ liệu và tài khoản quản trị.</li>
+</ol>
+<p>Kiểm tra sau khi cài (mở PowerShell tại <code>C:\QLBH</code>):</p>
+<pre><code>powershell -ExecutionPolicy Bypass -File scripts\qlbh-doctor-frankenphp.ps1</code></pre>
+<p>Web ổn khi báo HTTP <code>200</code> hoặc <code>302</code>, có <code>public\build</code>, FrankenPHP và MySQL đều đang chạy.</p>
+<div class="note"><p><strong>Đừng xóa thư mục <code>C:\QLBH\offline</code></strong> nếu muốn sửa lỗi hoặc cài lại khi không có mạng. Chỉ xóa để lấy lại dung lượng khi hệ thống đã chạy ổn và máy luôn có Internet.</p></div>
+
+<h3><span class="os ubu">UBUNTU</span> Cài bằng script</h3>
+<ol class="steps">
+<li>Giải nén vào thư mục dự án:
+<pre><code>sudo mkdir -p /var/www/qlbh
+sudo tar -xzf QLBH-Ubuntu-Server.tar.gz -C /var/www/qlbh --strip-components=1
+cd /var/www/qlbh</code></pre></li>
+<li>Chạy script cài (thay mật khẩu bằng mật khẩu mạnh của bạn):
+<pre><code>sudo bash scripts/install-ubuntu.sh --https --with-mariadb --db-user qlbh --db-pass 'DoiMatKhauManh'</code></pre>
+<p>Tùy chọn thêm: <code>--no-camera</code> (không cài camera), <code>--static-ip</code> (đặt IP tĩnh ngay lúc cài), <code>--tailscale</code> (cài Tailscale để truy cập từ xa), <code>--tailscale-key &lt;KEY&gt;</code> (cài Tailscale không cần đăng nhập tay), <code>--cloudflare-token &lt;TOKEN&gt;</code> (Cloudflare Tunnel), <code>--ip</code>, <code>--gateway</code>, <code>--dns</code> (kèm IP tĩnh); xem đầu file <code>scripts/install-ubuntu.sh</code> để biết đủ tùy chọn. Không muốn ghi mật khẩu vào lịch sử lệnh: bỏ <code>--db-pass</code>, script sẽ hỏi.</p></li>
+<li>Script chạy lại nhiều lần vẫn an toàn (không ghi đè <code>.env</code>, không tạo lại database).</li>
+<li>Khi xong, mở <code>https://&lt;IP-máy-chủ&gt;/setup</code> để tạo tài khoản quản trị. Mật khẩu database tự sinh (nếu bạn không đặt) nằm ở <code>/root/qlbh-db-credentials.txt</code>.</li>
+</ol>
+<p>Script cài: Nginx, PHP-FPM 8.4, Composer, Node.js (để dựng giao diện), MariaDB, cron, chứng chỉ HTTPS nội bộ, các tác vụ nền, trợ giúp đổi IP / tắt màn hình / khởi động lại, và (nếu không có <code>--no-camera</code>) Docker cho Camera AI.</p>
+<p>Kiểm tra sau khi cài:</p>
+<pre><code>cd /var/www/qlbh
+sudo bash scripts/qlbh-doctor.sh
+curl -kI https://127.0.0.1/login || curl -I http://127.0.0.1/login</code></pre>
+<div class="warn"><p>Không mở cổng MySQL/MariaDB (3306, 3307) ra Internet trên cả hai hệ điều hành.</p></div>
+
+<!-- ============================ 3. SAU CÀI ============================ -->
+<h2 id="saucaidat">3. Việc làm ngay sau khi cài</h2>
+<ol class="steps">
+<li><strong>Tạo tài khoản quản trị</strong> ở trang <code>/setup</code>, cất kỹ mật khẩu.</li>
+<li><strong>Đặt IP cố định</strong> cho máy chủ: vào <strong>Cài đặt → Mạng &amp; máy chủ</strong>, chọn IP tĩnh (hoặc đặt DHCP reservation trên router). Nếu IP đổi, điện thoại và máy tính tiền phải mở lại bằng địa chỉ mới.</li>
+<li><strong>Cài chứng chỉ HTTPS cho điện thoại</strong> (cần cho camera quét mã trên điện thoại):
+  <ul>
+  <li><span class="os win">WINDOWS</span> Mở QLBH Manager → <strong>Chép link điện thoại</strong>, mở link trên điện thoại cùng Wi-Fi và cài chứng chỉ. iPhone: Cài đặt → Đã tải về hồ sơ → Cài đặt, rồi Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng nhận.</li>
+  <li><span class="os ubu">UBUNTU</span> Mở <code>http://&lt;IP&gt;/certs/rootCA.crt</code> trên điện thoại và cài đặt chứng chỉ.</li>
+  </ul></li>
+<li><strong>Chọn nơi lưu sao lưu</strong> trên ổ khác: <strong>Cài đặt → Sao lưu &amp; khôi phục</strong>.</li>
+<li><strong>Tự bật khi có điện</strong>: cài trong BIOS (mục <a href="#tubat">bên dưới</a>).</li>
+<li>Tùy chọn: chỉnh giao diện ở <strong>Cài đặt → Giao diện</strong> (mục 4.6).</li>
+<li>Khởi động lại máy chủ một lần để chắc chắn mọi dịch vụ tự chạy lại, rồi mở web kiểm tra.</li>
+</ol>
+
+<!-- ============================ 4. THAO TÁC ============================ -->
+<h2 id="thaotac">4. Thao tác hằng ngày</h2>
+
+<h3>4.1 <span class="os all">CHUNG</span> Mở QLBH</h3>
+<ul>
+<li>Trên máy chủ: <code>http://localhost</code> (Windows có lối tắt <strong>QLBH (mở website)</strong>).</li>
+<li>Từ máy khác trong cửa hàng: <code>http://&lt;IP-máy-chủ&gt;</code> hoặc <code>https://&lt;IP-máy-chủ&gt;</code> nếu đã bật HTTPS. Xem IP ở <strong>Cài đặt → Mạng &amp; máy chủ</strong>.</li>
+<li>Từ bên ngoài: dùng địa chỉ truy cập từ xa (Tailscale/Cloudflare) hiện ở cùng trang.</li>
+</ul>
+
+<h3>4.2 <span class="os all">CHUNG</span> Bán hàng (POS)</h3>
+<ul>
+<li><strong>Máy tính:</strong> bên trái là danh sách sản phẩm, bên phải là giỏ hàng. Mỗi hóa đơn là một tab riêng.</li>
+<li><strong>Điện thoại:</strong> thanh dưới cùng chỉ có <strong>một nút</strong> đổi theo ngữ cảnh:
+  <ul>
+  <li>Đang chọn sản phẩm: nút xanh gồm <strong>biểu tượng giỏ hàng có chấm đỏ số lượng</strong>, tổng tiền và chữ <strong>Tiếp tục →</strong>. Bấm để sang giỏ hàng.</li>
+  <li>Đang ở giỏ hàng: bên trái là nút mũi tên <strong>quay lại chọn sản phẩm</strong>, bên phải là nút <strong>Thanh toán</strong> kèm tổng tiền.</li>
+  </ul></li>
+<li><strong>Xem mô tả sản phẩm:</strong> bấm nút tròn nhỏ hình chữ <strong>i</strong> ở góc dưới bên phải mỗi sản phẩm. Cửa sổ chỉ hiện tên và phần mô tả, và <strong>không</strong> thêm sản phẩm vào giỏ. Dùng được cả với sản phẩm hết hàng.</li>
+<li>Mô tả sản phẩm nhập ở trang sửa sản phẩm. Sản phẩm chưa có mô tả sẽ báo "chưa có mô tả".</li>
+</ul>
+
+<h3>4.3 <span class="os all">CHUNG</span> Nhập sản phẩm bằng file</h3>
+<p>Vào <strong>Sản phẩm → Nhập / Xuất → Nhập từ file Excel</strong>, chọn file theo mẫu. Hệ thống <strong>không tự ý sửa lỗi</strong>: mọi lỗi được liệt kê ra, nhập chỉ chạy khi bạn đã chọn cách xử lý.</p>
+<ol class="steps">
+<li>Chọn file và bấm kiểm tra. Bảng hiển thị từng dòng, dòng lỗi kèm lý do.</li>
+<li>Với mỗi <strong>loại lỗi</strong> xuất hiện, chọn cách xử lý trong khung lựa chọn:
+  <ul>
+  <li><strong>Danh mục, thương hiệu, đơn vị chưa có</strong>: báo lỗi (mặc định) hoặc tự tạo mới.</li>
+  <li><strong>SKU đã có trong hệ thống</strong>: báo lỗi (mặc định), bỏ qua dòng, cập nhật sản phẩm cũ, hoặc tạo SKU mới.</li>
+  <li><strong>Cột phụ sai hoặc mâu thuẫn</strong> (giá nhập, tồn kho, loại sản phẩm, ảnh; ví dụ sản phẩm có biến thể nhưng lại nhập tồn kho): báo lỗi (mặc định) hoặc bỏ giá trị sai và nhập tiếp.</li>
+  <li><strong>Còn dòng lỗi</strong>: dừng toàn bộ (mặc định) hoặc bỏ qua các dòng lỗi và nhập các dòng còn lại.</li>
+  </ul></li>
+<li>Nếu file <strong>không có dòng tiêu đề</strong>, hệ thống đoán cột theo file mẫu và yêu cầu bạn tích <strong>"đã kiểm tra, các cột đúng"</strong> mới cho nhập.</li>
+<li>Khi không còn lỗi chưa xử lý, bấm <strong>Nhập</strong>. Có thể bỏ chọn riêng từng dòng để không nhập dòng đó.</li>
+</ol>
+<div class="note"><p>SKU để trống thì hệ thống tự tạo mã, vì đó là cách file mẫu được thiết kế (không tính là lỗi).</p></div>
+
+<h3>4.4 <span class="os all">CHUNG</span> Thùng rác (xóa và khôi phục nhiều mục)</h3>
+<p>Sản phẩm, Danh mục và Thương hiệu đều có nút <strong>Thùng rác</strong>. Trong cửa sổ thùng rác:</p>
+<ul>
+<li>Tích ô từng dòng, hoặc <strong>Chọn tất cả</strong>.</li>
+<li><strong>Khôi phục đã chọn</strong>: đưa các mục về lại danh sách.</li>
+<li><strong>Xóa vĩnh viễn đã chọn</strong>: không thể hoàn tác. Mục nào còn dữ liệu liên quan (danh mục/thương hiệu còn sản phẩm, sản phẩm đã có trong hóa đơn hoặc phiếu nhập) sẽ được giữ lại và hệ thống báo rõ tên cần xử lý trước.</li>
+</ul>
+
+<h3>4.5 <span class="os all">CHUNG</span> Tùy chỉnh giao diện</h3>
+<p><strong>Cài đặt → Giao diện</strong>. Khung <strong>Xem trước</strong> cố định ở đầu cửa sổ nên kéo thanh chỉnh nào cũng thấy kết quả ngay. Chỉnh được:</p>
+<ul>
+<li><strong>Màu chủ đạo</strong> (nút chính, liên kết, viền khi chọn), <strong>màu thanh menu</strong>, <strong>màu nền trang</strong>. Màu xanh lá, đỏ, vàng của trạng thái (thành công, lỗi, cảnh báo) được giữ nguyên.</li>
+<li><strong>Cỡ chữ</strong> (85% đến 140%), <strong>chiều cao</strong> và <strong>cỡ chữ ô nhập</strong>, <strong>khoảng cách</strong> giữa các phần tử, <strong>độ bo góc</strong>.</li>
+<li>Nút <strong>Khôi phục giao diện gốc</strong> đưa mọi thứ về mặc định.</li>
+</ul>
+<div class="note"><p>Cài đặt giao diện lưu <strong>riêng cho từng thiết bị và trình duyệt</strong> (máy tính và điện thoại chọn khác nhau được), không ảnh hưởng người khác. Ô nhập trong bảng và trong màn hình POS giữ kích thước gọn để không vỡ bố cục.</p></div>
+
+<h3>4.6 <span class="os all">CHUNG</span> Điều khiển máy chủ từ menu nguồn</h3>
+<p>Ở cuối thanh menu trái có nút nguồn với ba lệnh:</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Lệnh</th><th>Tác dụng</th><th>Xác nhận</th></tr></thead>
+<tbody>
+<tr><td><strong>Tắt màn hình máy chủ</strong></td><td>Chỉ tắt màn hình của máy chủ, máy và web vẫn chạy bình thường. Chạm chuột hoặc bàn phím trên máy chủ để bật lại.</td><td>Gửi ngay, không cần mật khẩu</td></tr>
+<tr><td><strong>Khởi động lại</strong></td><td>Khởi động lại máy chủ sau vài giây. Web gián đoạn khoảng 1 đến 3 phút.</td><td>Nhập lại mật khẩu của bạn</td></tr>
+<tr><td><strong>Tắt hệ thống</strong></td><td>Tắt hẳn máy chủ. Muốn dùng lại phải bấm nút nguồn trên máy.</td><td>Nhập lại mật khẩu của bạn</td></tr>
+</tbody></table></div>
+<ul>
+<li><span class="os win">WINDOWS</span> Cần tác vụ nền <strong>QLBH Helper</strong> (QLBH Manager cài tự động). Tắt màn hình chỉ hoạt động khi <strong>có người đang đăng nhập</strong> Windows trên máy chủ.</li>
+<li><span class="os ubu">UBUNTU</span> Cần trợ giúp mạng/nguồn: chạy một lần <code>sudo bash scripts/install-network-helper.sh</code> (hoặc <code>scripts/update.sh</code>). Tắt màn hình thử lần lượt phiên đồ họa X11, Wayland (GNOME) và màn hình console; kết quả ghi trong <code>/var/lib/qlbh/screen-off.log</code>.</li>
+<li>Nếu chưa cài trợ giúp, trang sẽ báo và chỉ cách cài.</li>
+</ul>
+
+<h3 id="tubat">4.7 <span class="os all">CHUNG</span> Tự bật khi có điện trở lại</h3>
+<p>Việc này do <strong>BIOS/UEFI của máy chủ</strong> quyết định, phần mềm không bật nguồn thay máy được. Cài một lần:</p>
+<ol>
+<li>Khởi động lại máy, bấm phím vào BIOS khi vừa lên hình (thường là <kbd>Del</kbd> hoặc <kbd>F2</kbd>, tùy hãng).</li>
+<li>Tìm mục <strong>Restore on AC Power Loss</strong>, <strong>AC Power Recovery</strong> hoặc <strong>After Power Failure</strong> (thường trong Power Management hoặc Advanced).</li>
+<li>Chọn <strong>Power On</strong> (không chọn Power Off hay Last State), lưu và thoát (thường <kbd>F10</kbd>).</li>
+<li>Thử: tắt hẳn máy, rút điện vài giây, cắm lại. Máy phải tự bật.</li>
+</ol>
+<p>Sau khi máy bật, QLBH tự chạy cùng hệ điều hành, không cần ai đăng nhập: trên Windows là các tác vụ nền <code>QLBH FrankenPHP</code>, <code>QLBH Helper</code>, <code>QLBH Laravel Scheduler</code> và service <code>QLBHMySQL</code>; trên Ubuntu là <code>nginx</code>, <code>php-fpm</code>, <code>mariadb</code>, <code>cron</code>. Mục này cũng có trong <strong>Cài đặt → Mạng &amp; máy chủ</strong>.</p>
+
+<h3>4.8 <span class="os win">WINDOWS</span> QLBH Manager</h3>
+<p>Mở bằng lối tắt <strong>QLBH Manager</strong> (chọn <strong>Yes</strong> ở hộp thoại Administrator). Khung <strong>Bước tiếp theo</strong> ở đầu cửa sổ luôn cho biết việc cần làm kế tiếp; bấm <strong>Làm ngay</strong> để thực hiện.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Nút</th><th>Chưa cài</th><th>Đang dừng</th><th>Đang chạy</th></tr></thead>
+<tbody>
+<tr><td>Web</td><td>Cài web</td><td>Chạy web</td><td>Dừng web (cổng bị chiếm: Giải phóng cổng web)</td></tr>
+<tr><td>MySQL</td><td>Cài MySQL</td><td>Bật MySQL</td><td>Dừng MySQL</td></tr>
+<tr><td>HTTPS</td><td>Bật HTTPS</td><td></td><td>Chép link điện thoại (IP đổi: Cập nhật HTTPS)</td></tr>
+<tr><td>Camera AI</td><td>Cài Camera AI</td><td>Chạy Camera AI</td><td>Dừng Camera AI</td></tr>
+<tr><td>Nhật ký</td><td>Mở laravel.log</td><td></td><td>Có lỗi mới: Xem lỗi mới nhất</td></tr>
+</tbody></table></div>
+<p>Việc ít dùng nằm trong menu <strong>Bảo trì</strong>: khởi động lại web/tác vụ nền, xóa cache, migrate, cài lại thư viện PHP, build lại giao diện, xuất/tin cậy chứng chỉ, mở tường lửa, mở thư mục QLBH.</p>
+<p><strong>Kiểm tra &amp; tự sửa lỗi</strong> phân loại lỗi và xử lý theo nhóm: <em>lỗi thư viện/bộ cài</em> (tự cài lại, giữ nguyên dữ liệu), <em>lỗi cấu hình</em> (tự sửa), <em>lỗi dữ liệu</em> (không bao giờ xóa dữ liệu; báo cách khôi phục), <em>lỗi cổng</em> (tự đổi cổng hoặc hướng dẫn). Việc không tự sửa được sẽ có dòng <code>→</code> hướng dẫn ở cuối, mục <strong>CẦN LÀM TIẾP</strong>.</p>
+
+<!-- ============================ 5. VẬN HÀNH ============================ -->
+<h2 id="vanhanh">5. Vận hành, sao lưu, cập nhật</h2>
+
+<h3>5.1 <span class="os all">CHUNG</span> Sao lưu và khôi phục</h3>
+<ul>
+<li>Vào <strong>Cài đặt → Sao lưu &amp; khôi phục</strong> (cần quyền "Sao lưu và khôi phục dữ liệu"): tạo bản sao lưu ngay, xem danh sách, khôi phục, và chọn nơi lưu.</li>
+<li>Nơi lưu mặc định là <code>storage/app/backups</code> <strong>bên trong thư mục dự án</strong>. Hãy đổi sang ổ khác (Windows ví dụ <code>D:\QLBH-Backups</code>; Ubuntu ví dụ <code>/mnt/data/qlbh-backups</code>) và định kỳ chép ra ổ USB/máy khác.</li>
+<li>Có thể thêm kết nối sao lưu lên dịch vụ đám mây ngay trong mục Sao lưu.</li>
+<li><strong>Luôn sao lưu</strong> trước khi cập nhật phiên bản, đổi IP, sửa MySQL hoặc gỡ cài đặt.</li>
+</ul>
+
+<h3>5.2 Cập nhật phiên bản</h3>
+<div class="cols">
+<div class="card win">
+<h4><span class="os win">WINDOWS</span></h4>
+<ol>
+<li>Sao lưu dữ liệu.</li>
+<li>Chạy <code>QLBH-Setup.exe</code> bản mới (Run as administrator). Dữ liệu MySQL và file <code>.env</code> được giữ nguyên.</li>
+<li>Mở QLBH Manager → <strong>Kiểm tra &amp; tự sửa lỗi</strong>.</li>
+<li>Tải lại trang web trên trình duyệt (<kbd>Ctrl</kbd>+<kbd>F5</kbd>).</li>
+</ol>
+</div>
+<div class="card ubu">
+<h4><span class="os ubu">UBUNTU</span></h4>
+<ol>
+<li>Sao lưu dữ liệu.</li>
+<li>Nếu mã nguồn là kho Git: <code>sudo bash /var/www/qlbh/scripts/update.sh</code>.</li>
+<li>Nếu nhận bản mới dạng file nén: giải nén đè lên <code>/var/www/qlbh</code> rồi chạy <code>sudo bash scripts/update.sh --no-pull</code>.</li>
+<li>Script cài thư viện, chạy migrate, dựng lại giao diện, xóa cache và nạp lại PHP-FPM. Thêm <code>--no-build</code> để bỏ bước dựng giao diện.</li>
+<li>Khi bản mới có thêm trợ giúp hệ thống (như nút tắt màn hình): <code>sudo bash scripts/install-network-helper.sh</code>.</li>
+</ol>
+</div>
+</div>
+
+<h3>5.3 Lệnh vận hành</h3>
+<div class="cols">
+<div class="card win">
+<h4><span class="os win">WINDOWS</span> (PowerShell, chạy bằng Administrator)</h4>
+<pre><code># Kiểm tra FrankenPHP + website
+powershell -ExecutionPolicy Bypass -File scripts\qlbh-doctor-frankenphp.ps1
+
+# Chạy FrankenPHP trên cổng 8080 (thử nghiệm)
+powershell -ExecutionPolicy Bypass -File scripts\install-windows-frankenphp.ps1 -Port 8080
+
+# Quét và đặt IP tĩnh
+powershell -ExecutionPolicy Bypass -File scripts\windows-network.ps1
+
+# Xem trạng thái các thành phần
+Get-ScheduledTask -TaskName 'QLBH*'
+Get-Service QLBHMySQL</code></pre>
+<p>Nhật ký: <code>storage\logs\laravel.log</code>, <code>storage\logs\frankenphp-access.log</code>, <code>storage\logs\web-service.log</code>.</p>
+</div>
+<div class="card ubu">
+<h4><span class="os ubu">UBUNTU</span></h4>
+<pre><code># Kiểm tra tổng thể
+sudo bash /var/www/qlbh/scripts/qlbh-doctor.sh
+
+# Trạng thái dịch vụ chính
+sudo systemctl status nginx php8.4-fpm mariadb cron
+
+# Nhật ký lỗi
+sudo tail -n 100 /var/www/qlbh/storage/logs/laravel.log
+sudo tail -n 100 /var/log/nginx/error.log
+
+# Chạy lại lịch nền
+sudo -u www-data php /var/www/qlbh/artisan schedule:run
+
+# Chạy bộ kiểm thử (chỉ ngoài giờ bán hàng)
+cd /var/www/qlbh &amp;&amp; sudo -u www-data php artisan test</code></pre>
+<p>Nếu dùng PHP phiên bản khác 8.4, thay <code>8.4</code> theo kết quả <code>php -v</code>.</p>
+</div>
+</div>
+
+<!-- ============================ 6. SỰ CỐ ============================ -->
+<h2 id="suco">6. Xử lý sự cố</h2>
+<div class="note"><p><strong>Nguyên tắc:</strong> trước khi sửa, xem nhật ký (<code>laravel.log</code>) để biết lỗi thật. Khi MySQL/MariaDB lỗi thì web báo timeout hoặc <code>SQLSTATE[HY000] [2002]</code> chỉ là hệ quả: sửa database trước. Không xóa thư mục dữ liệu database khi chưa sao lưu.</p></div>
+
+<h3><span class="os all">CHUNG</span> Lỗi thường gặp</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>Hiện tượng</th><th>Cách xử lý</th></tr></thead>
+<tbody>
+<tr><td>Không mở được web từ máy khác trong cửa hàng</td><td>Kiểm tra IP ở Cài đặt → Mạng &amp; máy chủ; hai máy cùng mạng; tường lửa (Windows Firewall hoặc <code>ufw</code>); dùng <code>https://&lt;IP&gt;</code> nếu đã bật HTTPS.</td></tr>
+<tr><td>Máy chủ đổi IP sau khi khởi động lại</td><td>Đặt IP tĩnh trong Cài đặt → Mạng &amp; máy chủ, hoặc đặt DHCP reservation trên router. Điện thoại dùng HTTPS theo IP cũ phải mở lại link theo IP mới.</td></tr>
+<tr><td>Điện thoại báo chứng chỉ không an toàn, camera quét mã không chạy</td><td>Cài chứng chỉ gốc lên điện thoại (mục 3, bước 3). Sau khi IP đổi cần cập nhật HTTPS và cài lại chứng chỉ.</td></tr>
+<tr><td>Mất điện, máy tắt và không tự bật</td><td>Cài "Restore on AC Power Loss = Power On" trong BIOS (mục 4.7). Sau khi bật lại, chạy kiểm tra (Manager hoặc <code>qlbh-doctor</code>).</td></tr>
+<tr><td>Lỗi gọi VietQR <code>cURL error 60</code></td><td>Thiếu chứng chỉ gốc cho PHP. Windows: Manager → Kiểm tra &amp; tự sửa lỗi. Ubuntu: <code>sudo apt-get install --reinstall ca-certificates</code> rồi khởi động lại PHP-FPM.</td></tr>
+<tr><td>Trang báo cần cài trợ giúp khi đổi IP, tắt màn hình, khởi động lại hoặc tắt máy</td><td>Windows: mở QLBH Manager (chọn Yes), đợi vài giây tự cài tác vụ <code>QLBH Helper</code>, bấm Thử lại. Ubuntu: <code>sudo bash scripts/install-network-helper.sh</code>.</td></tr>
+<tr><td><strong>Nút "Tắt màn hình máy chủ"</strong> báo gửi rồi mà màn hình không tắt</td><td>
+  <span class="os win">WIN</span> Máy chủ phải đang có người đăng nhập (không phải màn hình đăng nhập trống); xem file nhật ký của helper <code>C:\ProgramData\QLBH\network-change.log</code>.<br>
+  <span class="os ubu">UBU</span> Xem <code>/var/lib/qlbh/screen-off.log</code>. Máy dùng X11 cần gói <code>x11-xserver-utils</code> (lệnh <code>xset</code>); máy chạy GNOME Wayland cần phiên đăng nhập đang mở; máy không có giao diện đồ họa chỉ tắt được màn hình console. Màn hình sáng lại ngay nếu có chuột/bàn phím bị chạm hoặc thông báo hiện lên.</td></tr>
+<tr><td>Nhập sản phẩm bằng file không cho bấm "Nhập"</td><td>Còn lỗi chưa chọn cách xử lý (đọc khung lỗi, chọn phương án), hoặc file không tiêu đề chưa tích xác nhận cột, hoặc còn dòng lỗi mà đang chọn "dừng toàn bộ". Sửa file theo lý do báo ở từng dòng, hoặc chọn "bỏ qua dòng lỗi".</td></tr>
+<tr><td>Xóa vĩnh viễn trong thùng rác báo "không xóa được"</td><td>Mục còn dữ liệu liên quan. Danh mục/thương hiệu: chuyển hoặc xóa các sản phẩm thuộc nó (kể cả sản phẩm trong thùng rác) trước. Sản phẩm: đã dùng trong hóa đơn hoặc phiếu nhập nên được giữ lại để không mất lịch sử.</td></tr>
+<tr><td>Đổi giao diện (màu, cỡ chữ...) nhưng một vài chỗ không đổi</td><td>Bản chạy chưa build lại giao diện, hoặc màu đó là màu trạng thái được giữ nguyên. Với lập trình viên: sau khi thêm lớp màu/cỡ chữ mới, chạy <code>node scripts/gen-appearance-css.mjs</code> rồi build lại.</td></tr>
+<tr><td>Sau khi cập nhật, giao diện cũ vẫn hiện</td><td>Tải lại cứng trang (<kbd>Ctrl</kbd>+<kbd>F5</kbd>). Trên POS điện thoại, đóng hẳn tab rồi mở lại. Kiểm tra có <code>public/build/manifest.json</code> và không có <code>public/hot</code>.</td></tr>
+<tr><td>Hết dung lượng ổ đĩa</td><td>Xác định ổ đầy (Ubuntu: <code>qlbh-doctor.sh</code>), sao lưu rồi mới xóa bản sao lưu cũ, đổi nơi lưu sao lưu sang ổ lớn hơn.</td></tr>
+</tbody></table></div>
+
+<h3><span class="os win">WINDOWS</span> Sự cố riêng</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>Hiện tượng</th><th>Cách xử lý</th></tr></thead>
+<tbody>
+<tr><td>Website quay mãi hoặc không tải CSS/JS</td><td>Kiểm tra không còn <code>public\hot</code> và có <code>public\build\manifest.json</code>. Thiếu <code>public\build</code>: cài lại bằng <code>QLBH-Setup.exe</code> bản đầy đủ (máy khách không build được vì không có mã nguồn giao diện).</td></tr>
+<tr><td>FrankenPHP không chạy</td><td>Chạy <code>scripts\qlbh-doctor-frankenphp.ps1</code>, xem <code>storage\logs\frankenphp-access.log</code> và <code>laravel.log</code>. Khởi động lại tác vụ <code>QLBH FrankenPHP</code>.</td></tr>
+<tr><td>Cổng 80/443 bị chiếm</td><td>Manager: <strong>Giải phóng cổng web</strong>, hoặc đổi "Cổng HTTP" rồi Áp dụng. Tìm chương trình chiếm cổng: <code>netstat -ano | findstr :80</code>.</td></tr>
+<tr><td>Thiếu <code>vendor</code> hoặc lỗi <code>autoload.php</code></td><td>Manager → Bảo trì → <strong>Cài lại thư viện PHP</strong> (giải nén <code>offline\vendor.zip</code>, không cần mạng).</td></tr>
+<tr><td>Cài web báo không tải được FrankenPHP/MySQL</td><td>Máy không có Internet và thiếu thư mục <code>offline</code>. Chép lại thư mục <code>offline</code> từ bộ cài đầy đủ vào <code>C:\QLBH</code>.</td></tr>
+<tr><td>Thiếu Visual C++ Runtime, MySQL/PHP không chạy</td><td>Chạy <code>C:\QLBH\offline\vc_redist.x64.exe</code>, khởi động lại máy.</td></tr>
+<tr><td>MySQL (service <code>QLBHMySQL</code>) không bật</td><td>Manager → <strong>Kiểm tra &amp; tự sửa lỗi</strong> (giữ nguyên dữ liệu) hoặc Bảo trì → <strong>Sửa / cài lại MySQL (giữ dữ liệu)</strong>. Công cụ chạy thử <code>mysqld</code> ở chế độ console để đọc lỗi thật. Chỉ gỡ runtime database cũ sau khi đã sao lưu.</td></tr>
+<tr><td>Sai mật khẩu MySQL</td><td>Sửa <code>DB_USERNAME</code>, <code>DB_PASSWORD</code> trong <code>C:\QLBH\.env</code>, rồi Manager → Bảo trì → Xóa cache.</td></tr>
+<tr><td>Camera AI cài lỗi khi không có mạng</td><td>Bộ cài không kèm <code>offline\camera</code>, hoặc máy đang dùng Python khác 3.12. Gỡ Python cũ để bộ cài tự cài Python 3.12 đi kèm, hoặc nối Internet.</td></tr>
+<tr><td>Web chậm sau khi camera lỗi</td><td>Khởi động lại tác vụ <code>QLBH FrankenPHP</code>; nếu lặp lại, kiểm tra cấu hình camera trước khi bật lại.</td></tr>
+<tr><td>Không có URL truy cập từ xa (Funnel)</td><td>Cần Internet: đăng nhập Tailscale trên máy chủ, chạy lại Setup.exe với tùy chọn truy cập từ xa, rồi duyệt Funnel trong trang Tailscale mở ra.</td></tr>
+<tr><td>Tiếng Việt trong Manager bị lỗi font hoặc báo lỗi cú pháp <code>Unexpected token</code></td><td>File <code>.ps1</code> phải lưu dạng <strong>UTF-8 có BOM</strong>. Mở bằng <code>QLBH-Manager.bat</code> (tự thêm BOM).</td></tr>
+</tbody></table></div>
+
+<h3><span class="os ubu">UBUNTU</span> Sự cố riêng</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>Hiện tượng</th><th>Cách xử lý</th></tr></thead>
+<tbody>
+<tr><td>Web trả 502</td><td><code>sudo systemctl restart php8.4-fpm nginx</code> (thay <code>8.4</code> theo <code>php -v</code>). Xem <code>/var/log/nginx/error.log</code>.</td></tr>
+<tr><td>Web trả 403 hoặc không ghi được ảnh/sao lưu</td><td><code>sudo chown -R www-data:www-data /var/www/qlbh/storage /var/www/qlbh/bootstrap/cache</code></td></tr>
+<tr><td>Không vào được database ở <code>/setup</code></td><td><code>sudo systemctl status mariadb</code>; dùng đúng tài khoản đã tạo bằng <code>--db-user</code> (mật khẩu tự sinh nằm ở <code>/root/qlbh-db-credentials.txt</code>).</td></tr>
+<tr><td>Đổi IP máy chủ rồi HTTPS báo lỗi</td><td><code>sudo bash scripts/set-static-ip.sh</code>, rồi <code>sudo bash scripts/install-ubuntu.sh --https</code> để cấp lại chứng chỉ cho IP mới.</td></tr>
+<tr><td>Cron hoặc sao lưu tự động không chạy</td><td><code>sudo bash scripts/install-ubuntu-scheduler.sh</code>, rồi chạy doctor để xem dòng lỗi cụ thể. Kiểm tra <code>/etc/cron.d/qlbh-scheduler</code>.</td></tr>
+<tr><td>Máy xách tay tự ngủ khi gập màn hình</td><td>Cài lại bằng <code>install-ubuntu.sh</code> (tạo <code>/etc/systemd/logind.conf.d/qlbh-laptop.conf</code> và tắt các chế độ ngủ).</td></tr>
+<tr><td>Camera AI không chạy</td><td>Kiểm tra <code>sudo systemctl status docker</code>; cài lại <code>sudo bash scripts/install-camera-helper.sh</code>. Camera chỉ chạy khi bật "Nhận diện khuôn mặt" và "Camera cửa" trong Cài đặt và có camera RTSP.</td></tr>
+<tr><td><code>apt</code> báo lỗi khi cài</td><td>Kiểm tra Internet và đồng hồ hệ thống; chạy <code>sudo apt-get update</code> rồi chạy lại script (script an toàn khi chạy lại).</td></tr>
+</tbody></table></div>
+
+<!-- ============================ 7. GỠ ============================ -->
+<h2 id="go">7. Gỡ toàn bộ dự án</h2>
+<div class="danger">
+<p><strong>Thao tác này xóa vĩnh viễn toàn bộ dữ liệu bán hàng (sản phẩm, khách hàng, hóa đơn, tồn kho, ảnh, sao lưu nằm trong thư mục dự án).</strong> Không thể hoàn tác.</p>
+</div>
+
+<h3><span class="os all">CHUNG</span> Bước 0: giữ lại dữ liệu cần thiết</h3>
+<ol class="steps">
+<li>Vào <strong>Cài đặt → Sao lưu &amp; khôi phục</strong>, tạo bản sao lưu mới nhất.</li>
+<li><strong>Chép bản sao lưu ra ngoài</strong> (ổ USB, máy khác). Thư mục sao lưu mặc định <code>storage/app/backups</code> nằm trong dự án và <strong>sẽ bị xóa cùng dự án</strong>.</li>
+<li>Chép thêm nếu cần: file <code>.env</code> (cấu hình, <code>APP_KEY</code>; bản sao lưu mã hóa theo khóa này), thư mục <code>storage/app/public</code> (ảnh sản phẩm) nếu không nằm trong bản sao lưu.</li>
+<li>Ghi lại: IP máy chủ, tài khoản Tailscale/Cloudflare đang dùng để sau này gỡ kết nối.</li>
+<li>Báo cho nhân viên: máy bán hàng, điện thoại sẽ không vào được nữa.</li>
+</ol>
+
+<h3><span class="os win">WINDOWS</span> Gỡ toàn bộ</h3>
+<p>Dự án mặc định ở <code>C:\QLBH</code>, dữ liệu và thành phần chạy ở <code>C:\ProgramData\QLBH</code>. Nếu bạn cài vào thư mục khác, thay đường dẫn tương ứng.</p>
+<ol class="steps">
+<li><strong>Thử gỡ bằng trình gỡ của Windows trước:</strong> Cài đặt → Ứng dụng → tìm <strong>QLBH</strong> → Gỡ cài đặt. Nếu có mục này, gỡ xong rồi làm tiếp bước 2 để dọn phần còn sót. Nếu không có, làm thẳng bước 2.</li>
+<li>Mở <strong>PowerShell bằng Administrator</strong> và chạy khối lệnh dưới (đọc kỹ trước khi chạy, mỗi bước có chú thích):
+<pre><code># ===== 1. Dừng và xóa các tác vụ nền của QLBH =====
+$tasks = 'QLBH FrankenPHP','QLBH Helper','QLBH Laravel Scheduler','QLBH Queue Worker',
+         'QLBH Camera Stack','QLBH Camera Intelligence','QLBH Manager','QLBH Screen Off'
+foreach ($t in $tasks) {
+  if (Get-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue) {
+    Stop-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $t -Confirm:$false
+    "Đã xóa tác vụ: $t"
+  }
+}
+
+# ===== 2. Dừng các tiến trình đang chạy từ thư mục QLBH =====
+Get-Process frankenphp, mysqld, mediamtx, ffmpeg -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process python*, pythonw* -ErrorAction SilentlyContinue |
+  Where-Object { $_.Path -like 'C:\QLBH\*' -or $_.Path -like 'C:\ProgramData\QLBH\*' } | Stop-Process -Force
+
+# ===== 3. Xóa service MySQL riêng của QLBH =====
+if (Get-Service QLBHMySQL -ErrorAction SilentlyContinue) {
+  Stop-Service QLBHMySQL -Force -ErrorAction SilentlyContinue
+  sc.exe delete QLBHMySQL
+}
+
+# ===== 4. Xóa luật tường lửa của QLBH (QLBH Web ..., QLBH port ...) =====
+Get-NetFirewallRule -DisplayName 'QLBH*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+
+# ===== 5. Xóa lối tắt ngoài màn hình =====
+Remove-Item "$env:PUBLIC\Desktop\QLBH*.lnk", "$env:USERPROFILE\Desktop\QLBH*.lnk" -Force -ErrorAction SilentlyContinue
+
+# ===== 6. XÓA THƯ MỤC DỰ ÁN VÀ DỮ LIỆU (không hoàn tác) =====
+Remove-Item 'C:\QLBH' -Recurse -Force
+Remove-Item 'C:\ProgramData\QLBH' -Recurse -Force</code></pre>
+<p>Nếu báo "file đang được sử dụng": khởi động lại máy rồi chạy lại riêng bước 6.</p></li>
+<li><strong>Gỡ chứng chỉ HTTPS của QLBH khỏi máy chủ</strong> (chỉ cần nếu đã bật HTTPS). Liệt kê trước, kiểm tra đúng chứng chỉ rồi mới xóa theo mã (Thumbprint):
+<pre><code>Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Subject -like '*Caddy*' } |
+  Format-List Subject, Thumbprint, NotAfter
+
+# Sau khi chắc chắn đúng chứng chỉ của QLBH:
+Remove-Item Cert:\LocalMachine\Root\&lt;THUMBPRINT&gt;</code></pre></li>
+<li><strong>Truy cập từ xa (nếu đã bật Tailscale Funnel):</strong>
+<pre><code>&amp; "$env:ProgramFiles\Tailscale\tailscale.exe" funnel reset
+# Nếu không dùng Tailscale cho việc khác, gỡ luôn:
+winget uninstall Tailscale.Tailscale</code></pre>
+Nên xóa thêm máy này khỏi danh sách thiết bị trong trang quản trị Tailscale.</li>
+<li><strong>Điện thoại:</strong> xóa chứng chỉ QLBH đã cài (iPhone: Cài đặt → Cài đặt chung → VPN &amp; Quản lý thiết bị → hồ sơ → Xóa; Android: Cài đặt → Bảo mật → Thông tin xác thực).</li>
+<li><strong>Thành phần dùng chung (tùy chọn):</strong> Visual C++ Redistributable, Node.js, Python 3.12 (nếu bộ cài Camera AI đã cài) có thể đang được chương trình khác dùng. Chỉ gỡ nếu chắc chắn không còn cần: Cài đặt → Ứng dụng.</li>
+<li><strong>Trả BIOS về như cũ</strong> nếu không muốn máy tự bật khi có điện nữa (mục 4.7).</li>
+</ol>
+<p>Kiểm tra đã sạch:</p>
+<pre><code>Get-ScheduledTask -TaskName 'QLBH*' -ErrorAction SilentlyContinue     # không còn dòng nào
+Get-Service QLBHMySQL -ErrorAction SilentlyContinue                   # báo không tìm thấy
+Get-NetFirewallRule -DisplayName 'QLBH*' -ErrorAction SilentlyContinue # không còn dòng nào
+Test-Path 'C:\QLBH'; Test-Path 'C:\ProgramData\QLBH'                  # False, False
+netstat -ano | findstr ":80 :443 :3307"                               # không còn cổng của QLBH</code></pre>
+
+<h3><span class="os ubu">UBUNTU</span> Gỡ toàn bộ</h3>
+<p>Dự án mặc định ở <code>/var/www/qlbh</code> (đường dẫn thật lưu trong <code>/etc/qlbh/app_dir</code>). Chạy bằng tài khoản có <code>sudo</code>, <strong>làm tuần tự</strong>.</p>
+<ol class="steps">
+<li><strong>Xem đường dẫn dự án và cơ sở dữ liệu của QLBH</strong> trước khi xóa:
+<pre><code>APP="$(cat /etc/qlbh/app_dir 2&gt;/dev/null || echo /var/www/qlbh)"; echo "Dự án: $APP"
+sudo mysql -e "SHOW DATABASES LIKE 'qlbh%'; SELECT user,host FROM mysql.user WHERE user LIKE 'qlbh%';"</code></pre>
+Ghi lại tên database và tài khoản hiện ra (thường là database <code>qlbh</code> và tài khoản <code>qlbh</code>).</li>
+<li><strong>Xóa các dịch vụ, trợ giúp, lịch nền, cấu hình web của QLBH:</strong>
+<pre><code># Dịch vụ trợ giúp (đổi IP, thư mục sao lưu, truy cập từ xa, khởi động lại, tắt máy, tắt màn hình)
+for s in qlbh-ip-change qlbh-backup-dir qlbh-remote-access qlbh-reboot qlbh-poweroff qlbh-screen-off; do
+  sudo systemctl stop "$s.service" 2&gt;/dev/null
+  sudo systemctl disable "$s.service" 2&gt;/dev/null
+  sudo rm -f "/etc/systemd/system/$s.service"
+done
+sudo systemctl daemon-reload
+
+# Chương trình trợ giúp, quyền sudo riêng, thư mục trạng thái
+sudo rm -f /usr/local/sbin/qlbh-*
+sudo rm -f /etc/sudoers.d/qlbh*
+sudo rm -rf /etc/qlbh /var/lib/qlbh
+
+# Lịch chạy nền và kiểm tra ổ đĩa
+sudo rm -f /etc/cron.d/qlbh-scheduler /etc/cron.d/qlbh-disk-health
+sudo systemctl reload cron
+
+# Trang web trong Nginx và chứng chỉ HTTPS nội bộ
+sudo rm -f /etc/nginx/sites-enabled/qlbh /etc/nginx/sites-available/qlbh
+sudo rm -rf /etc/ssl/qlbh
+sudo nginx -t &amp;&amp; sudo systemctl reload nginx
+
+# Máy xách tay: trả lại chế độ ngủ như ban đầu (chỉ nếu có file này)
+if [ -f /etc/systemd/logind.conf.d/qlbh-laptop.conf ]; then
+  sudo rm -f /etc/systemd/logind.conf.d/qlbh-laptop.conf
+  sudo systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target
+  sudo systemctl kill -s HUP systemd-logind
+fi
+
+# File mật khẩu database do script cài tạo
+sudo rm -f /root/qlbh-db-credentials.txt</code></pre></li>
+<li><strong>Camera AI (nếu đã cài):</strong> xem các container và image Docker rồi xóa những cái thuộc QLBH:
+<pre><code>sudo docker ps -a
+sudo docker images
+# Với từng container/image của QLBH (tên có qlbh, camera hoặc mediamtx):
+sudo docker rm -f &lt;ten-container&gt;
+sudo docker rmi &lt;ten-image&gt;</code></pre></li>
+<li><strong>Xóa cơ sở dữ liệu</strong> (không hoàn tác). Thay tên cho đúng với kết quả bước 1:
+<pre><code>sudo mysql -e "DROP DATABASE IF EXISTS qlbh; DROP USER IF EXISTS 'qlbh'@'localhost'; FLUSH PRIVILEGES;"</code></pre>
+Nếu bước 1 liệt kê thêm database khác bắt đầu bằng <code>qlbh</code>, xóa bằng <code>DROP DATABASE &lt;tên&gt;;</code>.</li>
+<li><strong>Xóa thư mục dự án</strong> (không hoàn tác; chắc chắn đã chép sao lưu ra ngoài):
+<pre><code>sudo rm -rf "$APP"</code></pre></li>
+<li><strong>Truy cập từ xa (nếu đã bật):</strong>
+<pre><code># Cloudflare Tunnel
+sudo cloudflared service uninstall
+sudo apt-get purge -y cloudflared
+sudo rm -f /etc/apt/sources.list.d/cloudflared.list
+
+# Tailscale
+sudo tailscale down
+sudo apt-get purge -y tailscale</code></pre>
+Nên xóa thêm thiết bị này trong trang quản trị Tailscale/Cloudflare.</li>
+<li><strong>Tường lửa (nếu dùng <code>ufw</code> và không còn trang web nào khác):</strong>
+<pre><code>sudo ufw delete allow 80/tcp
+sudo ufw delete allow 443/tcp</code></pre></li>
+<li><strong>IP tĩnh do QLBH cài (nếu có):</strong> làm bước này <strong>sau cùng</strong>, tốt nhất ngồi trực tiếp tại máy chủ vì địa chỉ IP sẽ đổi và kết nối SSH có thể bị ngắt.
+<pre><code># Máy dùng netplan
+sudo rm -f /etc/netplan/99-qlbh-static.yaml
+sudo netplan apply
+
+# Máy dùng NetworkManager: trả về nhận IP tự động
+nmcli con show
+sudo nmcli con mod "&lt;tên kết nối&gt;" ipv4.method auto ipv4.addresses "" ipv4.gateway ""
+sudo nmcli con up "&lt;tên kết nối&gt;"</code></pre></li>
+<li><strong>Gỡ phần mềm nền (tùy chọn, chỉ khi máy không dùng cho việc khác):</strong>
+<pre><code>sudo apt-get purge -y 'php8.4*' nginx mariadb-server smartmontools docker.io
+sudo apt-get autoremove -y
+sudo rm -f /usr/local/bin/composer</code></pre>
+<div class="warn"><p>Lệnh trên xóa <strong>toàn bộ</strong> MariaDB (kể cả database của phần mềm khác nếu có, trong <code>/var/lib/mysql</code>) và Nginx. Chỉ chạy khi chắc chắn. Node.js cài qua <code>apt</code> (<code>nodejs</code>) có thể gỡ bằng <code>sudo apt-get purge -y nodejs</code>.</p></div></li>
+<li><strong>Trả BIOS về như cũ</strong> nếu không muốn máy tự bật khi có điện nữa (mục 4.7).</li>
+</ol>
+<p>Kiểm tra đã sạch:</p>
+<pre><code>systemctl list-unit-files 'qlbh*' 'nginx*' --no-legend
+ls /usr/local/sbin | grep qlbh
+ls /etc/cron.d | grep qlbh
+ls /etc/sudoers.d | grep qlbh
+sudo ss -ltnp | grep -E ':(80|443|3306)\b'
+ls -d /var/www/qlbh /etc/qlbh /var/lib/qlbh /etc/ssl/qlbh 2&gt;&amp;1 | head</code></pre>
+<p>Kết quả mong đợi: không còn dòng nào chứa <code>qlbh</code>, các đường dẫn báo "No such file or directory".</p>
+
+<h3><span class="os all">CHUNG</span> Chỉ muốn cài lại từ đầu (không đổi máy)</h3>
+<p>Làm đúng phần <strong>Bước 0</strong> và gỡ như trên, khởi động lại máy, rồi cài mới theo mục 2. Sau khi cài, vào <strong>Cài đặt → Sao lưu &amp; khôi phục</strong> để khôi phục bản sao lưu đã giữ lại.</p>
+
+<!-- ============================ 8. PHỤ LỤC ============================ -->
+<h2 id="phuluc">8. Phụ lục: thành phần, đường dẫn, tên dịch vụ</h2>
+<div class="cols">
+<div class="card win">
+<h3><span class="os win">WINDOWS</span></h3>
+<div class="tablewrap"><table>
+<tbody>
+<tr><th>Thư mục dự án</th><td><code>C:\QLBH</code></td></tr>
+<tr><th>Gói offline</th><td><code>C:\QLBH\offline</code></td></tr>
+<tr><th>Cấu hình</th><td><code>C:\QLBH\.env</code></td></tr>
+<tr><th>Nhật ký</th><td><code>C:\QLBH\storage\logs</code></td></tr>
+<tr><th>Sao lưu (mặc định)</th><td><code>C:\QLBH\storage\app\backups</code></td></tr>
+<tr><th>Thành phần chạy</th><td><code>C:\ProgramData\QLBH\frankenphp</code>, <code>\mysql</code>, <code>\caddy</code>, <code>\composer</code>, <code>\bin</code>, <code>\inbox</code>, <code>\backup</code></td></tr>
+<tr><th>Service</th><td><code>QLBHMySQL</code> (cổng 3307, chỉ nghe 127.0.0.1)</td></tr>
+<tr><th>Tác vụ nền (SYSTEM)</th><td><code>QLBH FrankenPHP</code>, <code>QLBH Helper</code>, <code>QLBH Laravel Scheduler</code>, <code>QLBH Queue Worker</code>, <code>QLBH Camera Stack</code>, <code>QLBH Camera Intelligence</code>, <code>QLBH Manager</code> (nếu bật tự chạy)</td></tr>
+<tr><th>Tường lửa</th><td><code>QLBH Web &lt;cổng&gt;</code>, <code>QLBH port &lt;cổng&gt;</code> (chỉ mạng nội bộ)</td></tr>
+<tr><th>Chứng chỉ HTTPS</th><td>Do Caddy tạo, xuất ra <code>public\certs\rootCA.crt</code></td></tr>
+</tbody></table></div>
+</div>
+<div class="card ubu">
+<h3><span class="os ubu">UBUNTU</span></h3>
+<div class="tablewrap"><table>
+<tbody>
+<tr><th>Thư mục dự án</th><td><code>/var/www/qlbh</code></td></tr>
+<tr><th>Cấu hình</th><td><code>/var/www/qlbh/.env</code></td></tr>
+<tr><th>Nhật ký</th><td><code>storage/logs/laravel.log</code>, <code>/var/log/nginx/error.log</code></td></tr>
+<tr><th>Sao lưu (mặc định)</th><td><code>/var/www/qlbh/storage/app/backups</code></td></tr>
+<tr><th>Web</th><td><code>/etc/nginx/sites-available/qlbh</code> (+ liên kết trong <code>sites-enabled</code>)</td></tr>
+<tr><th>Chứng chỉ HTTPS</th><td><code>/etc/ssl/qlbh</code>; tải về điện thoại ở <code>/certs/rootCA.crt</code></td></tr>
+<tr><th>Lịch nền</th><td><code>/etc/cron.d/qlbh-scheduler</code>, <code>/etc/cron.d/qlbh-disk-health</code></td></tr>
+<tr><th>Trợ giúp hệ thống</th><td><code>/usr/local/sbin/qlbh-*</code>, <code>/etc/sudoers.d/qlbh*</code>, <code>/etc/qlbh</code>, <code>/var/lib/qlbh</code> (hộp thư <code>inbox</code>)</td></tr>
+<tr><th>Dịch vụ trợ giúp</th><td><code>qlbh-ip-change</code>, <code>qlbh-backup-dir</code>, <code>qlbh-remote-access</code>, <code>qlbh-reboot</code>, <code>qlbh-poweroff</code>, <code>qlbh-screen-off</code></td></tr>
+<tr><th>Database</th><td>MariaDB, cổng 3306; database <code>qlbh</code> (hoặc tên bắt đầu bằng <code>qlbh</code>); mật khẩu tự sinh ở <code>/root/qlbh-db-credentials.txt</code></td></tr>
+<tr><th>IP tĩnh (nếu đặt)</th><td><code>/etc/netplan/99-qlbh-static.yaml</code> hoặc cấu hình NetworkManager</td></tr>
+<tr><th>Máy xách tay</th><td><code>/etc/systemd/logind.conf.d/qlbh-laptop.conf</code></td></tr>
+</tbody></table></div>
+</div>
+</div>
+
+<div class="note"><p><strong>Tài liệu liên quan:</strong> <code>CAI-DAT-WINDOWS.md</code>, <code>CAI-DAT-UBUNTU.md</code>, <code>HUONG-DAN-MANAGER.md</code> (chi tiết thêm về QLBH Manager), <code>DANH-SACH-THANH-PHAN-CAI-DAT.md</code> và <code>DONG-GOI-PHAT-HANH.md</code> (dành cho máy phát hành, không gửi cho khách).</p></div>
+
+</main>
+<script>
+document.querySelectorAll('pre').forEach(function(pre){
+  var b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Chép';
+  b.addEventListener('click',function(){
+    var t=pre.querySelector('code').innerText;
+    var done=function(){b.textContent='Đã chép';setTimeout(function(){b.textContent='Chép'},1500)};
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done)}
+    else{var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();document.execCommand('copy');document.body.removeChild(a);done()}
+  });
+  pre.appendChild(b);
+});
+</script>
+</body>
+</html>

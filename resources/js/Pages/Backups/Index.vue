@@ -5,7 +5,6 @@ import {
     DatabaseBackup,
     Download,
     HardDrive,
-    Play,
     Trash2,
     ScanSearch,
     RotateCcw,
@@ -17,11 +16,13 @@ import {
     Cloud,
     Link2,
     ChevronDown,
+    CalendarClock,
+    Search,
+    CheckCircle2,
+    Info,
+    ArrowUpRight,
 } from 'lucide-vue-next'
 import AdminLayout from '@/Layouts/AdminLayout.vue'
-import PageHeader from '@/Components/UI/PageHeader.vue'
-import DataPanel from '@/Components/UI/DataPanel.vue'
-import ActionButton from '@/Components/UI/ActionButton.vue'
 import FloatingInput from '@/Components/UI/FloatingInput.vue'
 import FloatingSelect from '@/Components/UI/FloatingSelect.vue'
 import { useConfirm } from '@/Composables/useConfirm'
@@ -57,6 +58,8 @@ const scheduleForm = useForm({
     time: props.schedule.time || '02:00',
     weekday: Number(props.schedule.weekday ?? 1),
     monthday: Number(props.schedule.monthday ?? 1),
+    retention_enabled: Boolean(props.schedule.retention_enabled),
+    retention_days: Number(props.schedule.retention_days ?? 90),
 })
 
 const restoreForm = useForm({ mode: 'merge', conflict_policy: 'keep_current', confirmed: false, operation_id: null })
@@ -96,7 +99,16 @@ const selectedBackupNames = ref([])
 const backupMonths = computed(() => [...new Set(props.backups
     .map((backup) => String(backup.created_at || '').slice(0, 7))
     .filter((month) => /^\d{4}-\d{2}$/.test(month)))].sort().reverse())
-const filteredBackups = computed(() => props.backups.filter((backup) => !backupMonth.value || String(backup.created_at || '').startsWith(backupMonth.value)))
+const backupSearch = ref('')
+const showUpload = ref(false)
+const showDisks = ref(false)
+const filteredBackups = computed(() => {
+    const keyword = backupSearch.value.trim().toLowerCase()
+    return props.backups.filter((backup) =>
+        (!backupMonth.value || String(backup.created_at || '').startsWith(backupMonth.value))
+        && (!keyword || String(backup.name || '').toLowerCase().includes(keyword)))
+})
+const latestBackupName = computed(() => props.backups[0]?.name || null)
 const backupPageSize = 10
 const backupPageCount = computed(() => Math.max(1, Math.ceil(filteredBackups.value.length / backupPageSize)))
 const paginatedBackups = computed(() => filteredBackups.value.slice((backupPage.value - 1) * backupPageSize, backupPage.value * backupPageSize))
@@ -107,6 +119,8 @@ const scheduleDirty = computed(() =>
     || scheduleForm.time !== (props.schedule.time || '02:00')
     || Number(scheduleForm.weekday) !== Number(props.schedule.weekday ?? 1)
     || Number(scheduleForm.monthday) !== Number(props.schedule.monthday ?? 1)
+    || scheduleForm.retention_enabled !== Boolean(props.schedule.retention_enabled)
+    || Number(scheduleForm.retention_days) !== Number(props.schedule.retention_days ?? 90)
 )
 const restoreSortBy = ref('name')
 const restoreSortDirection = ref('asc')
@@ -171,7 +185,7 @@ const comparisonErrorDetails = computed(() => comparisonError.value
     ?.replace(/^(?:Đối chiếu thất bại|Kiểm tra tệp sao lưu thất bại|Tải hoặc đối chiếu bản sao lưu đám mây thất bại):\s*/i, '')
     || 'Không có thông tin chi tiết từ máy chủ.')
 
-watch(backupMonth, () => { backupPage.value = 1 })
+watch([backupMonth, backupSearch], () => { backupPage.value = 1 })
 watch(() => props.backups, (backups) => {
     const existingNames = new Set(backups.map((backup) => backup.name))
     selectedBackupNames.value = selectedBackupNames.value.filter((name) => existingNames.has(name))
@@ -473,6 +487,29 @@ const formatSize = (size) => size < 1024 * 1024
     ? `${(size / 1024).toFixed(1)} KB`
     : `${(size / (1024 * 1024)).toFixed(2)} MB`
 
+// Trạng thái cạnh tiêu đề: đang xử lý / còn thay đổi chưa sao lưu / không có gì mới.
+const statusInfo = computed(() => {
+    if (operationProgress.value.active) return { tone: 'blue', label: 'Đang xử lý', pulse: true }
+    if (props.schedule?.missed) return { tone: 'amber', label: 'Lịch sao lưu bị lỡ', pulse: true }
+    if (props.schedule?.pending_changes) return { tone: 'amber', label: 'Có thay đổi chưa sao lưu', pulse: true }
+    return { tone: 'emerald', label: 'Đã sao lưu, không có thay đổi mới', pulse: false }
+})
+const statusClass = (tone) => ({
+    blue: 'border-sky-200 bg-sky-50 text-sky-700',
+    amber: 'border-amber-200 bg-amber-50 text-amber-700',
+    emerald: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+}[tone])
+const statusDotClass = (tone) => ({ blue: 'bg-sky-500', amber: 'bg-amber-500', emerald: 'bg-emerald-500' }[tone])
+
+// Thanh dung lượng ổ đang lưu bản sao lưu.
+const diskUsedPercent = computed(() => {
+    const total = Number(props.location?.total_bytes || 0)
+    const free = props.location?.free_bytes
+    if (!total || free === null || free === undefined) return null
+    return Math.min(100, Math.max(0, Math.round((1 - Number(free) / total) * 1000) / 10))
+})
+const diskBarClass = computed(() => diskUsedPercent.value === null ? 'bg-slate-300' : diskUsedPercent.value >= 90 ? 'bg-red-500' : diskUsedPercent.value >= 75 ? 'bg-amber-500' : 'bg-emerald-500')
+
 // Dữ liệu options cho FloatingSelect
 const frequencyOptions = [
     { value: 'daily', label: 'Mỗi ngày' },
@@ -607,292 +644,366 @@ if (props.restore_preview) openRestorePreview(props.restore_preview)
             </div>
         </Teleport>
 
-        <!-- KHỐI QUẢN LÝ SAO LƯU TỔNG HỢP (GOM CHUNG THIẾT LẬP LỊCH VÀ SAO LƯU NGAY) -->
-        <DataPanel class="p-3.5 sm:p-4">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                <div class="flex items-center gap-3">
-                    <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-500/20">
-                        <HardDrive :size="20" />
-                    </div>
-                    <div>
-                        <h2 class="text-base font-bold text-slate-800">Quản lý sao lưu hệ thống</h2>
-                        <p class="text-xs text-slate-500">Tạo bản sao lưu thủ công hoặc thiết lập lịch tự động chạy qua Laravel Scheduler.</p>
-                    </div>
+        <!-- ===== GIAO DIỆN SAO LƯU & KHÔI PHỤC: một cột (cấu hình, rồi danh sách) ===== -->
+        <div class="space-y-4">
+
+            <!-- Thanh trạng thái (tiêu đề đã nằm ở thanh tiêu đề của modal nên không lặp lại) -->
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white px-4 py-3 shadow-sm">
+                <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <span class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium" :class="statusClass(statusInfo.tone)">
+                        <span class="h-1.5 w-1.5 rounded-full" :class="[statusDotClass(statusInfo.tone), statusInfo.pulse && 'animate-pulse']"></span>
+                        {{ statusInfo.label }}
+                    </span>
+                    <span class="inline-flex items-center gap-1 text-xs text-slate-500"><Clock :size="13" class="text-slate-400" /> Lần sao lưu gần nhất: <strong class="font-medium text-slate-700">{{ schedule.last_run || 'chưa có' }}</strong></span>
                 </div>
-                <div class="flex justify-end">
-                    <div v-if="schedule.last_run" class="flex items-center gap-1.5 text-xs font-medium text-slate-500 bg-white px-3 py-1.5 rounded-lg border border-slate-200/80 shadow-2xs">
-                        <Clock :size="14" class="text-slate-400" />
-                        <span>Lần chạy gần nhất: <strong class="text-slate-700">{{ schedule.last_run }}</strong></span>
-                    </div>
-                </div>
-                
-            </div>
-
-            <!-- Nơi lưu bản sao lưu: chọn ổ đĩa / thư mục -->
-            <div v-if="location" class="mt-4 rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4">
-                <div class="flex flex-wrap items-start justify-between gap-2">
-                    <div class="flex items-center gap-2">
-                        <HardDrive :size="16" class="text-slate-500" />
-                        <h3 class="text-sm font-bold text-slate-800">Nơi lưu bản sao lưu</h3>
-                    </div>
-                    <p class="text-xs text-slate-500">
-                        Đang lưu tại: <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-700">{{ location.path }}</code>
-                        <span v-if="location.free_bytes !== null"> · còn trống {{ formatDisk(location.free_bytes) }}<template v-if="location.total_bytes"> / {{ formatDisk(location.total_bytes) }}</template></span>
-                    </p>
-                </div>
-
-                <div v-if="location.error" class="mt-2.5 flex items-start gap-2 rounded-lg bg-red-50 p-2.5 text-xs font-medium text-red-700 ring-1 ring-red-200/80">
-                    <AlertTriangle :size="14" class="mt-0.5 shrink-0 text-red-500" />
-                    <span>{{ location.error }}</span>
-                </div>
-
-                <div v-if="location.disks?.length" class="mt-3">
-                    <p class="mb-1.5 text-xs font-semibold text-slate-600">Chọn ổ đĩa</p>
-                    <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                        <button
-                            v-for="disk in location.disks"
-                            :key="disk.mount"
-                            type="button"
-                            class="rounded-lg border px-3 py-2 text-left transition-colors"
-                            :class="locationForm.path === disk.suggested_path ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'"
-                            @click="pickDisk(disk)"
-                        >
-                            <div class="flex items-center justify-between gap-2">
-                                <span class="text-xs font-bold text-slate-800">{{ disk.label }}</span>
-                                <span v-if="disk.is_system" class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">Cùng ổ với website</span>
-                            </div>
-                            <p class="mt-0.5 text-[11px] text-slate-500">Còn trống {{ formatDisk(disk.free_bytes ?? 0) }} / {{ formatDisk(disk.total_bytes) }}</p>
-                            <p class="mt-0.5 truncate font-mono text-[11px] text-slate-400" :title="disk.suggested_path">{{ disk.suggested_path }}</p>
-                        </button>
-                    </div>
-                    <p class="mt-1.5 text-[11px] text-slate-400">Nên chọn ổ đĩa khác ổ chứa website: nếu ổ chính hỏng, bản sao lưu vẫn còn.</p>
-                </div>
-
-                <form class="mt-3" @submit.prevent="saveLocation">
-                    <label class="mb-1 block text-xs font-semibold text-slate-600" for="backup-location-path">Hoặc nhập đường dẫn thư mục</label>
-                    <div class="flex flex-wrap items-center gap-2">
-                        <input
-                            id="backup-location-path"
-                            v-model="locationForm.path"
-                            type="text"
-                            :placeholder="location.os === 'windows' ? 'D:\\QLBH-Backups' : '/mnt/data/qlbh-backups'"
-                            class="h-10 min-w-[16rem] flex-1 rounded-lg border border-slate-200 bg-white px-3 font-mono text-xs text-slate-800 focus:border-emerald-500 focus:ring-emerald-500"
-                            :disabled="locationForm.processing"
-                            autocomplete="off"
-                            spellcheck="false"
-                        >
-                        <button type="button" class="h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50" :disabled="locationChecking || locationForm.processing" @click="checkLocation">
-                            {{ locationChecking ? 'Đang kiểm tra...' : 'Kiểm tra' }}
-                        </button>
-                        <button v-if="!location.is_default || locationForm.path" type="button" class="h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50" :disabled="locationForm.processing" @click="useDefaultLocation">
-                            Dùng mặc định
-                        </button>
-                        <ActionButton type="submit" :disabled="locationForm.processing || !locationDirty" class="!bg-slate-900 hover:!bg-slate-800 !text-white h-10 px-5 font-semibold shadow-sm">
-                            Lưu nơi sao lưu
-                        </ActionButton>
-                    </div>
-                    <label class="mt-2 flex items-center gap-2 text-xs text-slate-600">
-                        <input v-model="locationForm.move_existing" type="checkbox" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
-                        Chuyển các bản sao lưu đang có sang nơi mới
-                    </label>
-                    <p v-if="locationCheck" class="mt-2 text-xs font-medium" :class="locationCheck.ok ? 'text-emerald-700' : 'text-red-600'">
-                        {{ locationCheck.message }}
-                        <template v-if="locationCheck.ok && locationCheck.free_bytes">Còn trống {{ formatDisk(locationCheck.free_bytes) }}.</template>
-                    </p>
-                    <p v-if="locationForm.errors.path" class="mt-2 text-xs font-medium text-red-600">{{ locationForm.errors.path }}</p>
-                    <p class="mt-2 text-[11px] text-slate-400">Để trống rồi lưu = dùng thư mục mặc định ({{ location.default_path }}). Ổ đĩa ngoài/USB phải được cắm sẵn khi sao lưu chạy.</p>
-                </form>
-            </div>
-
-            <!-- Form Lịch sao lưu tự động -->
-            <form class="mt-4" @submit.prevent="saveSchedule">
-                <div class="flex flex-wrap items-center gap-3">
-                    <ActionButton :disabled="scheduleForm.processing || operationProgress.active" class="!bg-emerald-600 hover:!bg-emerald-700 !text-white h-10 px-4 font-semibold shadow-sm transition-all shrink-0" @click="runBackup">
-                        <DatabaseBackup :size="17" /> Sao lưu ngay
-                    </ActionButton>
-                    <label class="relative inline-flex h-10 items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 cursor-pointer select-none">
-                        <input v-model="scheduleForm.enabled" type="checkbox" class="sr-only peer" :disabled="scheduleForm.processing">
-                        <span class="relative h-5 w-9 rounded-full bg-slate-300 transition-colors peer-checked:bg-emerald-600 after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-4"></span>
-                        <span class="text-xs font-semibold text-slate-700">Sao lưu tự động</span>
-                    </label>
-                    <template v-if="scheduleForm.enabled">
-                        <div class="w-40">
-                            <!-- Tần suất -->
-                            <FloatingSelect
-                                name="frequency"
-                                v-model="scheduleForm.frequency"
-                                label="Tần suất"
-                                :options="frequencyOptions"
-                                :disabled="scheduleForm.processing"
-                            />
-                        </div>
-                        <div class="w-40">
-                            <FloatingInput
-                                name="time"
-                                type="time"
-                                v-model="scheduleForm.time"
-                                label="Giờ chạy hàng ngày"
-                                required
-                                :disabled="scheduleForm.processing"
-                            />
-                        </div>
-                        <div v-if="scheduleForm.frequency === 'weekly'" class="w-40">
-                            <FloatingSelect
-                                name="weekday"
-                                v-model.number="scheduleForm.weekday"
-                                label="Ngày trong tuần"
-                                :options="weekdayOptions"
-                                :disabled="scheduleForm.processing"
-                            />
-                        </div>
-                        <div v-if="scheduleForm.frequency === 'monthly'" class="w-40">
-                            <FloatingSelect
-                                name="monthday"
-                                v-model.number="scheduleForm.monthday"
-                                label="Ngày trong tháng"
-                                :options="monthdayOptions"
-                                :disabled="scheduleForm.processing"
-                            />
-                        </div>
-                        <ActionButton type="submit" :disabled="scheduleForm.processing || !scheduleDirty" class="!bg-slate-900 hover:!bg-slate-800 !text-white h-10 px-5 font-semibold shadow-sm">
-                                <Play :size="15" /> Lưu cấu hình lịch
-                        </ActionButton>
-                    </template>
-                </div>
-            </form>
-
-            <div v-if="schedule.last_error" class="mt-3 flex items-start gap-2.5 rounded-xl bg-red-50 p-3 text-xs font-medium text-red-700 ring-1 ring-red-200/80">
-                <AlertTriangle :size="16" class="shrink-0 mt-0.5 text-red-500" />
-                <span>Lần sao lưu gần nhất gặp lỗi: {{ schedule.last_error }}</span>
-            </div>
-        </DataPanel>
-
-        <!-- Bản sao lưu trên đám mây (kết nối kho được thiết lập ở Cài đặt → Kho lưu trữ đám mây) -->
-        <DataPanel class="p-3.5 sm:p-4">
-            <button
-                type="button"
-                class="flex w-full items-center gap-3 text-left"
-                :aria-expanded="showCloudStorage"
-                aria-controls="cloud-backup-storage"
-                @click="showCloudStorage = !showCloudStorage"
-            >
-                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700 ring-1 ring-sky-600/15"><Cloud :size="20" /></span>
-                <span class="min-w-0 flex-1">
-                    <span class="flex items-center gap-2 text-base font-bold text-slate-800">Bản sao lưu trên đám mây <span v-if="props.cloud_connections.length" class="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">{{ props.cloud_connections.length }} kho</span></span>
-                    <span class="mt-0.5 block text-xs text-slate-500">Xem và khôi phục từ các kho đã kết nối.</span>
-                </span>
-                <ChevronDown :size="18" class="shrink-0 text-slate-500 transition-transform duration-200" :class="showCloudStorage && 'rotate-180'" />
-            </button>
-
-            <div v-if="showCloudStorage" id="cloud-backup-storage" class="mt-4 space-y-3 border-t border-slate-100 pt-4">
-                <div v-if="!props.cloud_connections.length" class="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-5 text-center">
-                    <p class="text-sm text-slate-600">Chưa kết nối kho đám mây nào.</p>
-                    <button type="button" class="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-sky-700 hover:text-sky-900" @click="emit('manage-cloud')"><Link2 :size="14" /> Kết nối Google Drive / OneDrive</button>
-                </div>
-                <template v-else>
-                    <div v-for="connection in props.cloud_connections" :key="connection.id" class="overflow-hidden rounded-xl border border-slate-200">
-                        <div class="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2.5">
-                            <div class="flex min-w-0 items-center gap-2 text-sm font-bold text-slate-800"><Cloud :size="15" class="shrink-0 text-sky-700" /><span class="truncate">{{ connection.name }}</span> <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">{{ connection.provider === 'google_drive' ? 'Google Drive' : 'OneDrive' }}</span></div>
-                            <span v-if="connection.error" class="text-[11px] text-red-600">{{ formatCloudError(connection.error, connection.provider) }}</span>
-                        </div>
-                        <div v-if="connection.backups?.length" class="max-h-56 space-y-1 overflow-y-auto border-t border-slate-100 bg-slate-50/60 p-2">
-                            <div v-for="backup in connection.backups" :key="backup.name" class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
-                                <div class="min-w-0"><p class="break-all text-xs font-semibold text-slate-700">{{ backup.name }}</p><p class="text-[10px] text-slate-500">{{ formatSize(backup.size) }}<span v-if="backup.created_at"> · {{ backup.created_at }}</span></p></div>
-                                <button type="button" class="shrink-0 rounded-lg bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100" :disabled="operationProgress.active" @click="inspectCloudBackup(connection, backup)"><ScanSearch :size="13" class="mr-1 inline" />Kiểm tra & khôi phục</button>
-                            </div>
-                        </div>
-                        <p v-else-if="!connection.error" class="border-t border-slate-100 px-3 py-2 text-xs text-slate-500">Chưa có bản sao lưu trên kho này.</p>
-                    </div>
-                    <button type="button" class="text-xs font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-900" @click="emit('manage-cloud')">Quản lý kết nối kho</button>
-                </template>
-            </div>
-        </DataPanel>
-
-        <!-- Danh sách các bản sao lưu -->
-        <DataPanel class="p-3.5 sm:p-4">
-            <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
-                <h2 class="text-base font-bold text-slate-800">Danh sách các bản sao lưu</h2>
-                <span class="text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">Tổng số: {{ backups.length }} tệp</span>
-            </div>
-
-            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap items-center gap-2">
-                    <label class="text-xs font-semibold text-slate-600">Lọc theo tháng
-                        <select v-model="backupMonth" class="ml-2 h-9 min-w-40 rounded-lg border-slate-300 py-1 pl-3 pr-8 text-xs focus:border-blue-500 focus:ring-blue-500">
-                            <option value="">Tất cả các tháng</option>
-                            <option v-for="month in backupMonths" :key="month" :value="month">Tháng {{ month.slice(5, 7) }}/{{ month.slice(0, 4) }}</option>
-                        </select>
-                    </label>
-                    <label v-if="paginatedBackups.length" class="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600">
-                        <input type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" :checked="currentPageSelected" @change="toggleCurrentPageSelection">
-                        Chọn trang này
-                    </label>
-                </div>
-                <button v-if="selectedBackupNames.length" type="button" class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-red-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-red-700 disabled:opacity-50" :disabled="operationProgress.active" @click="removeSelectedBackups">
-                    <Trash2 :size="14" /> Xóa {{ selectedBackupNames.length }} tệp đã chọn
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-700 active:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+                    :disabled="scheduleForm.processing || operationProgress.active"
+                    @click="runBackup"
+                >
+                    <DatabaseBackup :size="16" /> Sao lưu ngay
                 </button>
             </div>
 
-            <!-- Upload file ngoài -->
-            <form class="mb-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3 sm:p-3.5 transition-colors hover:border-emerald-400" @submit.prevent="inspectUploadedFile">
-                <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-                    <div class="flex-1">
-                        <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Khôi phục từ tệp sao lưu bên ngoài (.zip)</label>
-                        <input type="file" accept=".zip,application/zip" class="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-slate-700 file:shadow-sm file:ring-1 file:ring-slate-200 hover:file:bg-slate-100 cursor-pointer" @change="selectBackupFile">
-                        <span class="mt-1 block text-[11px] text-slate-500">{{ selectedFileName || 'Chọn tệp sao lưu chuẩn định dạng .zip từ máy tính (tối đa 512 MB).' }}</span>
-                    </div>
-                    <ActionButton type="submit" :disabled="!uploadForm.backup_file || uploadForm.processing" class="h-10 shrink-0 !bg-slate-800 hover:!bg-slate-900 !text-white px-4 text-xs font-semibold">
-                        <Upload :size="15" /> {{ uploadForm.processing ? 'Đang tải lên...' : 'Tải lên & Đối chiếu' }}
-                    </ActionButton>
-                </div>
-            </form>
+            <div v-if="schedule.last_error" class="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+                <AlertTriangle :size="16" class="mt-0.5 shrink-0 text-red-500" />
+                <span>Lần sao lưu gần nhất gặp lỗi: {{ schedule.last_error }}</span>
+            </div>
 
-            <!-- Table bản sao lưu -->
-            <div v-if="paginatedBackups.length" class="divide-y divide-slate-100 rounded-xl border border-slate-200/80 overflow-hidden bg-white">
-                <div v-for="backup in paginatedBackups" :key="backup.name" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 transition-colors hover:bg-slate-50/80">
-                    <div class="flex items-start gap-3">
-                        <input type="checkbox" class="mt-3 rounded border-slate-300 text-blue-600 focus:ring-blue-500" :checked="selectedBackupNames.includes(backup.name)" :aria-label="`Chọn ${backup.name}`" @change="toggleBackupSelection(backup.name)">
-                        <div class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-                            <FileArchive :size="18" />
+            <div class="space-y-4">
+
+                <!-- ===== Phần trên: lịch, nơi lưu, đám mây ===== -->
+                <aside class="space-y-4">
+
+                    <!-- Lịch sao lưu tự động -->
+                    <section class="rounded-xl border border-slate-200/90 bg-white p-4 shadow-sm">
+                        <div class="mb-3 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <div class="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"><CalendarClock :size="16" /></div>
+                                <div>
+                                    <h2 class="text-sm font-semibold text-slate-800">Lịch sao lưu tự động</h2>
+                                    <p class="text-[11px] text-slate-400">Chạy nền; chỉ sao lưu khi có thay đổi dữ liệu mới</p>
+                                </div>
+                            </div>
+                            <label class="relative inline-flex cursor-pointer items-center" title="Bật/tắt sao lưu tự động">
+                                <input v-model="scheduleForm.enabled" type="checkbox" class="peer sr-only" :disabled="scheduleForm.processing" aria-label="Bật sao lưu tự động">
+                                <span class="relative h-5 w-9 rounded-full bg-slate-300 transition-colors peer-checked:bg-emerald-600 after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-4"></span>
+                            </label>
                         </div>
-                        <div>
-                            <p class="font-bold text-sm text-slate-800 break-all">{{ backup.name }}</p>
-                            <p class="mt-0.5 text-xs font-medium text-slate-500 flex items-center gap-2">
-                                <span>{{ backup.created_at }}</span>
-                                <span>•</span>
-                                <span class="font-semibold text-slate-700">{{ formatSize(backup.size) }}</span>
-                            </p>
+
+                        <div class="grid grid-cols-2 gap-2.5 border-t border-slate-100 pt-3 transition-opacity" :class="!scheduleForm.enabled && 'pointer-events-none opacity-40'">
+                            <div>
+                                <label class="mb-1 block text-[11px] font-medium text-slate-500" for="bk-frequency">Tần suất</label>
+                                <select id="bk-frequency" v-model="scheduleForm.frequency" class="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 focus:border-emerald-500 focus:bg-white focus:ring-0">
+                                    <option v-for="option in frequencyOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="mb-1 block text-[11px] font-medium text-slate-500" for="bk-time">Giờ chạy</label>
+                                <input id="bk-time" v-model="scheduleForm.time" type="time" class="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 focus:border-emerald-500 focus:bg-white focus:ring-0">
+                            </div>
+                            <div v-if="scheduleForm.frequency === 'weekly'" class="col-span-2">
+                                <label class="mb-1 block text-[11px] font-medium text-slate-500" for="bk-weekday">Ngày trong tuần</label>
+                                <select id="bk-weekday" v-model.number="scheduleForm.weekday" class="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 focus:border-emerald-500 focus:bg-white focus:ring-0">
+                                    <option v-for="option in weekdayOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+                                </select>
+                            </div>
+                            <div v-if="scheduleForm.frequency === 'monthly'" class="col-span-2">
+                                <label class="mb-1 block text-[11px] font-medium text-slate-500" for="bk-monthday">Ngày trong tháng</label>
+                                <select id="bk-monthday" v-model.number="scheduleForm.monthday" class="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 focus:border-emerald-500 focus:bg-white focus:ring-0">
+                                    <option v-for="option in monthdayOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Tự xóa bản sao lưu quá cũ -->
+                        <div class="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                            <label class="flex cursor-pointer items-center justify-between gap-3">
+                                <span class="min-w-0">
+                                    <span class="block text-xs font-semibold text-slate-700">Tự động xóa bản sao lưu quá cũ</span>
+                                    <span class="block text-[11px] text-slate-400">Luôn giữ tối thiểu {{ schedule.retention_keep_min ?? 3 }} bản mới nhất</span>
+                                </span>
+                                <span class="relative inline-flex shrink-0 items-center">
+                                    <input v-model="scheduleForm.retention_enabled" type="checkbox" class="peer sr-only" :disabled="scheduleForm.processing" aria-label="Tự động xóa bản sao lưu quá cũ">
+                                    <span class="relative h-5 w-9 rounded-full bg-slate-300 transition-colors peer-checked:bg-emerald-600 after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-4"></span>
+                                </span>
+                            </label>
+                            <div v-if="scheduleForm.retention_enabled" class="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                                <span>Xóa bản sao lưu cũ hơn</span>
+                                <input v-model.number="scheduleForm.retention_days" type="number" min="1" max="3650" step="1" class="w-20 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-center text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:bg-white focus:ring-0" aria-label="Số ngày giữ bản sao lưu">
+                                <span>ngày</span>
+                                <span v-if="scheduleForm.errors.retention_days" class="w-full text-[11px] font-medium text-red-600">{{ scheduleForm.errors.retention_days }}</span>
+                            </div>
+                        </div>
+
+                        <p v-if="schedule.missed" class="mt-3 flex items-start gap-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-800">
+                            <AlertTriangle :size="13" class="mt-0.5 shrink-0" />
+                            <span>Lịch lúc <strong>{{ schedule.missed.scheduled_at }}</strong> bị lỡ vì hệ thống chưa hoạt động. Thanh thông báo ở cuối màn hình sẽ hỏi chạy bù.</span>
+                        </p>
+                        <p class="mt-3 flex items-start gap-1.5 rounded-lg px-2.5 py-2 text-[11px] leading-relaxed" :class="schedule.pending_changes ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'">
+                            <Info :size="13" class="mt-0.5 shrink-0" />
+                            <span v-if="schedule.pending_changes">Có thay đổi dữ liệu chưa được sao lưu. Đến giờ chạy, hệ thống sẽ sao lưu.</span>
+                            <span v-else>Chưa có thay đổi dữ liệu mới nên đến giờ chạy hệ thống sẽ <strong>bỏ qua</strong>, không tạo bản sao lưu trùng.<template v-if="schedule.last_skipped_at"> Lần bỏ qua gần nhất: {{ schedule.last_skipped_at }}.</template></span>
+                        </p>
+
+                        <div class="mt-3 flex items-center justify-between gap-2">
+                            <span v-if="scheduleDirty" class="flex items-center gap-1 text-[11px] font-medium text-amber-600"><Info :size="13" /> Có thay đổi chưa lưu</span>
+                            <span v-else class="flex items-center gap-1 text-[11px] font-medium text-emerald-600"><CheckCircle2 :size="13" /> Đã đồng bộ lịch chạy</span>
+                            <button type="button" class="rounded-lg px-3 py-1.5 text-xs font-semibold transition" :class="scheduleDirty && !scheduleForm.processing ? 'bg-emerald-600 text-white shadow-sm hover:bg-emerald-700' : 'cursor-not-allowed bg-slate-100 text-slate-400'" :disabled="scheduleForm.processing || !scheduleDirty" @click="saveSchedule">
+                                Lưu cấu hình
+                            </button>
+                        </div>
+                    </section>
+
+                    <!-- Nơi lưu trữ cục bộ -->
+                    <section v-if="location" class="space-y-3 rounded-xl border border-slate-200/90 bg-white p-4 shadow-sm">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <div class="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><HardDrive :size="16" /></div>
+                                <h2 class="text-sm font-semibold text-slate-800">Nơi lưu trữ cục bộ</h2>
+                            </div>
+                            <span v-if="location.is_default" class="inline-flex items-center gap-1 rounded-md border border-amber-200/80 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700" title="Nên chọn ổ đĩa khác ổ chứa website để an toàn hơn nếu ổ chính gặp sự cố.">
+                                <AlertTriangle :size="12" /> Cùng ổ với website
+                            </span>
+                        </div>
+
+                        <div v-if="location.error" class="flex items-start gap-2 rounded-lg bg-red-50 p-2.5 text-xs font-medium text-red-700 ring-1 ring-red-200/80">
+                            <AlertTriangle :size="14" class="mt-0.5 shrink-0 text-red-500" />
+                            <span>{{ location.error }}</span>
+                        </div>
+
+                        <div class="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3">
+                            <div class="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-xs">
+                                <span class="flex min-w-0 items-center gap-1.5 font-semibold text-slate-800"><span class="h-2 w-2 shrink-0 rounded-full" :class="diskBarClass"></span><span class="truncate font-mono" :title="location.path">{{ location.path }}</span></span>
+                                <span v-if="location.free_bytes !== null" class="font-medium text-slate-600">Còn trống <strong class="text-emerald-700">{{ formatDisk(location.free_bytes) }}</strong><template v-if="location.total_bytes"> / {{ formatDisk(location.total_bytes) }}</template></span>
+                            </div>
+                            <div v-if="diskUsedPercent !== null" class="h-2 w-full overflow-hidden rounded-full bg-slate-200/80">
+                                <div class="h-full rounded-full" :class="diskBarClass" :style="{ width: `${diskUsedPercent}%` }"></div>
+                            </div>
+                        </div>
+
+                        <div v-if="location.disks?.length">
+                            <button type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50" :class="showDisks && 'border-emerald-300 bg-emerald-50 text-emerald-700'" :aria-expanded="showDisks" @click="showDisks = !showDisks">
+                                <HardDrive :size="13" /> {{ showDisks ? 'Ẩn danh sách ổ đĩa' : 'Chọn ổ đĩa khác' }}
+                                <ChevronDown :size="13" class="transition-transform" :class="showDisks && 'rotate-180'" />
+                            </button>
+                            <div v-if="showDisks" class="mt-2 grid gap-2 sm:grid-cols-2">
+                                <button
+                                    v-for="disk in location.disks"
+                                    :key="disk.mount"
+                                    type="button"
+                                    class="rounded-lg border px-3 py-2 text-left transition-colors"
+                                    :class="locationForm.path === disk.suggested_path ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'"
+                                    @click="pickDisk(disk); showDisks = false"
+                                >
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="text-xs font-bold text-slate-800">{{ disk.label }}</span>
+                                        <span v-if="disk.is_system" class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">Cùng ổ web</span>
+                                    </div>
+                                    <p class="mt-0.5 text-[11px] text-slate-500">Còn trống {{ formatDisk(disk.free_bytes ?? 0) }} / {{ formatDisk(disk.total_bytes) }}</p>
+                                    <p class="mt-0.5 truncate font-mono text-[11px] text-slate-400" :title="disk.suggested_path">{{ disk.suggested_path }}</p>
+                                </button>
+                            </div>
+                        </div>
+
+                        <form @submit.prevent="saveLocation">
+                            <div class="mb-1 flex items-center justify-between">
+                                <label class="text-[11px] font-medium text-slate-500" for="backup-location-path">Đường dẫn thư mục lưu</label>
+                                <span v-if="locationCheck" class="text-[11px] font-medium" :class="locationCheck.ok ? 'text-emerald-600' : 'text-red-600'">{{ locationCheck.ok ? '✓ ' : '' }}{{ locationCheck.message }}<template v-if="locationCheck.ok && locationCheck.free_bytes"> Còn trống {{ formatDisk(locationCheck.free_bytes) }}.</template></span>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <input
+                                    id="backup-location-path"
+                                    v-model="locationForm.path"
+                                    type="text"
+                                    :placeholder="location.os === 'windows' ? 'D:\\QLBH-Backups' : '/mnt/data/qlbh-backups'"
+                                    class="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 font-mono text-xs text-slate-700 focus:border-emerald-500 focus:bg-white focus:ring-0"
+                                    :disabled="locationForm.processing"
+                                    autocomplete="off"
+                                    spellcheck="false"
+                                >
+                                <button type="button" class="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50" :disabled="locationChecking || locationForm.processing" @click="checkLocation">
+                                    {{ locationChecking ? 'Đang kiểm tra...' : 'Kiểm tra' }}
+                                </button>
+                                <button v-if="!location.is_default || locationForm.path" type="button" class="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50" title="Dùng thư mục mặc định" :disabled="locationForm.processing" @click="useDefaultLocation">
+                                    Mặc định
+                                </button>
+                            </div>
+                            <p v-if="locationForm.errors.path" class="mt-1.5 text-xs font-medium text-red-600">{{ locationForm.errors.path }}</p>
+                            <div class="mt-2.5 flex items-center justify-between gap-2">
+                                <label class="inline-flex cursor-pointer select-none items-center gap-2">
+                                    <input v-model="locationForm.move_existing" type="checkbox" class="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                                    <span class="text-xs text-slate-600">Chuyển tệp cũ sang nơi mới</span>
+                                </label>
+                                <button type="submit" class="shrink-0 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-50" :disabled="locationForm.processing || !locationDirty">
+                                    Lưu đường dẫn
+                                </button>
+                            </div>
+                            <p class="mt-2 text-[11px] text-slate-400">Để trống rồi lưu = dùng thư mục mặc định ({{ location.default_path }}). Ổ đĩa ngoài/USB phải được cắm sẵn khi sao lưu chạy.</p>
+                        </form>
+                    </section>
+
+                    <!-- Bản sao lưu đám mây -->
+                    <section class="rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-sm">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex min-w-0 items-center gap-2.5">
+                                <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-100 bg-sky-50 text-sky-600"><Cloud :size="16" /></div>
+                                <div class="min-w-0">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <h2 class="truncate text-xs font-semibold text-slate-800">Bản sao lưu đám mây</h2>
+                                        <span v-if="props.cloud_connections.length" class="rounded border border-sky-200 bg-sky-50 px-1.5 text-[10px] font-medium text-sky-700">{{ props.cloud_connections.length }} kho</span>
+                                    </div>
+                                    <p class="truncate text-[11px] text-slate-500">Tự động đẩy bản sao lưu lên kho đã kết nối</p>
+                                </div>
+                            </div>
+                            <button type="button" class="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-sky-700" :class="showCloudStorage && 'border-sky-200 bg-sky-50 text-sky-700'" :aria-expanded="showCloudStorage" aria-controls="cloud-backup-storage" @click="showCloudStorage = !showCloudStorage">
+                                {{ showCloudStorage ? 'Ẩn kho đám mây' : 'Xem kho đám mây' }}
+                                <ChevronDown :size="14" class="transition-transform" :class="showCloudStorage && 'rotate-180'" />
+                            </button>
+                        </div>
+
+                        <div v-if="showCloudStorage" id="cloud-backup-storage" class="mt-3 space-y-3 border-t border-slate-100 pt-3">
+                            <div v-if="!props.cloud_connections.length" class="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-5 text-center">
+                                <p class="text-sm text-slate-600">Chưa kết nối kho đám mây nào.</p>
+                                <button type="button" class="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-sky-700 hover:text-sky-900" @click="emit('manage-cloud')"><Link2 :size="14" /> Kết nối Google Drive / OneDrive</button>
+                            </div>
+                            <template v-else>
+                                <div v-for="connection in props.cloud_connections" :key="connection.id" class="overflow-hidden rounded-xl border border-slate-200">
+                                    <div class="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2.5">
+                                        <div class="flex min-w-0 items-center gap-2 text-sm font-bold text-slate-800"><Cloud :size="15" class="shrink-0 text-sky-700" /><span class="truncate">{{ connection.name }}</span> <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">{{ connection.provider === 'google_drive' ? 'Google Drive' : 'OneDrive' }}</span></div>
+                                        <span v-if="connection.error" class="text-[11px] text-red-600">{{ formatCloudError(connection.error, connection.provider) }}</span>
+                                    </div>
+                                    <div v-if="connection.backups?.length" class="max-h-56 space-y-1 overflow-y-auto border-t border-slate-100 bg-slate-50/60 p-2">
+                                        <div v-for="backup in connection.backups" :key="backup.name" class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
+                                            <div class="min-w-0"><p class="break-all text-xs font-semibold text-slate-700">{{ backup.name }}</p><p class="text-[10px] text-slate-500">{{ formatSize(backup.size) }}<span v-if="backup.created_at"> · {{ backup.created_at }}</span></p></div>
+                                            <button type="button" class="shrink-0 rounded-lg bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100" :disabled="operationProgress.active" @click="inspectCloudBackup(connection, backup)"><ScanSearch :size="13" class="mr-1 inline" />Kiểm tra &amp; khôi phục</button>
+                                        </div>
+                                    </div>
+                                    <p v-else-if="!connection.error" class="border-t border-slate-100 px-3 py-2 text-xs text-slate-500">Chưa có bản sao lưu trên kho này.</p>
+                                </div>
+                                <button type="button" class="inline-flex items-center gap-1 text-xs font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-900" @click="emit('manage-cloud')">Quản lý kết nối kho <ArrowUpRight :size="13" /></button>
+                            </template>
+                        </div>
+                    </section>
+                </aside>
+
+                <!-- ===== Phần dưới: danh sách bản sao lưu ===== -->
+                <main class="flex min-h-0 flex-col rounded-xl border border-slate-200/90 bg-white p-4 shadow-sm sm:p-5">
+
+                    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 pb-3">
+                        <div class="flex items-center gap-2">
+                            <h2 class="text-sm font-bold text-slate-800 sm:text-base">Danh sách bản sao lưu</h2>
+                            <span class="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{{ filteredBackups.length }} tệp</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button v-if="selectedBackupNames.length" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-600 transition-all hover:bg-rose-600 hover:text-white disabled:opacity-50" :disabled="operationProgress.active" @click="removeSelectedBackups">
+                                <Trash2 :size="14" /> Xóa đã chọn ({{ selectedBackupNames.length }})
+                            </button>
+                            <button type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-amber-200/90 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-100" @click="showUpload = !showUpload">
+                                <Upload :size="14" /> Khôi phục từ tệp .ZIP
+                            </button>
                         </div>
                     </div>
-                    <div class="flex items-center gap-1.5 self-end sm:self-auto shrink-0">
-                        <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/50 px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors" @click="inspectBackup(backup)">
-                            <ScanSearch :size="14" /> Kiểm tra & Khôi phục
-                        </button>
-                        <a :href="backupRoute('download', backup.name)" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors">
-                            <Download :size="14" /> Tải về
-                        </a>
-                        <button type="button" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-200 bg-red-50/50 px-2.5 text-xs font-semibold text-red-600 hover:bg-red-100 transition-colors" @click="removeBackup(backup)">
-                            <Trash2 :size="14" /> Xóa
-                        </button>
+
+                    <!-- Khôi phục từ tệp .zip bên ngoài (mặc định ẩn) -->
+                    <form v-if="showUpload" class="mt-3 shrink-0 rounded-xl border border-dashed border-amber-300 bg-amber-50/60 p-3.5" @submit.prevent="inspectUploadedFile">
+                        <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                            <div class="flex items-center gap-3">
+                                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700"><FileArchive :size="18" /></div>
+                                <div class="min-w-0">
+                                    <div class="text-xs font-bold text-slate-800">Khôi phục từ tệp sao lưu bên ngoài (.ZIP)</div>
+                                    <div class="mt-0.5 break-all text-[11px] text-slate-500">{{ selectedFileName || 'Chọn tệp sao lưu chuẩn định dạng .zip từ máy tính (tối đa 512 MB).' }}</div>
+                                </div>
+                            </div>
+                            <div class="flex shrink-0 items-center gap-2">
+                                <label class="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50">
+                                    Chọn tệp
+                                    <input type="file" accept=".zip,application/zip" class="hidden" @change="selectBackupFile">
+                                </label>
+                                <button type="submit" class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors" :class="uploadForm.backup_file && !uploadForm.processing ? 'bg-amber-600 text-white hover:bg-amber-700' : 'cursor-not-allowed bg-slate-200 text-slate-400'" :disabled="!uploadForm.backup_file || uploadForm.processing">
+                                    <ScanSearch :size="14" /> {{ uploadForm.processing ? 'Đang tải lên...' : 'Tải lên &amp; Đối chiếu' }}
+                                </button>
+                                <button type="button" class="rounded-lg p-1.5 text-slate-400 hover:text-slate-600" aria-label="Đóng" @click="showUpload = false"><X :size="16" /></button>
+                            </div>
+                        </div>
+                    </form>
+
+                    <!-- Chọn tất cả, tìm kiếm, lọc tháng -->
+                    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 py-2.5">
+                        <div class="flex min-w-[200px] flex-1 items-center gap-2">
+                            <label v-if="paginatedBackups.length" class="inline-flex cursor-pointer select-none items-center gap-2 pl-1 text-xs text-slate-600">
+                                <input type="checkbox" class="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" :checked="currentPageSelected" @change="toggleCurrentPageSelection">
+                                <span>Chọn tất cả</span>
+                            </label>
+                            <span class="text-slate-200">|</span>
+                            <div class="relative max-w-xs flex-1">
+                                <Search :size="14" class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                                <input v-model="backupSearch" type="text" placeholder="Tìm tên bản sao lưu..." class="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 text-xs focus:border-emerald-500 focus:bg-white focus:ring-0">
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="hidden text-xs text-slate-500 sm:inline">Tháng:</span>
+                            <select v-model="backupMonth" class="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-emerald-500 focus:ring-0">
+                                <option value="">Tất cả các tháng</option>
+                                <option v-for="month in backupMonths" :key="month" :value="month">Tháng {{ month.slice(5, 7) }}/{{ month.slice(0, 4) }}</option>
+                            </select>
+                        </div>
                     </div>
-                </div>
-            </div>
-            <div v-else class="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 py-8 text-center">
-                <DatabaseBackup class="mx-auto text-slate-300 mb-2" :size="32" />
-                <p class="text-sm font-semibold text-slate-600">{{ backups.length ? 'Không có bản sao lưu trong tháng này' : 'Chưa có bản sao lưu nào' }}</p>
-                <p v-if="!backups.length" class="text-xs text-slate-400 mt-1">Bấm nút "Sao lưu ngay" ở trên để khởi tạo bản sao lưu đầu tiên.</p>
-            </div>
 
-            <div v-if="filteredBackups.length > backupPageSize" class="mt-3 flex flex-wrap items-center justify-between gap-2">
-                <p class="text-xs text-slate-500">Trang {{ backupPage }} / {{ backupPageCount }} · {{ filteredBackups.length }} tệp</p>
-                <div class="flex items-center gap-2">
-                    <button type="button" class="h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40" :disabled="backupPage <= 1" @click="backupPage -= 1">Trước</button>
-                    <button type="button" class="h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40" :disabled="backupPage >= backupPageCount" @click="backupPage += 1">Tiếp</button>
-                </div>
-            </div>
+                    <!-- Danh sách (cuộn riêng trong cột phải) -->
+                    <div class="mt-1 max-h-[46dvh] min-h-0 space-y-1.5 overflow-y-auto pr-1">
+                        <div
+                            v-for="backup in paginatedBackups"
+                            :key="backup.name"
+                            class="group flex flex-col justify-between gap-2.5 rounded-xl border p-2.5 transition-all sm:flex-row sm:items-center"
+                            :class="selectedBackupNames.includes(backup.name) ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200/70 bg-white hover:border-slate-300 hover:bg-slate-50/60'"
+                        >
+                            <div class="flex min-w-0 items-center gap-3">
+                                <input type="checkbox" class="h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" :checked="selectedBackupNames.includes(backup.name)" :aria-label="`Chọn ${backup.name}`" @change="toggleBackupSelection(backup.name)">
+                                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50 text-amber-600"><FileArchive :size="18" /></div>
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="truncate font-mono text-xs font-semibold text-slate-800 sm:text-[13px]" :title="backup.name">{{ backup.name }}</span>
+                                        <span v-if="backup.name === latestBackupName" class="rounded bg-emerald-100 px-1.5 text-[10px] font-semibold text-emerald-700">Mới nhất</span>
+                                    </div>
+                                    <div class="mt-0.5 flex items-center gap-2 text-[11px] text-slate-500">
+                                        <span>{{ backup.created_at }}</span><span>•</span><span class="font-medium text-slate-600">{{ formatSize(backup.size) }}</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="flex shrink-0 items-center gap-1.5 self-end pl-7 sm:self-center sm:pl-0">
+                                <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-amber-200/80 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-700 transition-colors hover:border-amber-600 hover:bg-amber-600 hover:text-white" @click="inspectBackup(backup)">
+                                    <ScanSearch :size="14" /> <span>Kiểm tra &amp; Khôi phục</span>
+                                </button>
+                                <a :href="backupRoute('download', backup.name)" title="Tải về máy tính" class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100">
+                                    <Download :size="14" /> <span class="hidden md:inline">Tải về</span>
+                                </a>
+                                <button type="button" title="Xóa bản sao lưu" class="inline-flex items-center gap-1 rounded-lg border border-rose-200/80 bg-white px-2 py-1.5 text-xs font-medium text-rose-600 transition-colors hover:border-rose-600 hover:bg-rose-600 hover:text-white" @click="removeBackup(backup)">
+                                    <Trash2 :size="14" /> <span class="hidden xl:inline">Xóa</span>
+                                </button>
+                            </div>
+                        </div>
 
-            <p class="mt-3 text-[11px] text-slate-400">Tệp sao lưu gốc được lưu trữ tại thư mục <code class="rounded bg-slate-100 px-1 py-0.5 text-slate-600 font-mono">{{ location?.path || 'storage/app/backups' }}</code>.</p>
-        </DataPanel>
+                        <div v-if="!paginatedBackups.length" class="flex flex-col items-center justify-center py-12 text-center text-slate-400">
+                            <DatabaseBackup class="mb-2 text-slate-300" :size="36" />
+                            <p class="text-sm font-medium text-slate-600">{{ backups.length ? 'Không tìm thấy bản sao lưu phù hợp' : 'Chưa có bản sao lưu nào' }}</p>
+                            <p class="mt-0.5 text-xs">{{ backups.length ? 'Thử đổi bộ lọc tháng hoặc từ khóa tìm kiếm' : 'Bấm "Sao lưu ngay" để tạo bản sao lưu đầu tiên.' }}</p>
+                        </div>
+                    </div>
+
+                    <div v-if="filteredBackups.length > backupPageSize" class="mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                        <p class="text-xs text-slate-500">Trang {{ backupPage }} / {{ backupPageCount }} · {{ filteredBackups.length }} tệp</p>
+                        <div class="flex items-center gap-2">
+                            <button type="button" class="h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40" :disabled="backupPage <= 1" @click="backupPage -= 1">Trước</button>
+                            <button type="button" class="h-8 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40" :disabled="backupPage >= backupPageCount" @click="backupPage += 1">Tiếp</button>
+                        </div>
+                    </div>
+
+                    <p class="mt-2 shrink-0 text-[11px] text-slate-400">Tệp sao lưu gốc nằm trong <code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-600">{{ location?.path || 'storage/app/backups' }}</code>.</p>
+                </main>
+            </div>
+        </div>
 
         <!-- Modal Đối chiếu & Khôi phục -->
         <Teleport to="body">

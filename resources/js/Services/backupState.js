@@ -69,6 +69,7 @@ export const startBackupStatePolling = () => {
     window.addEventListener('focus', onVisible)
     offLive = onLiveChange(['settings', 'backups'], () => { setTimeout(pollBackupState, 400) })
     schedule()
+    pollBackupState() // hỏi ngay một lần để kịp hiện thông báo lịch sao lưu bị lỡ khi vừa mở web
 }
 
 export const stopBackupStatePolling = () => {

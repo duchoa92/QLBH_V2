@@ -12,6 +12,8 @@ class BackupService
     public function create(?callable $progress = null): string
     {
         $progress ??= static fn (int $percent, string $message) => null;
+        // Dấu dữ liệu lấy lúc BẮT ĐẦU: thay đổi xảy ra trong lúc sao lưu vẫn được tính là "chưa sao lưu".
+        $changeMarker = \App\Support\BackupChanges::currentMarker();
         $directory = \App\Support\BackupLocation::directory();
         if (\App\Support\BackupLocation::customDirectory() !== null) {
             \App\Support\BackupLocation::heal($directory); // thư mục tự chọn bị mất sau khi chuyển máy/cài lại: tự tạo lại
@@ -21,6 +23,8 @@ class BackupService
         $stamp = now()->format('Y-m-d_H-i-s-u');
         $working = $directory.DIRECTORY_SEPARATOR.'.backup-'.$stamp.'-'.uniqid();
         File::ensureDirectoryExists($working);
+        $archivePath = null;
+        $completed = false;
 
         try {
             $databaseFile = $working.DIRECTORY_SEPARATOR.'database.sql';
@@ -109,9 +113,26 @@ class BackupService
                 throw new RuntimeException('Manifest của bản sao lưu không hợp lệ.');
             }
             $progress(100, 'Bản sao lưu đã tạo và vượt qua kiểm tra tính toàn vẹn.');
+            \App\Support\BackupChanges::remember($changeMarker);
+            $completed = true;
+            \App\Models\Setting::set('backup_last_created_at', now()->toDateTimeString());
+            // Tự xóa bản sao lưu cục bộ quá cũ theo cài đặt (không bao giờ làm hỏng bản sao lưu vừa tạo xong).
+            try {
+                \App\Support\BackupRetention::apply($archivePath);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
 
             return $archivePath;
         } finally {
+            // Hủy/lỗi giữa chừng: không để lại tệp ZIP dở dang.
+            if (! $completed) {
+                if (isset($zip) && $zip instanceof ZipArchive) {
+                    @$zip->unchangeAll();
+                    @$zip->close();
+                }
+                if ($archivePath !== null && is_file($archivePath)) File::delete($archivePath);
+            }
             File::deleteDirectory($working);
         }
     }

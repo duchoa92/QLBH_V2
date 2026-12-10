@@ -730,7 +730,7 @@ defineExpose({ start, close })
         <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11V7.5A4.5 4.5 0 0 1 7.5 3h9A4.5 4.5 0 0 1 21 7.5V11M3 13v3.5A4.5 4.5 0 0 0 7.5 21h9a4.5 4.5 0 0 0 4.5-4.5V13" stroke="currentColor" /><path d="M3 12h18" stroke="currentColor" /></svg>
     </button>
     <Teleport to="body">
-        <div v-if="open" class="fixed inset-0 z-[1200] flex items-center justify-center overflow-y-auto bg-black/70 p-3 sm:p-4" @click.self="close">
+        <div v-if="open" class="fixed inset-0 z-[10100] flex items-center justify-center overflow-y-auto bg-black/70 p-3 sm:p-4" @click.self="close">
             <section class="my-auto max-h-[calc(100dvh-1.5rem)] w-full max-w-xl overflow-y-auto rounded-xl bg-white shadow-2xl sm:max-h-[calc(100dvh-2rem)]">
                 <header class="flex items-center justify-between border-b px-4 py-3">
                     <h2 class="font-semibold text-slate-800">Quét mã sản phẩm</h2>
@@ -793,7 +793,7 @@ defineExpose({ start, close })
         </div>
     </Teleport>
     <Teleport to="body">
-        <div v-if="open && cameraSourcePickerOpen" class="fixed inset-0 z-[1300] flex items-center justify-center bg-black/45 p-4" @click.self="cameraSourcePickerOpen = false">
+        <div v-if="open && cameraSourcePickerOpen" class="fixed inset-0 z-[10200] flex items-center justify-center bg-black/45 p-4" @click.self="cameraSourcePickerOpen = false">
             <section class="w-full max-w-sm rounded-xl bg-white p-4 shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="camera-source-title">
                 <div class="mb-3 flex items-center justify-between">
                     <h3 id="camera-source-title" class="font-semibold text-slate-800">Chọn nguồn camera</h3>

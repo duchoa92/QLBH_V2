@@ -22,6 +22,7 @@ import { globalSearchDialogOpen } from '@/Stores/globalSearch'
 import NotificationBell from '@/Components/NotificationBell.vue'
 import WorkShiftAutoOpen from '@/Components/WorkShiftAutoOpen.vue'
 import NoticeBanner from '@/Components/NoticeBanner.vue'
+import BackupCatchUpDock from '@/Components/BackupCatchUpDock.vue'
 import { openModal } from '@/Stores/modal'
 import { startBackupStatePolling, stopBackupStatePolling } from '@/Services/backupState'
 import { prepareOpenPos } from '@/utils/pos'
@@ -311,4 +312,5 @@ onBeforeUnmount(() => {
 <ConfirmBox />
 <GlobalSearchDialog />
 <WorkShiftAutoOpen />
+<BackupCatchUpDock />
 </template>

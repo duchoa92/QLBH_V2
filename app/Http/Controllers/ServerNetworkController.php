@@ -204,11 +204,22 @@ class ServerNetworkController extends Controller
      * Khởi động lại / tắt máy chủ (bắt buộc nhập lại mật khẩu) hoặc chỉ tắt màn hình máy chủ (không cần mật khẩu:
      * không mất dữ liệu, màn hình tự sáng lại khi chạm chuột hoặc bàn phím trên máy chủ).
      */
+    /** Hộp tắt máy hỏi: có thay đổi dữ liệu chưa sao lưu không, và người dùng có quyền sao lưu không. */
+    public function powerBackupStatus(Request $request): JsonResponse
+    {
+        return response()->json([
+            'pending' => \App\Support\BackupChanges::hasPending(),
+            'can_backup' => (bool) $request->user()->can('backups.manage'),
+            'last_run' => setting('backup_last_run'),
+        ])->header('Cache-Control', 'no-store, private');
+    }
+
     public function power(Request $request): JsonResponse
     {
         $data = $request->validate([
             'action' => ['required', 'in:restart,shutdown,screen_off'],
             'password' => ['required_unless:action,screen_off', 'nullable', 'string'],
+            'check_only' => ['sometimes', 'boolean'],
         ], ['password.required_unless' => 'Nhập mật khẩu của bạn để xác nhận.']);
 
         if ($data['action'] !== 'screen_off' && ! Hash::check((string) $data['password'], (string) $request->user()->password)) {
@@ -217,6 +228,10 @@ class ServerNetworkController extends Controller
         $support = ServerNetwork::support();
         if (! $support['supported']) {
             return response()->json(['message' => $support['message']], 422);
+        }
+        // Chỉ kiểm tra mật khẩu và khả năng điều khiển máy chủ (hộp tắt máy dùng trước khi sao lưu, để không sao lưu xong mới báo sai mật khẩu).
+        if (! empty($data['check_only'])) {
+            return response()->json(['ok' => true]);
         }
         if (! ServerNetwork::power($data['action'])) {
             return response()->json(['message' => 'Không gửi được yêu cầu tới máy chủ. '.ServerNetwork::helperHint()], 500);

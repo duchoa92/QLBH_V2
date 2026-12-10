@@ -120,6 +120,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/settings/network/remote-access', [ServerNetworkController::class, 'remoteAccessApply'])->middleware('permission:settings.edit')->name('settings.network.remote-access.apply');
     Route::post('/settings/network/check', [ServerNetworkController::class, 'check'])->middleware('permission:settings.edit')->name('settings.network.check');
     Route::post('/settings/network/apply', [ServerNetworkController::class, 'apply'])->middleware('permission:settings.edit')->name('settings.network.apply');
+    Route::get('/settings/network/power/backup-status', [ServerNetworkController::class, 'powerBackupStatus'])->middleware('permission:settings.edit')->name('settings.network.power.backupStatus');
     Route::post('/settings/network/power', [ServerNetworkController::class, 'power'])->middleware('permission:settings.edit')->name('settings.network.power');
     Route::get('/settings/network/status', [ServerNetworkController::class, 'status'])->middleware('permission:settings.edit')->name('settings.network.status');
     Route::get('/settings/system-cleanup/scan', [SystemCleanupController::class, 'scan'])->middleware('permission:settings.edit')->name('settings.cleanup.scan');
@@ -137,6 +138,8 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/backups/location/check', [BackupController::class, 'checkLocation'])->middleware('permission:backups.manage')->name('backups.location.check');
     Route::put('/backups/location', [BackupController::class, 'updateLocation'])->middleware('permission:backups.manage')->name('backups.location');
     Route::get('/backups/state', [BackupController::class, 'liveState'])->middleware('permission:backups.manage')->name('backups.state');
+    Route::post('/backups/progress/{operation}/cancel', [BackupController::class, 'cancel'])->middleware('permission:backups.manage')->name('backups.progress.cancel');
+    Route::post('/backups/missed/dismiss', [BackupController::class, 'dismissMissed'])->middleware('permission:backups.manage')->name('backups.missed.dismiss');
     Route::get('/backups/progress/{operation}', [BackupController::class, 'progress'])->middleware('permission:backups.manage')->name('backups.progress');
     Route::post('/backups/{backup}/inspect', [BackupController::class, 'inspect'])->middleware('permission:backups.manage')->name('backups.inspect');
     Route::post('/backups/{backup}/restore', [BackupController::class, 'restore'])->middleware('permission:backups.manage')->name('backups.restore');

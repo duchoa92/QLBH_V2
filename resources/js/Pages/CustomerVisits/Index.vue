@@ -76,13 +76,19 @@ const updateAddress = params => {
     const search = new URLSearchParams(params).toString()
     window.history.replaceState({}, '', `${window.location.pathname}${search ? `?${search}` : ''}`)
 }
+// Thao tác của người dùng (đổi bộ lọc, chuyển trang) luôn được chạy ngay và hủy yêu cầu đang chờ; còn tự cập nhật
+// định kỳ thì bỏ qua nếu đang có yêu cầu khác, tránh dồn yêu cầu và tránh ghi đè kết quả bộ lọc vừa chọn.
+let activeRequest = null
 const fetchDashboard = async (next = filters.value, { updateUrl = false } = {}) => {
-    if (document.hidden && !updateUrl) return
+    if (!updateUrl && (document.hidden || activeRequest)) return
     const params = requestParams(next)
     const sequence = ++requestSequence
     if (updateUrl) updateAddress(params)
+    activeRequest?.abort()
+    const controller = new AbortController()
+    activeRequest = controller
     try {
-        const { data } = await api.get('/api/customer-visits/dashboard', { params })
+        const { data } = await api.get('/api/customer-visits/dashboard', { params, signal: controller.signal })
         if (sequence !== requestSequence) return
         applyDashboard(data)
         dateFrom.value = data.filters?.date_from || dateFrom.value
@@ -90,7 +96,9 @@ const fetchDashboard = async (next = filters.value, { updateUrl = false } = {}) 
         lastUpdated.value = new Date()
     } catch (error) {
         // Keep the last successful state visible if the network hiccups.
-        console.warn('Không thể cập nhật thống kê lượt khách.', error)
+        if (error?.code !== 'ERR_CANCELED' && error?.name !== 'CanceledError') console.warn('Không thể cập nhật thống kê lượt khách.', error)
+    } finally {
+        if (activeRequest === controller) activeRequest = null
     }
 }
 const scheduleRefresh = () => {
@@ -101,7 +109,7 @@ const onVisibilityChange = () => { if (!document.hidden) fetchDashboard() }
 onMounted(() => {
     // Keep new camera events feeling live without navigating/recreating the
     // video stream. Hidden tabs do not request because fetchDashboard exits.
-    pollTimer = setInterval(() => fetchDashboard(), 2000)
+    pollTimer = setInterval(() => fetchDashboard(), 5000)
     document.addEventListener('visibilitychange', onVisibilityChange)
 })
 onBeforeUnmount(() => {
@@ -218,6 +226,8 @@ const go = (changes = {}) => {
         params.date_from = changes.date_from ?? dateFrom.value
         params.date_to = changes.date_to ?? dateTo.value
     }
+    // Cập nhật nút đang chọn ngay lập tức (không chờ máy chủ trả lời) để lần bấm nào cũng có phản hồi và lần tự cập nhật kế tiếp dùng đúng bộ lọc mới.
+    filters.value = { ...filters.value, ...params }
     return fetchDashboard(params, { updateUrl: true })
 }
 const setRange = value => go({ range: value, page: undefined })

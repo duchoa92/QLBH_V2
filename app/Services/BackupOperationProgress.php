@@ -37,6 +37,26 @@ class BackupOperationProgress
         ], JSON_THROW_ON_ERROR), true);
     }
 
+    /** Người dùng bấm Hủy: ghi cờ, tiến trình đang chạy sẽ thấy cờ ở lần báo tiến độ kế tiếp và dừng. */
+    public function requestCancel(int $userId, string $id): void
+    {
+        if (! preg_match('/^[a-f0-9-]{36}$/i', $id)) return;
+        $directory = storage_path('app/backup-progress');
+        File::ensureDirectoryExists($directory);
+        File::put($this->cancelPath($directory, $userId, $id), '1');
+    }
+
+    public function cancelRequested(int $userId, string $id): bool
+    {
+        if (! preg_match('/^[a-f0-9-]{36}$/i', $id)) return false;
+        return is_file($this->cancelPath(storage_path('app/backup-progress'), $userId, $id));
+    }
+
+    private function cancelPath(string $directory, int $userId, string $id): string
+    {
+        return $directory.DIRECTORY_SEPARATOR.$userId.'_'.$id.'.cancel';
+    }
+
     public function get(int $userId, string $id): array
     {
         if (! preg_match('/^[a-f0-9-]{36}$/i', $id)) abort(404);

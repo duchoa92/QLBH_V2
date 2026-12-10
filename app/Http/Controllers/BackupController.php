@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\Setting;
 use App\Models\BackupCloudConnection;
 use App\Services\BackupService;
+use App\Services\BackupCancelledException;
+use Illuminate\Support\Facades\Cache;
 use App\Services\BackupRestoreService;
 use App\Services\BackupOperationProgress;
 use App\Services\CloudBackupStorage;
@@ -41,6 +43,26 @@ class BackupController extends Controller
             ])->values();
     }
 
+    /** Lượt lỡ đã có bản sao lưu thay thế sau giờ hẹn thì bỏ qua (và dọn dấu lỡ). */
+    private function missedAlreadyCovered(): bool
+    {
+        $slot = setting('backup_missed_slot');
+        $at = setting('backup_missed_at');
+        if (! $slot || ! $at) {
+            return false;
+        }
+        try {
+            $covered = \App\Support\BackupSchedule::coveredSince(\Illuminate\Support\Carbon::parse((string) $at));
+        } catch (\Throwable) {
+            return false;
+        }
+        if ($covered) {
+            \App\Support\BackupSchedule::markHandled((string) $slot);
+        }
+
+        return $covered;
+    }
+
     private function scheduleData(): array
     {
         return [
@@ -51,6 +73,18 @@ class BackupController extends Controller
             'monthday' => (int) setting('backup_monthday', 1),
             'last_run' => setting('backup_last_run'),
             'last_error' => setting('backup_last_error'),
+            'last_skipped_at' => setting('backup_last_skipped_at'),
+            'retention_enabled' => (bool) setting('backup_retention_enabled', false),
+            'retention_days' => (int) setting('backup_retention_days', 90),
+            'retention_keep_min' => \App\Support\BackupRetention::KEEP_MIN,
+            // Lịch bị lỡ (hệ thống tắt đúng giờ hẹn): web hỏi xác nhận rồi chạy bù.
+            'missed' => (setting('backup_missed_slot') && ! $this->missedAlreadyCovered()) ? [
+                'slot' => setting('backup_missed_slot'),
+                'scheduled_at' => setting('backup_missed_at'),
+                'auto_run_seconds' => \App\Support\BackupSchedule::AUTO_RUN_SECONDS,
+            ] : null,
+            // true: có thay đổi dữ liệu chưa được sao lưu (sao lưu tự động chỉ chạy khi true).
+            'pending_changes' => \App\Support\BackupChanges::hasPending(),
         ];
     }
 
@@ -113,10 +147,30 @@ class BackupController extends Controller
 
     public function store(Request $request, BackupService $service, BackupOperationProgress $progress, CloudBackupStorage $cloudStorage)
     {
+        @set_time_limit(0); // sao lưu dữ liệu lớn có thể chạy vài phút
         $operation = $request->validate(['operation_id' => ['required', 'uuid']])['operation_id'];
         $userId = (int) $request->user()->id;
         $request->session()->save();
-        $update = fn ($percent, $message, $state = 'running', $report = null) => $progress->update($userId, $operation, $percent, $message, $state, $report);
+        $update = function ($percent, $message, $state = 'running', $report = null) use ($progress, $userId, $operation) {
+            if ($state === 'running' && $progress->cancelRequested($userId, $operation)) throw new BackupCancelledException();
+            $progress->update($userId, $operation, $percent, $message, $state, $report);
+        };
+        // Chạy bù lịch bị lỡ: chỉ một nơi được chạy (nhiều tab/nhiều người cùng thấy thông báo).
+        $catchUp = $request->boolean('catch_up');
+        $lock = null;
+        if ($catchUp) {
+            if (! setting('backup_missed_slot') || $this->missedAlreadyCovered()) {
+                return $request->wantsJson()
+                    ? response()->json(['ok' => true, 'skipped' => true, 'message' => 'Lịch sao lưu này đã được xử lý.'])
+                    : $this->backupSettingsRedirect();
+            }
+            try {
+                $lock = Cache::lock('backup-catch-up', 7200);
+                if (! $lock->get()) return response()->json(['ok' => false, 'busy' => true, 'message' => 'Một nơi khác đang chạy sao lưu bù.'], 409);
+            } catch (Throwable) {
+                $lock = null;
+            }
+        }
         $progress->update($userId, $operation, 1, 'Bắt đầu tạo bản sao lưu.');
         $path = null;
         $uploadedCloudDestinations = [];
@@ -139,6 +193,12 @@ class BackupController extends Controller
             $failureSummary = collect($cloudFailures)->map(fn ($failure) => $failure['name'].': '.$failure['error'])->implode(' | ');
             Setting::set('backup_last_run', now()->toDateTimeString());
             Setting::set('backup_last_error', $partial ? $failureSummary : null);
+            // Đã có bản sao lưu mới nên lịch đang bị lỡ (nếu có) coi như đã được xử lý.
+            if ($missedSlot = setting('backup_missed_slot')) {
+                Setting::set('backup_last_slot', (string) $missedSlot);
+                Setting::forget('backup_missed_slot');
+                Setting::forget('backup_missed_at');
+            }
             $progress->update($userId, $operation, 100, $partial
                 ? 'Bản sao lưu cục bộ đã hoàn tất; một số đích đám mây chưa nhận được tệp.'
                 : 'Tạo bản sao lưu hoàn tất và đã kiểm tra tính toàn vẹn.', $partial ? 'partial' : 'completed', [
@@ -163,10 +223,24 @@ class BackupController extends Controller
                 'cloud_destinations' => $uploadedCloudDestinations,
                 'cloud_failures' => $cloudFailures,
             ]);
+            // Gọi từ nơi khác (vd. hộp tắt máy) bằng axios: trả JSON thay vì chuyển hướng về trang Cài đặt.
+            if ($request->wantsJson()) {
+                return response()->json(['ok' => true, 'partial' => $partial, 'file' => basename($path), 'message' => $partial
+                    ? 'Đã tạo bản sao lưu cục bộ nhưng chưa đồng bộ được lên đám mây.'
+                    : 'Đã tạo bản sao lưu thành công.']);
+            }
             return $this->backupSettingsRedirect()->with('success', $partial
                 ? 'Đã tạo bản sao lưu cục bộ; hãy xử lý lỗi đồng bộ đám mây trong báo cáo.'
                 : 'Đã tạo bản sao lưu thành công.');
         } catch (Throwable $exception) {
+            if ($exception instanceof BackupCancelledException) {
+                $message = ($path && is_file($path))
+                    ? 'Đã hủy; bản sao lưu cục bộ đã tạo xong nên được giữ lại.'
+                    : 'Đã hủy sao lưu.';
+                $progress->update($userId, $operation, 100, $message, 'cancelled');
+                if ($request->wantsJson()) return response()->json(['ok' => false, 'cancelled' => true, 'message' => $message]);
+                return $this->backupSettingsRedirect()->with('success', $message);
+            }
             $report = ['title' => 'Báo cáo sao lưu chưa hoàn tất', 'error' => $exception->getMessage(), 'cloud_destinations' => $uploadedCloudDestinations];
             if ($path && is_file($path)) {
                 $contents = $service->manifest($path)['contents'] ?? [];
@@ -180,7 +254,12 @@ class BackupController extends Controller
                 ];
             }
             $progress->update($userId, $operation, 100, 'Sao lưu chưa hoàn tất: '.$exception->getMessage(), 'failed', $report);
+            if ($request->wantsJson()) {
+                return response()->json(['ok' => false, 'message' => 'Sao lưu chưa hoàn tất: '.$exception->getMessage()], 500);
+            }
             return $this->backupSettingsRedirect()->with('error', 'Sao lưu chưa hoàn tất: '.$exception->getMessage());
+        } finally {
+            try { $lock?->release(); } catch (Throwable) {}
         }
     }
 
@@ -312,10 +391,25 @@ class BackupController extends Controller
             'time' => ['required', 'date_format:H:i'],
             'weekday' => ['required', 'integer', 'between:0,6'],
             'monthday' => ['required', 'integer', 'between:1,31'],
+            'retention_enabled' => ['required', 'boolean'],
+            'retention_days' => ['required', 'integer', 'between:1,3650'],
         ]);
 
+        $scheduleKeys = ['enabled', 'frequency', 'time', 'weekday', 'monthday'];
+        $changed = false;
+        foreach ($scheduleKeys as $key) {
+            if ((string) setting('backup_'.$key) !== (string) (is_bool($data[$key]) ? (int) $data[$key] : $data[$key])) $changed = true;
+        }
+
         foreach ($data as $key => $value) {
-            Setting::set('backup_'.($key === 'enabled' ? 'enabled' : $key), $value);
+            Setting::set('backup_'.$key, $value);
+        }
+
+        // Đổi lịch chạy: các lần đến hạn trước lúc lưu không tính là "bị lỡ", và lịch lỡ cũ không còn đúng nữa.
+        if ($changed) {
+            Setting::set('backup_schedule_saved_at', now()->toDateTimeString());
+            Setting::forget('backup_missed_slot');
+            Setting::forget('backup_missed_at');
         }
 
         return $this->backupSettingsRedirect()->with('success', 'Đã lưu lịch sao lưu tự động.');
@@ -425,6 +519,24 @@ class BackupController extends Controller
     public function progress(Request $request, string $operation, BackupOperationProgress $progress)
     {
         return response()->json($progress->get((int) $request->user()->id, $operation));
+    }
+
+    /** Hủy sao lưu đang chạy (tiến trình sẽ dừng ở lần báo tiến độ kế tiếp và xóa tệp dở dang). */
+    public function cancel(Request $request, string $operation, BackupOperationProgress $progress)
+    {
+        $progress->requestCancel((int) $request->user()->id, $operation);
+        return response()->json(['ok' => true]);
+    }
+
+    /** Bỏ qua lần chạy bù của lịch bị lỡ: coi kỳ đó đã xử lý, chờ kỳ kế tiếp. */
+    public function dismissMissed()
+    {
+        if ($slot = setting('backup_missed_slot')) {
+            Setting::set('backup_last_slot', (string) $slot);
+        }
+        Setting::forget('backup_missed_slot');
+        Setting::forget('backup_missed_at');
+        return response()->json(['ok' => true]);
     }
 
     public function destroyCloudConnection(BackupCloudConnection $connection)
