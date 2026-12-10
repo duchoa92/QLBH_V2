@@ -132,14 +132,21 @@ class ServerNetwork
         return self::drop('ip-change.req', implode("\n", $lines)."\n", 'qlbh-ip-change.service');
     }
 
-    /** Khởi động lại hoặc tắt máy chủ: action = restart | shutdown. */
+    /** Khởi động lại, tắt máy chủ hoặc chỉ tắt màn hình máy chủ: action = restart | shutdown | screen_off. */
     public static function power(string $action): bool
     {
-        if (! in_array($action, ['restart', 'shutdown'], true)) {
+        $service = match ($action) {
+            'restart' => 'qlbh-reboot.service',
+            'shutdown' => 'qlbh-poweroff.service',
+            'screen_off' => 'qlbh-screen-off.service',
+            default => null,
+        };
+
+        if ($service === null) {
             return false;
         }
 
-        return self::drop('power.req', $action."\n", $action === 'restart' ? 'qlbh-reboot.service' : 'qlbh-poweroff.service');
+        return self::drop('power.req', $action."\n", $service);
     }
 
     public const REMOTE_HELPER = '/usr/local/sbin/qlbh-remote-access';

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { enterPosImmersive, leavePosImmersive } from '@/utils/pos'
-import { ClipboardList, PackageSearch, ShoppingCart, Wallet, X, Store } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, ClipboardList, ShoppingCart, Wallet, X, Store } from 'lucide-vue-next'
 import OfflineStatus from '@/Components/OfflineStatus.vue'
 
 const emit = defineEmits(['close', 'manage-shift', 'show-shift-history', 'checkout'])
@@ -151,38 +151,58 @@ onBeforeUnmount(() => {
     </div>
 
     <nav class="pos-mobile-nav flex min-h-[56px] shrink-0 items-stretch gap-2 border-t border-slate-200 bg-white px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(15,23,42,0.06)] lg:hidden" aria-label="Chuyển khu vực POS">
-      <button type="button" class="flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition" :class="mobilePanel === 'products' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'" @click="mobilePanel = 'products'">
-        <PackageSearch class="h-4 w-4 shrink-0" />
-        <span>Sản phẩm</span>
-      </button>
-      <!-- Đang ở giỏ hàng: nút Thanh toán thay chỗ nút Giỏ hàng -->
-      <button
-        v-if="mobilePanel === 'cart'"
-        type="button"
-        :disabled="cartCount === 0 || checkoutLoading"
-        class="flex min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white shadow-md shadow-blue-200 transition active:scale-[0.98] hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none"
-        @click="emit('checkout')"
-      >
-        <span class="flex min-w-0 items-center gap-1.5 uppercase tracking-wide">
-          <Wallet class="h-4 w-4 shrink-0" />
-          <span class="truncate">Thanh toán</span>
-        </span>
-        <span class="shrink-0 rounded-md border border-white/30 bg-white/15 px-2 py-0.5 text-[12px] font-extrabold tabular-nums">{{ formattedTotal }}</span>
-      </button>
-      <button v-else ref="cartButton" type="button" class="flex min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg px-3 text-xs font-semibold transition" :class="[mobilePanel === 'cart' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100', cartPulse ? 'scale-[1.04] ring-2 ring-blue-300' : '']" @click="showCart">
-        <span class="flex min-w-0 items-center gap-1.5">
-          <ShoppingCart class="h-4 w-4 shrink-0" />
-          <span class="truncate">Giỏ hàng</span>
-          <span
-            v-if="cartCount > 0"
-            class="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-extrabold leading-none text-white shadow-sm ring-2 ring-rose-100"
-            :class="cartNeedsAttention ? 'pos-cart-badge-pulse' : ''"
-            :aria-label="`${cartCount} sản phẩm trong giỏ hàng`"
-          >
-            {{ cartCount }}
+      <!-- Đang ở giỏ hàng: nút quay lại chọn sản phẩm + nút Thanh toán -->
+      <template v-if="mobilePanel === 'cart'">
+        <button
+          type="button"
+          class="flex w-14 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 transition active:scale-[0.97] hover:bg-slate-100"
+          aria-label="Quay lại chọn sản phẩm"
+          title="Quay lại chọn sản phẩm"
+          @click="mobilePanel = 'products'"
+        >
+          <ArrowLeft class="h-5 w-5" />
+        </button>
+        <button
+          type="button"
+          :disabled="cartCount === 0 || checkoutLoading"
+          class="flex min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white shadow-md shadow-blue-200 transition active:scale-[0.98] hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none"
+          @click="emit('checkout')"
+        >
+          <span class="flex min-w-0 items-center gap-1.5 uppercase tracking-wide">
+            <Wallet class="h-4 w-4 shrink-0" />
+            <span class="truncate">Thanh toán</span>
           </span>
+          <span class="shrink-0 rounded-md border border-white/30 bg-white/15 px-2 py-0.5 text-[12px] font-extrabold tabular-nums">{{ formattedTotal }}</span>
+        </button>
+      </template>
+
+      <!-- Đang chọn sản phẩm: một nút duy nhất gồm giỏ hàng (số lượng), tổng tiền và mũi tên tiếp tục -->
+      <button
+        v-else
+        ref="cartButton"
+        type="button"
+        class="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white shadow-md shadow-blue-200 transition active:scale-[0.98] hover:bg-blue-700"
+        :class="cartPulse ? 'scale-[1.03] ring-2 ring-blue-300' : ''"
+        :aria-label="`Tiếp tục tới giỏ hàng, ${cartCount} sản phẩm, tổng ${formattedTotal}`"
+        @click="showCart"
+      >
+        <span class="flex min-w-0 items-center gap-2">
+          <span class="relative flex shrink-0 items-center">
+            <ShoppingCart class="h-5 w-5" />
+            <span
+              v-if="cartCount > 0"
+              class="absolute -right-2.5 -top-2.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-extrabold leading-none text-white shadow-sm ring-2 ring-white"
+              :class="cartNeedsAttention ? 'pos-cart-badge-pulse' : ''"
+            >
+              {{ cartCount }}
+            </span>
+          </span>
+          <span class="ml-1.5 shrink-0 rounded-md border border-white/30 bg-white/15 px-2 py-0.5 text-[12px] font-extrabold tabular-nums">{{ formattedTotal }}</span>
         </span>
-        <span class="shrink-0 text-[11px] font-extrabold tabular-nums">{{ formattedTotal }}</span>
+        <span class="flex shrink-0 items-center gap-1 uppercase tracking-wide">
+          <span>Tiếp tục</span>
+          <ArrowRight class="h-4 w-4" />
+        </span>
       </button>
     </nav>
 

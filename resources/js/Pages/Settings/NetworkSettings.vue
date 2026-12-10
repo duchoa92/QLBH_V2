@@ -534,6 +534,20 @@ onBeforeUnmount(() => { stopPolling(); stopRemotePolling(); document.removeEvent
                 </template>
             </section>
 
+            <!-- Tự bật khi có điện trở lại: do BIOS/UEFI quyết định, phần mềm không bật hộ được -->
+            <details class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
+                <summary class="cursor-pointer text-sm font-bold text-slate-800">Máy chủ tự bật khi có điện trở lại</summary>
+                <div class="mt-2 space-y-2">
+                    <p>Việc tự bật nguồn khi điện về do <strong>BIOS/UEFI của máy chủ</strong> quyết định; phần mềm không bật nguồn thay máy được. Cài một lần:</p>
+                    <ol class="list-decimal space-y-1 pl-5">
+                        <li>Khởi động lại máy chủ, bấm phím vào BIOS khi vừa lên hình (thường là <strong>Del</strong> hoặc <strong>F2</strong>, tùy hãng).</li>
+                        <li>Tìm mục <strong>Restore on AC Power Loss</strong>, <strong>AC Power Recovery</strong> hoặc <strong>After Power Failure</strong> (thường trong Power Management hoặc Advanced).</li>
+                        <li>Chọn <strong>Power On</strong> (không chọn Power Off hay Last State), rồi lưu và thoát (thường phím F10).</li>
+                    </ol>
+                    <p>Sau khi máy bật, trợ giúp QLBH và các tác vụ nền đã cài sẽ tự chạy cùng hệ điều hành, không cần ai đăng nhập. Nên gắn thêm bộ lưu điện (UPS) để máy chủ không bị tắt đột ngột làm hỏng dữ liệu.</p>
+                </div>
+            </details>
+
             <!-- Nút thao tác cố định ở chân khung, không trôi theo nội dung -->
             <div class="sticky -bottom-3 z-10 -mx-3 -mb-3 flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-3 py-3 sm:-bottom-4 sm:-mx-4 sm:-mb-4 sm:px-4">
                 <p class="min-w-0 truncate text-xs text-slate-500">{{ mode === 'static' ? (ipState === 'ok' ? `Sẽ đổi sang ${fullIp}` : 'Nhập hoặc chọn IP mới để đổi') : 'Nhận IP tự động từ router' }}</p>

@@ -240,6 +240,8 @@ class ProductController extends Controller
                 'search_keywords' => $product->search_keywords,
                 'image' => $product->image,
                 'image_url' => $product->image_url,
+                // Mô tả hiển thị ở nút xem mô tả trong POS (cắt bớt để danh sách nhẹ).
+                'description' => $product->description !== null ? mb_substr((string) $product->description, 0, 3000) : null,
                 'product_type' => $product->product_type,
                 'manage_stock_by_serial' => (bool) $product->manage_stock_by_serial,
                 'has_imei' => $isImei,

@@ -6,7 +6,8 @@ import { toast } from 'vue-sonner'
 import { productService } from '@/Modules/POS/Product/Services/productService'
 import FloatingInput from '@/Components/UI/FloatingInput.vue'
 import BarcodeCameraButton from '@/Components/BarcodeCameraButton.vue'
-import { RotateCw, Search, PackageX, Loader2, ArrowUpDown, ChevronDown, Check, LayoutGrid } from 'lucide-vue-next'
+import { RotateCw, Search, PackageX, Loader2, ArrowUpDown, ChevronDown, Check, LayoutGrid, Info } from 'lucide-vue-next'
+import BaseModal from '@/Components/UI/BaseModal.vue'
 import { formatCurrency } from '@/utils/format'
 
 
@@ -24,6 +25,12 @@ const emit = defineEmits([
     'product-scanned',
 ])
 const page = usePage()
+
+// Xem mô tả sản phẩm (không thêm vào giỏ hàng).
+const descriptionProduct = ref(null)
+const openDescription = (product) => { descriptionProduct.value = product }
+const closeDescription = () => { descriptionProduct.value = null }
+const descriptionText = (product) => String(product?.description ?? '').trim()
 const allowsNegativeStock = computed(() => [true, 1, '1', 'true', 'on'].includes(page.props.settings?.allow_negative_stock))
 const costPriceSuggestionEnabled = computed(() => page.props.settings?.pos_cost_price_suggestion_enabled !== false
     && page.props.settings?.pos_cost_price_suggestion_enabled !== 0
@@ -581,12 +588,11 @@ const selectedSortLabel = computed(() => SORT_OPTIONS.find(option => option.valu
                 v-else-if="products.length"
                 class="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 xl:grid-cols-4 2xl:grid-cols-5"
             >
+                <div v-for="product in products" :key="product.id" class="relative flex">
                 <button
-                    v-for="product in products"
-                    :key="product.id"
                     type="button"
                     :disabled="getDisplayStock(product) <= 0 && !canSellWithoutStock(product)"
-                    class="group relative text-left overflow-hidden rounded-xl border transition-all duration-200 flex flex-col justify-between"
+                    class="group relative w-full text-left overflow-hidden rounded-xl border transition-all duration-200 flex flex-col justify-between"
                     :class="[
                         getDisplayStock(product) <= 0 && !canSellWithoutStock(product)
                             ? 'opacity-60 border-slate-200 bg-slate-100/50 cursor-not-allowed'
@@ -690,6 +696,18 @@ const selectedSortLabel = computed(() => SORT_OPTIONS.find(option => option.valu
                         </div>
                     </div>
                 </button>
+
+                <!-- NÚT XEM MÔ TẢ: đặt ngoài nút thẻ để bấm được cả khi hết hàng và không thêm vào giỏ -->
+                <button
+                    type="button"
+                    class="absolute bottom-2 right-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-500 shadow-sm transition hover:border-blue-300 hover:text-blue-600"
+                    title="Xem mô tả sản phẩm"
+                    aria-label="Xem mô tả sản phẩm"
+                    @click.stop="openDescription(product)"
+                >
+                    <Info class="h-4 w-4" />
+                </button>
+                </div>
             </div>
 
             <!-- KHÔNG CÓ KẾT QUẢ -->
@@ -704,6 +722,13 @@ const selectedSortLabel = computed(() => SORT_OPTIONS.find(option => option.valu
 
         </div>
 
+
+        <BaseModal v-if="descriptionProduct" :title="descriptionProduct.name" size="md" body-class="p-4" @close="closeDescription">
+            <div class="space-y-3">
+                <div v-if="descriptionText(descriptionProduct)" class="max-h-[50dvh] overflow-y-auto whitespace-pre-line rounded-lg bg-slate-50 p-3 text-sm leading-6 text-slate-700">{{ descriptionText(descriptionProduct) }}</div>
+                <div v-else class="rounded-lg border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">Sản phẩm này chưa có mô tả.</div>
+            </div>
+        </BaseModal>
     </div>
 </template>
 

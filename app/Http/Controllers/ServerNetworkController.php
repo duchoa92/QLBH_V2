@@ -200,15 +200,18 @@ class ServerNetworkController extends Controller
         return response()->json(['status' => $status]);
     }
 
-    /** Khởi động lại hoặc tắt máy chủ. Bắt buộc nhập lại mật khẩu của người đang đăng nhập. */
+    /**
+     * Khởi động lại / tắt máy chủ (bắt buộc nhập lại mật khẩu) hoặc chỉ tắt màn hình máy chủ (không cần mật khẩu:
+     * không mất dữ liệu, màn hình tự sáng lại khi chạm chuột hoặc bàn phím trên máy chủ).
+     */
     public function power(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'action' => ['required', 'in:restart,shutdown'],
-            'password' => ['required', 'string'],
-        ], ['password.required' => 'Nhập mật khẩu của bạn để xác nhận.']);
+            'action' => ['required', 'in:restart,shutdown,screen_off'],
+            'password' => ['required_unless:action,screen_off', 'nullable', 'string'],
+        ], ['password.required_unless' => 'Nhập mật khẩu của bạn để xác nhận.']);
 
-        if (! Hash::check($data['password'], (string) $request->user()->password)) {
+        if ($data['action'] !== 'screen_off' && ! Hash::check((string) $data['password'], (string) $request->user()->password)) {
             return response()->json(['message' => 'Mật khẩu không đúng.', 'errors' => ['password' => ['Mật khẩu không đúng.']]], 422);
         }
         $support = ServerNetwork::support();

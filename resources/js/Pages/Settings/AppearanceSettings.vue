@@ -75,6 +75,41 @@ const onHex = (key, event) => {
 
 <template>
     <div class="space-y-3">
+        <!-- XEM TRƯỚC: cố định ở đầu khung, luôn thấy khi kéo các thanh chỉnh bên dưới -->
+        <section class="sticky -top-3 z-20 -mx-3 border-b border-slate-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur sm:-top-4 sm:-mx-4 sm:px-4">
+            <div class="mb-1.5 flex items-center justify-between">
+                <h3 class="text-xs font-bold uppercase tracking-wide text-slate-500">Xem trước</h3>
+                <span class="text-[11px] text-slate-400">Thay đổi áp dụng ngay</span>
+            </div>
+            <div class="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" class="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700">Nút chính</button>
+                    <button type="button" class="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-sm font-semibold text-blue-700 hover:bg-blue-100">Nút phụ</button>
+                    <button type="button" class="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm">Xóa</button>
+                    <span class="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-700">Nhãn</span>
+                    <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-700">Đang bán</span>
+                    <span class="text-[11px] text-slate-500">Chữ chú thích</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <input type="text" placeholder="Ô nhập mẫu" class="w-full rounded-lg border border-gray-300 px-2 text-sm focus:border-blue-500 focus:ring-0">
+                    <select class="w-full rounded-lg border border-gray-300 bg-white px-2 text-sm focus:border-blue-500 focus:ring-0">
+                        <option>Ô chọn mẫu</option>
+                        <option>Lựa chọn khác</option>
+                    </select>
+                </div>
+                <div class="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                    <table class="app-data-table w-full text-left">
+                        <thead>
+                            <tr><th>Sản phẩm</th><th>Giá bán</th><th>Tồn</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>Ốp lưng iPhone</td><td>120.000</td><td>15</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
         <p class="rounded-lg bg-blue-50 px-3 py-2 text-xs leading-5 text-slate-600">
             Cài đặt này chỉ áp dụng cho <strong>thiết bị và trình duyệt đang dùng</strong> (máy tính và điện thoại có thể chọn khác nhau) và được lưu tự động.
         </p>
@@ -162,47 +197,6 @@ const onHex = (key, event) => {
                     @input="setSlider(item, $event)"
                 >
                 <p class="text-xs text-slate-500">{{ item.hint }}</p>
-            </div>
-        </section>
-
-        <!-- XEM TRƯỚC -->
-        <section class="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
-            <h3 class="text-sm font-bold text-slate-900">Xem trước</h3>
-            <div class="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <div class="flex flex-wrap items-center gap-3">
-                    <button type="button" class="rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700">Nút chính</button>
-                    <button type="button" class="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">Nút phụ</button>
-                    <button type="button" class="rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm">Thành công</button>
-                    <button type="button" class="rounded-lg bg-red-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm">Xóa</button>
-                    <a class="text-sm font-semibold text-blue-600 underline" href="#" @click.prevent>Liên kết</a>
-                </div>
-
-                <div class="grid gap-3 sm:grid-cols-2">
-                    <input type="text" placeholder="Ô nhập mẫu" class="w-full rounded-lg border border-gray-300 px-2 text-sm focus:border-blue-500 focus:ring-0">
-                    <select class="w-full rounded-lg border border-gray-300 bg-white px-2 text-sm focus:border-blue-500 focus:ring-0">
-                        <option>Ô chọn mẫu</option>
-                        <option>Lựa chọn khác</option>
-                    </select>
-                </div>
-
-                <div class="overflow-hidden rounded-lg border border-slate-200 bg-white">
-                    <table class="app-data-table w-full text-left">
-                        <thead>
-                            <tr><th>Sản phẩm</th><th>Giá bán</th><th>Tồn</th></tr>
-                        </thead>
-                        <tbody>
-                            <tr><td>Ốp lưng iPhone</td><td>120.000</td><td>15</td></tr>
-                            <tr><td>Cường lực Samsung</td><td>80.000</td><td>32</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-3">
-                    <span class="rounded-full bg-blue-100 px-2.5 py-1 text-xs font-bold text-blue-700">Nhãn màu chủ đạo</span>
-                    <span class="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700">Đang bán</span>
-                    <span class="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-700">Sắp hết</span>
-                    <span class="text-[11px] text-slate-500">Chữ chú thích nhỏ</span>
-                </div>
             </div>
         </section>
 

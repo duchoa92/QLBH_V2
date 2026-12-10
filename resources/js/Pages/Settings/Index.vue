@@ -1705,7 +1705,7 @@ const bankLockedText = computed(() =>
         <BaseModal v-if="activeModal === 'mail' && can_edit_settings" title="Email gửi thư" size="lg" body-class="max-h-[70dvh] overflow-y-auto bg-slate-50/60 p-3 sm:p-4" @close="closeModal">
             <MailSettings :mail="mail_settings || {}" />
         </BaseModal>
-        <BaseModal v-if="activeModal === 'appearance'" title="Giao diện" size="lg" body-class="max-h-[75dvh] overflow-y-auto bg-slate-50/60 p-3 sm:p-4" @close="closeModal">
+        <BaseModal v-if="activeModal === 'appearance'" title="Giao diện" size="lg" body-class="max-h-[80dvh] overflow-y-auto bg-slate-50/60 px-3 pb-3 pt-3 sm:px-4 sm:pb-4 sm:pt-4" @close="closeModal">
             <AppearanceSettings />
         </BaseModal>
         <BaseModal v-if="activeModal === 'network' && can_edit_settings" title="Mạng & máy chủ" size="lg" body-class="max-h-[70dvh] overflow-y-auto bg-slate-50/60 p-3 sm:p-4" @close="closeModal">

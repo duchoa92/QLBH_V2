@@ -23,6 +23,7 @@ import {
     Truck,
     EllipsisVertical,
     Monitor,
+    MonitorOff,
     UserCog,
     SearchCheck,
     HandCoins,
@@ -37,6 +38,7 @@ import {
 } from 'lucide-vue-next'
 import { imageUrl } from '@/utils/imageUrl'
 import ServerPowerDialog from '@/Components/ServerPowerDialog.vue'
+import { toast } from 'vue-sonner'
 
 const emit = defineEmits(['toggle', 'navigate'])
 
@@ -56,6 +58,22 @@ const permissions = computed(() => page.props.auth?.permissions || [])
 const canPower = computed(() => permissions.value.includes('settings.edit'))
 const powerMenuOpen = ref(false)
 const powerAction = ref(null) // restart | shutdown
+
+// Chỉ tắt màn hình máy chủ (không tắt máy): gửi ngay, không cần mật khẩu. Màn hình sáng lại khi chạm chuột/bàn phím trên máy chủ.
+const screenOffSending = ref(false)
+const turnOffServerScreen = async () => {
+    powerMenuOpen.value = false
+    if (screenOffSending.value) return
+    screenOffSending.value = true
+    try {
+        await window.axios.post(route('settings.network.power'), { action: 'screen_off' })
+        toast.success('Đã gửi lệnh tắt màn hình máy chủ. Chạm chuột hoặc bàn phím trên máy chủ để bật lại.')
+    } catch (e) {
+        toast.error(e.response?.data?.message || 'Không gửi được lệnh tắt màn hình máy chủ.')
+    } finally {
+        screenOffSending.value = false
+    }
+}
 
 /* TÀI KHOẢN (avatar ở chân thanh bên): menu nổi đặt theo vị trí nút bấm */
 const user = computed(() => page.props.auth?.user || { name: 'Administrator' })
@@ -577,6 +595,7 @@ watch(() => props.collapsed, (val) => {
             <div v-if="powerMenuOpen">
                 <div class="side-power-backdrop" @click="powerMenuOpen = false" />
                 <div class="side-power-menu" :style="{ left: `${menuPos.left}px`, bottom: `${menuPos.bottom}px` }">
+                    <button type="button" :disabled="screenOffSending" @click="turnOffServerScreen"><MonitorOff :size="16" /> Tắt màn hình máy chủ</button>
                     <button type="button" @click="powerMenuOpen = false; powerAction = 'restart'"><RotateCw :size="16" /> Khởi động lại</button>
                     <button type="button" class="is-danger" @click="powerMenuOpen = false; powerAction = 'shutdown'"><Power :size="16" /> Tắt hệ thống</button>
                 </div>
