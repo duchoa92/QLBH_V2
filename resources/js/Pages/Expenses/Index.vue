@@ -165,6 +165,12 @@ const intervalLabels = { 1: 'hàng tháng', 2: '2 tháng / lần', 3: 'hàng qu�
 const cycleText = (row) => {
     const interval = Number(row.interval_months || 1)
     if (interval === 1) return 'hàng tháng'
+    if (interval > 12) {
+        const [year, month] = String(row.start_month || '').split('-')
+        const monthLabel = month ? `tháng ${Number(month)}` : 'tháng bắt đầu'
+        const startLabel = year && month ? `, từ ${month}/${year}` : ''
+        return `${interval / 12} năm / lần (${monthLabel}${startLabel})`
+    }
     const months = (row.due_months || []).map(v => `T${v}`).join(', ')
     const label = intervalLabels[interval] || `${interval} tháng / lần`
     return months ? `${label} (${months})` : label
@@ -338,7 +344,7 @@ const defaultDate = computed(() => (month.value === localToday().slice(0, 7) ? l
             @delete="remove(detail); detail = null"
             @pay="openPay('expense', detail); detail = null"
         />
-        <ExpenseFormModal v-if="formOpen" :key="editing?.id || 'new'" :expense="editing" :categories="categories" :utility-rates="utilityRates" :default-date="defaultDate" @close="closeForm" />
+        <ExpenseFormModal v-if="formOpen" :key="editing?.id || 'new'" :expense="editing" :categories="categories" :utility-rates="utilityRates" :unpaid-recurring-expenses="recurringExpenses.filter(row => row.is_active && row.is_due_in_period && !row.payments?.length && row.calc_type === 'fixed')" :default-date="defaultDate" @close="closeForm" />
         <ScheduleFormModal v-if="scheduleOpen" :key="editingSchedule?.id || 'new'" :schedule="editingSchedule" :categories="categories" :utility-rates="utilityRates" @close="closeSchedule" />
         <PaymentModal v-if="payTarget" :key="`${payTarget.type}-${payTarget.row.id}`" :target="payTarget" :period="month" @close="closePay" />
 

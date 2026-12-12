@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Models\Supplier;
+use App\Support\FuzzyMatcher;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
@@ -33,43 +34,10 @@ class SupplierController extends Controller
 
             ->when(
                 $search,
-                function ($query) use (
-                    $search
-                ) {
-
-                    $query->where(
-                        function ($subQuery)
-                        use (
-                            $search
-                        ) {
-
-                            $subQuery
-
-                                ->where(
-                                    'name',
-                                    'like',
-                                    "%{$search}%"
-                                )
-
-                                ->orWhere(
-                                    'phone',
-                                    'like',
-                                    "%{$search}%"
-                                )
-
-                                ->orWhere(
-                                    'email',
-                                    'like',
-                                    "%{$search}%"
-                                )
-
-                                ->orWhere(
-                                    'code',
-                                    'like',
-                                    "%{$search}%"
-                                );
-                        }
-                    );
+                function ($query) use ($search): void {
+                    $query->where(function ($match) use ($search): void {
+                        FuzzyMatcher::applyTokens($match, $search, ['name', 'search_text', 'phone', 'email', 'code']);
+                    });
                 }
             )
 
@@ -292,14 +260,8 @@ class SupplierController extends Controller
 
         $suppliers = Supplier::query()
             ->where('is_active', true)
-            ->where(function ($query) use ($search) {
-
-                $query
-                    ->where('name', 'like', "%{$search}%")
-                    ->orWhere('phone', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%")
-                    ->orWhere('code', 'like', "%{$search}%");
-
+            ->where(function ($query) use ($search): void {
+                FuzzyMatcher::applyTokens($query, $search, ['name', 'search_text', 'phone', 'email', 'code']);
             })
             ->orderBy('name')
             ->limit(20)

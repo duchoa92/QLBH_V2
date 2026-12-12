@@ -10,6 +10,7 @@ use App\Http\Requests\Category\StoreCategoryRequest;
 use App\Http\Requests\Category\UpdateCategoryRequest;
 use App\Models\CategoryAttribute;
 use App\Models\CategoryAttributeValue;
+use App\Support\FuzzyMatcher;
 use Illuminate\Support\Facades\DB;
 
 class CategoryController extends Controller
@@ -20,9 +21,9 @@ class CategoryController extends Controller
             ? (int) $request->query('per_page', 10) : 10;
         $categories = Category::query()
             ->with('categoryAttributes.values')
-            ->when($request->filled('search'), fn ($q) =>
-                $q->where('name', 'like', '%' . $request->search . '%')
-            )
+            ->when($request->filled('search'), fn ($q) => $q->where(function ($match) use ($request): void {
+                FuzzyMatcher::applyTokens($match, (string) $request->search, ['name']);
+            }))
             ->when($request->filled('status') && $request->status !== '', fn ($q) =>
                 $q->where('is_active', $request->status)
             )

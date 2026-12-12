@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useForm } from '@inertiajs/vue3'
+import { router, useForm } from '@inertiajs/vue3'
 import { toast } from 'vue-sonner'
 import { Banknote, Check, CreditCard, FileText, Landmark, Receipt, X } from 'lucide-vue-next'
 import QrPayment from '@/Modules/POS/Payment/Components/QrPayment.vue'
@@ -189,6 +189,9 @@ const submit = () => {
             const message = isCustomer.value ? 'Đã ghi nhận thu công nợ khách hàng.' : 'Đã ghi nhận thanh toán công nợ nhà cung cấp.'
             toast.success(message, { id: message })
             emit('close')
+            // Cập nhật rõ ràng cả bảng lịch sử lẫn số dư sau khi lưu, kể cả khi
+            // trình duyệt giữ state của trang công nợ trong lần POST vừa rồi.
+            router.reload({ only: ['rows', 'summary', 'orders', 'history'], preserveScroll: true })
         },
         onError: (errors) => { error.value = errors.amount || Object.values(errors)[0] || 'Không thể ghi nhận thanh toán.' },
     })

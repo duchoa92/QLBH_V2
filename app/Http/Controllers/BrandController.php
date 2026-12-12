@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Brand;
 use App\Models\Category;
+use App\Support\FuzzyMatcher;
 use App\Services\Brand\BrandService;
 use App\Http\Requests\Brand\StoreBrandRequest;
 use App\Http\Requests\Brand\UpdateBrandRequest;
@@ -23,9 +24,9 @@ class BrandController extends Controller
            ? (int) $request->query('per_page', 10) : 10;
 
        $brands = Brand::with('categories:id,name')
-        ->when($request->filled('search'), fn ($q) =>
-            $q->where('name', 'like', '%' . $request->search . '%')
-        )
+        ->when($request->filled('search'), fn ($q) => $q->where(function ($match) use ($request): void {
+            FuzzyMatcher::applyTokens($match, (string) $request->search, ['name']);
+        }))
         // Thương hiệu dùng chung: lọc theo danh mục = thương hiệu có liên kết với danh mục đó
         ->when($request->category_id !== null && $request->category_id !== '', fn ($q) =>
             $q->whereHas('categories', fn ($c) => $c->where('categories.id', $request->category_id))

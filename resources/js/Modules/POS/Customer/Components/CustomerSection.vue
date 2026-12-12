@@ -22,6 +22,7 @@ import FaceSuggestionPanel from './FaceSuggestionPanel.vue'
 import FaceDetectedModal from './FaceDetectedModal.vue'
 import { usePage } from '@inertiajs/vue3'
 import { useFaceSource } from '../Composables/useFaceSource'
+import { toast } from 'vue-sonner'
 
 const page = usePage()
 
@@ -163,6 +164,8 @@ const openDebtModal = async () => {
 
 // Mở modal tạo KH
 const showCreateCustomerModal = ref(false)
+const creatingCustomer = ref(false)
+const createCustomerError = ref('')
 
 // Hàng chờ khách (nhận diện): bấm khách quen để chọn, bấm khách chưa có dữ liệu để nhập thông tin.
 const queueTarget = ref(null)
@@ -178,6 +181,7 @@ const openQueueItem = (item) => {
 const closeCreateModal = () => {
     showCreateCustomerModal.value = false
     queueTarget.value = null
+    createCustomerError.value = ''
 }
 // Gán lượt khách (và khuôn mặt nếu khách đồng ý) vào khách vừa tạo.
 const linkQueueTarget = async (customer, consent) => {
@@ -212,6 +216,7 @@ const onSearchInput = () => {
 const showResults = computed(() => customers.value.length > 0 || (addRowOpen.value && !!keyword.value.trim()))
 // Mở modal trước, rồi mới đóng danh sách (đóng trước sẽ gỡ nút khỏi trang giữa lúc đang bấm).
 const startCreateCustomer = () => {
+    createCustomerError.value = ''
     queueTarget.value = null
     if (identityPrefill.value) openFullCustomerModal(identityPrefill.value)
     else showCreateCustomerModal.value = true
@@ -227,29 +232,27 @@ const startCreateCustomer = () => {
 const saveCustomer = async (
     payload
 ) => {
-
+    if (creatingCustomer.value) return
+    creatingCustomer.value = true
+    createCustomerError.value = ''
     try {
-
         const { face_consent: faceConsent, ...data } = payload || {}
-
-        const customer =
-
-            await customerService.create(
-                data
-            )
-
+        const customer = await customerService.create(data)
+        // Chọn khách mới ngay sau khi API lưu thành công để không giữ thông tin
+        // khách trước đó trên POS trong lúc liên kết lượt nhận diện hoàn tất.
+        showCreateCustomerModal.value = false
+        customers.value = []
+        addRowOpen.value = false
+        identityPrefill.value = null
+        selectCustomer(customer)
         await linkQueueTarget(customer, faceConsent)
-
-        selectCustomer(
-            customer
-        )
-
-        showCreateCustomerModal.value =
-            false
-
     } catch (error) {
-
         console.error(error)
+        const validation = Object.values(error?.response?.data?.errors || {}).flat().find(Boolean)
+        createCustomerError.value = validation || error?.response?.data?.message || 'Không thể tạo khách hàng. Vui lòng kiểm tra lại thông tin.'
+        toast.error(createCustomerError.value)
+    } finally {
+        creatingCustomer.value = false
     }
 }
 
@@ -537,6 +540,8 @@ onBeforeUnmount(() => {
     :keyword="queueTarget ? '' : keyword"
     :face-thumb="queueTarget?.thumb || ''"
     :ask-face-consent="!!queueTarget"
+    :saving="creatingCustomer"
+    :error-text="createCustomerError"
     @close="closeCreateModal"
     @save="saveCustomer"
     @full-detail="openFullCustomerModal"

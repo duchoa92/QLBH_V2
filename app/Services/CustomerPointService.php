@@ -5,10 +5,30 @@ namespace App\Services;
 use App\Models\Customer;
 use App\Models\CustomerPoint;
 use App\Models\Sale;
+use Illuminate\Support\Facades\DB;
 
 class CustomerPointService
 {
-    public function syncSale(Sale $sale): void
+    /** Recalculate sale-linked point earnings after the loyalty rules change. */
+    public function recalculateAllSales(): int
+    {
+        $count = 0;
+
+        Sale::query()
+            ->whereNotNull('customer_id')
+            ->where('status', 'completed')
+            ->orderBy('id')
+            ->chunkById(100, function ($sales) use (&$count): void {
+                foreach ($sales as $sale) {
+                    DB::transaction(fn () => $this->syncSale($sale, recalculateHistoricalPromotions: true));
+                    $count++;
+                }
+            });
+
+        return $count;
+    }
+
+    public function syncSale(Sale $sale, bool $recalculateHistoricalPromotions = false): void
     {
         $sale->refresh();
         $threshold = max(1, (int) setting('customer_points_amount_per_point', 10000));
@@ -57,7 +77,9 @@ class CustomerPointService
             $eligibleAmount = max(0, $eligibleAmount - $costTotal);
         }
         $targetCustomerId = $isEnabled && $sale->status === 'completed' ? $sale->customer_id : null;
-        $promoMultiplier = $targetCustomerId ? \App\Services\Portal\PromotionService::earnMultiplier($sale->created_at ?? now()) : 1.0;
+        $promoMultiplier = $targetCustomerId
+            ? \App\Services\Portal\PromotionService::earnMultiplier($sale->created_at ?? now(), $recalculateHistoricalPromotions)
+            : 1.0;
         $targetPoints = $targetCustomerId ? (int) floor((($eligibleAmount * $debtMultiplier) / $threshold) * $promoMultiplier) : 0;
 
         $entries = CustomerPoint::query()

@@ -81,6 +81,17 @@ class RecordDetailController extends Controller
         $customer = Customer::with('devices:id,customer_id,brand,model,imei,color')->findOrFail($id);
         $saleColumns = ['id', 'code', 'status', 'grand_total', 'paid_amount', 'created_at'];
 
+        // Customer.total_spent is not maintained by the repair workflow. Build
+        // this displayed lifetime spend from completed sales and completed or
+        // returned repair tickets so repair revenue is included exactly once.
+        $totalSpent = $viewer->can('sales.view')
+            ? (float) Sale::query()->where('customer_id', $id)->where('status', 'completed')->sum('grand_total')
+            : 0.0;
+        if ($viewer->can('repairs.view')) {
+            $totalSpent += (float) Repair::query()->where('customer_id', $id)->whereIn('status', ['done', 'returned'])
+                ->sum(DB::raw('COALESCE(final_cost, estimated_cost, 0)'));
+        }
+
         // Dùng cùng cách tính với báo cáo lợi nhuận: giá vốn đã lưu tại thời điểm bán,
         // tính cả hàng tặng; phần sửa chữa lấy doanh thu trừ giá vốn linh kiện.
         $profit = null;
@@ -154,7 +165,7 @@ class RecordDetailController extends Controller
             'stats' => [
                 'debt_balance' => (float) $customer->debt_balance,
                 'point_balance' => (float) $customer->point_balance,
-                'total_spent' => (float) $customer->total_spent,
+                'total_spent' => $totalSpent,
                 'total_profit' => $profit,
                 'total_orders' => (int) $customer->total_orders,
                 'last_order_at' => $this->date($customer->last_order_at),

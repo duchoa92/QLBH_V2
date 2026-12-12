@@ -6,6 +6,7 @@ use App\Models\Expense;
 use App\Models\RecurringExpense;
 use App\Models\RecurringExpensePayment;
 use App\Models\UtilityRate;
+use App\Support\FuzzyMatcher;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -48,7 +49,9 @@ class ExpenseController extends Controller
             ->with('user:id,name')
             ->when($filters['category'] ?? null, fn ($q, $category) => $q->where('category', $category))
             ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
-            ->when($filters['search'] ?? null, fn ($q, $search) => $q->where(fn ($q) => $q->where('description', 'like', "%{$search}%")->orWhere('recipient', 'like', "%{$search}%")))
+            ->when($filters['search'] ?? null, fn ($q, $search) => $q->where(function ($match) use ($search): void {
+                FuzzyMatcher::applyTokens($match, $search, ['description', 'recipient']);
+            }))
             ->orderBy($sortBy, $sortOrder)->orderByDesc('id')->paginate($perPage)->withQueryString();
 
         $schedules = RecurringExpense::query()->with(['payments' => fn ($query) => $query->where('period', $month)])
@@ -263,7 +266,7 @@ class ExpenseController extends Controller
             'last_index' => ['nullable', 'integer', 'min:0', 'required_if:calc_type,meter'],
             'unit_price' => ['nullable', 'numeric', 'min:0', 'max:9999999999', 'required_if:calc_type,meter'],
             'due_day' => ['required', 'integer', 'between:1,31'],
-            'interval_months' => ['required', 'integer', 'in:1,2,3,4,6,12'],
+            'interval_months' => ['required', 'integer', 'in:1,2,3,4,6,12,24,36,48'],
             'start_month' => ['nullable', 'date_format:Y-m'],
             'remind_days' => ['required', 'integer', 'between:0,30'],
             'payment_method' => ['nullable', 'in:cash,bank,card'],

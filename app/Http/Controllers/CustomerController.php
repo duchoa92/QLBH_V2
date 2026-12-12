@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Customer;
+use App\Support\FuzzyMatcher;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -53,13 +54,8 @@ class CustomerController extends Controller
                 'created_at',
             ])
             ->when($search, function ($query) use ($search) {
-                $query->where(function ($q) use ($search) {
-
-                    $q->where('full_name', 'like', "%{$search}%")
-                        ->orWhere('phone', 'like', "%{$search}%")
-                        ->orWhere('cccd', 'like', "%{$search}%")
-                        ->orWhere('code', 'like', "%{$search}%");
-
+                $query->where(function ($match) use ($search): void {
+                    FuzzyMatcher::applyTokens($match, $search, ['full_name', 'search_text', 'phone', 'cccd', 'code', 'email', 'address']);
                 });
             })
             ->when($debt === 'owing', fn ($query) => $query->where('debt_balance', '>', 0))
@@ -281,10 +277,6 @@ class CustomerController extends Controller
     {
         $search = (string) $request->get('search', '');
 
-        $keyword = Customer::normalizeVietnamese(
-            $search
-        );
-
         $customers = Customer::query()
 
             ->select([
@@ -307,27 +299,8 @@ class CustomerController extends Controller
                 }
             ], 'remaining_amount')
 
-            ->where(function ($q) use ($keyword, $search) {
-
-                $q->where(
-                    'phone',
-                    'like',
-                    "%{$search}%"
-                )
-
-                ->orWhere(
-                    'code',
-                    'like',
-                    "%{$search}%"
-                )
-
-                ->orWhere('cccd', 'like', "%{$search}%")
-
-                ->orWhere(
-                    'search_text',
-                    'like',
-                    "%{$keyword}%"
-                );
+            ->where(function ($q) use ($search): void {
+                FuzzyMatcher::applyTokens($q, $search, ['full_name', 'search_text', 'phone', 'cccd', 'code']);
             })
 
             ->notBlocked()

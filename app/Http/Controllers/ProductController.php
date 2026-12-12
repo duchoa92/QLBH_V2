@@ -6,6 +6,7 @@ use App\Http\Requests\Product\StoreProductRequest;
 use App\Http\Requests\Product\UpdateProductRequest;
 use App\Models\Category;
 use App\Models\Product;
+use App\Support\FuzzyMatcher;
 use App\Repositories\Product\ProductRepository;
 use App\Models\Brand;
 use App\Models\Unit;
@@ -737,23 +738,11 @@ class ProductController extends Controller
 
             ->when($keyword, function ($query) use ($keyword) {
 
-                $normalizedKeyword = Product::normalizeSearch($keyword);
-
-                $query->where(function ($q) use (
-                    $keyword,
-                    $normalizedKeyword
-                ) {
-
-                    $q->where('model', 'like', '%' . $keyword . '%')
-                        ->orWhere('sku', 'like', $keyword . '%')
-                        ->orWhere(
-                            'search_text',
-                            'like',
-                            '%' . $normalizedKeyword . '%'
-                        )
-                        ->orWhereHas('variants', fn ($variantQuery) => $variantQuery
-                            ->where('barcode', $keyword)
-                            ->orWhere('sku', 'like', $keyword . '%'));
+                $query->where(function ($q) use ($keyword): void {
+                    FuzzyMatcher::applyTokens($q, $keyword, ['name', 'model', 'sku', 'search_text']);
+                    $q->orWhereHas('variants', fn ($variantQuery) => $variantQuery
+                        ->where('barcode', $keyword)
+                        ->orWhere('sku', 'like', $keyword . '%'));
                 });
             })
 

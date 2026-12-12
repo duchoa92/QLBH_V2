@@ -1,1 +1,0 @@
-import{c as e}from"./createLucideIcon-BYDAG3ZR.js";const r=e("chevron-left",[["path",{d:"m15 18-6-6 6-6",key:"1wnfg3"}]]);const t=e("search",[["path",{d:"m21 21-4.34-4.34",key:"14j7rj"}],["circle",{cx:"11",cy:"11",r:"8",key:"4ej97u"}]]);export{r as C,t as S};

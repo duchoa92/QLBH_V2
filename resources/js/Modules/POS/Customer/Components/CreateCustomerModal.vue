@@ -19,6 +19,8 @@ const props = defineProps({
     },
 
     askFaceConsent: Boolean,
+    saving: Boolean,
+    errorText: { type: String, default: '' },
 })
 
 const emit = defineEmits([
@@ -82,6 +84,7 @@ const openFullDetail = () => {
         </button>
     </div>
     <div class="space-y-4">
+        <p v-if="errorText" role="alert" class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{{ errorText }}</p>
         <div v-if="faceThumb" class="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-2">
             <img :src="faceThumb" alt="" class="h-14 w-14 shrink-0 rounded-full object-cover">
             <p class="text-xs text-amber-800">Khách này chưa có dữ liệu khuôn mặt. Nhập thông tin để lưu khách.</p>
@@ -102,7 +105,7 @@ const openFullDetail = () => {
     <template #footer>
         <div class="flex justify-end gap-2">
             <button type="button" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700" @click="emit('close')">Hủy</button>
-            <button type="button" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700" @click="submit">Lưu nhanh</button>
+            <button type="button" :disabled="saving" class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60" @click="submit">{{ saving ? 'Đang lưu...' : 'Lưu nhanh' }}</button>
         </div>
     </template>
 </BaseModal>

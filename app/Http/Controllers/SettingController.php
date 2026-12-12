@@ -306,6 +306,27 @@ class SettingController extends Controller
         }
         $data = array_intersect_key($data, array_flip($allowedKeys));
 
+        $pointRuleKeys = [
+            'customer_points_enabled',
+            'customer_points_amount_per_point',
+            'customer_points_basis',
+            'customer_points_debt_enabled',
+            'customer_points_debt_mode',
+            'customer_points_debt_percent',
+        ];
+        $pointRuleDefaults = [
+            'customer_points_enabled' => true,
+            'customer_points_amount_per_point' => 10000,
+            'customer_points_basis' => 'revenue',
+            'customer_points_debt_enabled' => true,
+            'customer_points_debt_mode' => 'same',
+            'customer_points_debt_percent' => 50,
+        ];
+        $submittedPointRules = array_intersect_key($data, array_flip($pointRuleKeys));
+        $previousPointRules = collect(array_keys($submittedPointRules))
+            ->mapWithKeys(fn (string $key) => [$key => setting($key, $pointRuleDefaults[$key])])
+            ->all();
+
         // The camera list is stored by DoorCameraAccess because it owns
         // credential encryption and the compatibility mirror for old flows.
         $cameraListChanged = array_key_exists('face_cameras', $data);
@@ -377,6 +398,14 @@ class SettingController extends Controller
         if (! $cameraListChanged && array_key_exists('face_cctv_snapshot_url', $data) && blank($data['face_cctv_snapshot_url'])) {
             Setting::forget('face_cctv_username');
             Setting::forget('face_cctv_password');
+        }
+
+        $pointRulesChanged = collect($submittedPointRules)->contains(
+            fn ($value, $key) => (string) $value !== (string) ($previousPointRules[$key] ?? null)
+        );
+        $recalculatedSales = null;
+        if ($pointRulesChanged) {
+            $recalculatedSales = app(\App\Services\CustomerPointService::class)->recalculateAllSales();
         }
 
         $cameraApplied = ! $cameraChanged || $this->applyDoorCameraConfiguration();
@@ -461,11 +490,15 @@ class SettingController extends Controller
         // object.  Do not call `when()` here: RedirectResponse has no such
         // method and saving the Camera section would turn a successful write
         // into a 500 error.
-        $response = back()->with('success', $cameraChanged && $cameraApplied
-            ? ($this->cameraState === 'stopped'
-                ? 'Đã lưu cài đặt. Camera Platform đang dừng (nhận diện hoặc camera cửa đang tắt, hoặc chưa có camera).'
-                : 'Đã lưu và áp dụng cấu hình camera mới.')
-            : 'Đã lưu cài đặt');
+        $successMessage = $pointRulesChanged
+            ? "Đã lưu cài đặt và cập nhật điểm cho {$recalculatedSales} hóa đơn."
+            : 'Đã lưu cài đặt';
+        if ($cameraChanged && $cameraApplied) {
+            $successMessage .= $this->cameraState === 'stopped'
+                ? ' Camera Platform đang dừng (nhận diện hoặc camera cửa đang tắt, hoặc chưa có camera).'
+                : ' Đã áp dụng cấu hình camera mới.';
+        }
+        $response = back()->with('success', $successMessage);
 
         if ($cameraChanged && ! $cameraApplied) {
             $response->with('error', 'Đã lưu địa chỉ camera, nhưng không thể làm mới Camera Platform. '.($this->cameraRefreshProblem ?? 'Mở lại phần Camera cửa để xem trạng thái dịch vụ.'));

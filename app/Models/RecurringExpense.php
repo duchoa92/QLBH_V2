@@ -41,6 +41,12 @@ class RecurringExpense extends Model
         $interval = max(1, (int) $this->interval_months);
         $anchorMonth = (int) explode('-', $this->anchorPeriod())[1];
 
+        // Chu kỳ 2 năm trở lên không có danh sách tháng lặp lại trong mọi năm.
+        // Kỳ cụ thể được tính bằng isDueInPeriod(); tránh intdiv(12, interval)=0.
+        if ($interval > 12) {
+            return [];
+        }
+
         return collect(range(0, intdiv(12, $interval) - 1))
             ->map(fn (int $step) => (($anchorMonth - 1 + $step * $interval) % 12) + 1)
             ->sort()->values()->all();

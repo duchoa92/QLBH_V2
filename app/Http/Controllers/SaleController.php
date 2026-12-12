@@ -14,6 +14,7 @@ use App\Models\StockImportItem;
 use App\Services\Stock\ImeiStockSynchronizer;
 use App\Services\Stock\StockBatchAllocator;
 use App\Support\PosVatCalculator;
+use App\Support\FuzzyMatcher;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
@@ -33,11 +34,8 @@ class SaleController extends Controller
 
         $products = Product::query()
             ->where(function ($query) use ($term): void {
-                $query->where('name', 'like', "%{$term}%")
-                    ->orWhere('sku', 'like', "%{$term}%")
-                    ->orWhere('model', 'like', "%{$term}%")
-                    ->orWhere('search_text', 'like', '%' . Product::normalizeSearch($term) . '%')
-                    ->orWhereHas('variants', fn ($variantQuery) => $variantQuery
+                FuzzyMatcher::applyTokens($query, $term, ['name', 'sku', 'model', 'search_text']);
+                $query->orWhereHas('variants', fn ($variantQuery) => $variantQuery
                         ->where('barcode', $term)
                         ->orWhere('sku', 'like', "%{$term}%"));
             })
@@ -131,10 +129,7 @@ class SaleController extends Controller
         return Customer::query()
             ->select('id', 'code', 'full_name', 'phone', 'cccd')
             ->where(function ($query) use ($term): void {
-                $query->where('full_name', 'like', "%{$term}%")
-                    ->orWhere('phone', 'like', "%{$term}%")
-                    ->orWhere('cccd', 'like', "%{$term}%")
-                    ->orWhere('code', 'like', "%{$term}%");
+                FuzzyMatcher::applyTokens($query, $term, ['full_name', 'search_text', 'phone', 'cccd', 'code']);
             })
             ->orderBy('full_name')
             ->limit(10)

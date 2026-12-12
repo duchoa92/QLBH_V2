@@ -1530,6 +1530,9 @@ const bankLockedText = computed(() =>
                                 </div>
                             </div>
                         </template>
+                        <p class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+                            Khi thay đổi quy tắc, điểm từ các hóa đơn đã hoàn tất sẽ được tính lại. Lịch sử đổi điểm vẫn được giữ; nếu điểm mới thấp hơn số đã đổi, số dư sẽ âm cho đến khi khách tích bù.
+                        </p>
                     </div>
                 </SettingCollapse>
             </template>

@@ -10,6 +10,7 @@ use App\Models\ProductImei;
 use App\Models\ProductStockBatch;
 use App\Models\StockImportItem;
 use App\Support\WarrantyDuration;
+use App\Support\FuzzyMatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -46,15 +47,11 @@ class ProductController extends Controller
             ->where('is_active', true)
             ->when(filled($categoryId), fn ($query) => $query->where('category_id', (int) $categoryId))
             ->when($keyword !== '', function ($query) use ($keyword): void {
-                $normalized = Product::normalizeSearch($keyword);
-
-                $query->where(function ($sub) use ($keyword, $normalized): void {
-                    $sub->where('model', 'like', '%' . $keyword . '%')
-                        ->orWhere('sku', 'like', $keyword . '%')
-                        ->orWhere('search_text', 'like', '%' . $normalized . '%')
-                        ->orWhereHas('variants', fn ($variants) => $variants
-                            ->where('barcode', $keyword)
-                            ->orWhere('sku', 'like', $keyword . '%'));
+                $query->where(function ($match) use ($keyword): void {
+                    FuzzyMatcher::applyTokens($match, $keyword, ['name', 'model', 'sku', 'search_text']);
+                    $match->orWhereHas('variants', fn ($variants) => $variants
+                        ->where('barcode', $keyword)
+                        ->orWhere('sku', 'like', $keyword . '%'));
                 });
             })
             ->with([

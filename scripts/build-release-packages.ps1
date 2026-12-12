@@ -12,7 +12,7 @@ param(
     [switch] $Force,         # tải lại toàn bộ gói offline
     [string] $GitHubRepo = '',
     [string] $Branch = 'main',
-    [string] $Version = '',
+    [string] $ReleaseVersion = '',
     [switch] $NonInteractive
 )
 
@@ -38,27 +38,31 @@ try {
 } catch { }
 if (-not $GitHubRepo) { $GitHubRepo = (& git -C $projectRoot remote get-url origin 2>$null | Select-Object -First 1) }
 if (-not $NonInteractive) {
-    Write-Host "`nThông tin phát hành QLBH" -ForegroundColor Cyan
-    $repoPrompt = Read-Host "URL kho GitHub (Enter để giữ '$GitHubRepo'; để trống nếu chưa cấu hình cập nhật)"
-    if ($repoPrompt.Trim()) { $GitHubRepo = $repoPrompt.Trim() }
+    $wizardArgs = @{
+        Repository = [string] $GitHubRepo
+        Branch = $Branch
+        Version = $(if ($ReleaseVersion) { $ReleaseVersion } else { $version })
+        BuildFrontend = -not [bool] $SkipFrontend
+        BuildOffline = -not [bool] $SkipOffline
+        IncludeCamera = -not [bool] $SkipCamera
+        WorkspaceDirty = [bool] $dirty
+    }
+    $releaseConfig = & (Join-Path $PSScriptRoot 'release-wizard.ps1') @wizardArgs
+    if (-not $releaseConfig) { Write-Host 'Đã hủy trước khi tạo gói.'; return }
+    $GitHubRepo = $releaseConfig.Repository
+    $Branch = $releaseConfig.Branch
+    $ReleaseVersion = $releaseConfig.Version
+    $SkipFrontend = -not [bool] $releaseConfig.BuildFrontend
+    $SkipOffline = -not [bool] $releaseConfig.BuildOffline
+    $SkipCamera = -not [bool] $releaseConfig.IncludeCamera
+} else {
     if ($GitHubRepo -and $GitHubRepo -notmatch '^(git@github\.com:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?|https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?)$') {
         throw 'URL kho không hợp lệ. Dùng git@github.com:OWNER/REPOSITORY.git hoặc https://github.com/OWNER/REPOSITORY.'
     }
-    $branchPrompt = Read-Host "Nhánh phát hành (Enter để giữ '$Branch')"
-    if ($branchPrompt.Trim()) { $Branch = $branchPrompt.Trim() }
     if ($Branch -notmatch '^[A-Za-z0-9][A-Za-z0-9._/-]*$' -or $Branch.Contains('..')) { throw 'Tên nhánh không hợp lệ.' }
-    $versionPrompt = Read-Host "Phiên bản (Enter để tự lấy từ Git tag/commit: $version)"
-    if ($versionPrompt.Trim()) { $Version = $versionPrompt.Trim() }
-    if ($Version -and $Version -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$') { throw 'Chuỗi phiên bản không hợp lệ.' }
+    if ($ReleaseVersion -and $ReleaseVersion -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$') { throw 'Chuỗi phiên bản không hợp lệ.' }
 }
-if ($Version) { $version = $Version }
-$confirm = $true
-if (-not $NonInteractive) {
-    $repoDisplay = if ($GitHubRepo) { $GitHubRepo } else { '(chưa cấu hình kiểm tra GitHub)' }
-    Write-Host "`nRepository: $repoDisplay`nBranch: $Branch`nVersion: $version`nWorkspace dirty: $dirty" -ForegroundColor Yellow
-    $confirm = (Read-Host 'Bắt đầu tạo bộ cài Windows và gói Ubuntu? [Y/n]').Trim().ToLowerInvariant() -notin @('n','no','k','không')
-}
-if (-not $confirm) { Write-Host 'Đã hủy trước khi tạo gói.'; return }
+if ($ReleaseVersion) { $version = $ReleaseVersion }
 $releaseInfo = [ordered]@{ product = 'QLBH'; version = $version; commit = $commit; dirty = $dirty; repository = [string] $GitHubRepo; branch = $Branch; built_at = (Get-Date).ToUniversalTime().ToString('o') }
 New-Item -ItemType Directory -Force -Path $dist, $ubuntuOut, $windowsOut, $stagingRoot | Out-Null
 
@@ -89,25 +93,34 @@ try {
         & (Join-Path $PSScriptRoot 'build-offline-bundle.ps1') @offlineArgs
     }
 
-    # Setup.exe always comes from the same source snapshot as the archives.
-    & (Join-Path $PSScriptRoot 'build-windows-setup.ps1') -Version $version
+    # Build the remote Ubuntu Manager as an EXE so its Python sources stay in the development tree.
+    $python = Get-Command python.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $python) { throw 'Thiếu Python 3 trên máy đóng gói. Cài Python rồi cài paramiko và PyInstaller (python -m pip install paramiko pyinstaller).' }
+    & $python.Source -c 'import paramiko, PyInstaller' 2>$null
+    if ($LASTEXITCODE -ne 0) { throw 'Thiếu thư viện đóng gói Manager. Chạy: python -m pip install paramiko pyinstaller' }
+    $managerSource = Join-Path $projectRoot 'tools\ubuntu-server-manager'
+    $managerBuild = Join-Path $stagingRoot 'ubuntu-manager'
+    $managerDist = Join-Path $managerBuild 'dist'
+    New-Item -ItemType Directory -Force -Path $managerDist | Out-Null
+    & $python.Source -m PyInstaller --noconfirm --clean --onefile --windowed `
+        --name QLBH-Ubuntu-Manager --distpath $managerDist `
+        --workpath (Join-Path $managerBuild 'work') --specpath $managerBuild `
+        --add-data ((Join-Path $managerSource 'manager_ui.html') + ';.') `
+        (Join-Path $managerSource 'ubuntu_manager.py')
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $managerDist 'QLBH-Ubuntu-Manager.exe'))) {
+        throw 'Không đóng gói được Ubuntu Server Manager thành EXE.'
+    }
+
+    # Build the installer in the private staging area. Only publish it after the other files are prepared.
+    $setupBuildDir = Join-Path $stagingRoot 'windows-setup'
+    & (Join-Path $PSScriptRoot 'build-windows-setup.ps1') -Version $version -OutputDir $setupBuildDir
     if ($LASTEXITCODE -ne 0) { throw "Không tạo được Setup.exe (mã $LASTEXITCODE)." }
 
     $winRoot = Join-Path $stagingRoot 'QLBH-Windows-Setup'
     New-Item -ItemType Directory -Force -Path $winRoot | Out-Null
-    Copy-Item (Join-Path $dist 'QLBH-Setup.exe') (Join-Path $winRoot 'QLBH-Setup.exe') -Force
+    Copy-Item (Join-Path $setupBuildDir 'QLBH-Setup.exe') (Join-Path $winRoot 'QLBH-Setup.exe') -Force
     Copy-Item (Join-Path $projectRoot 'docs\HUONG-DAN-WINDOWS.html') (Join-Path $winRoot 'HUONG-DAN-WINDOWS.html') -Force
-    $managerSource = Join-Path $projectRoot 'tools\ubuntu-server-manager'
-    if (Test-Path -LiteralPath $managerSource) {
-        $managerOut = Join-Path $winRoot 'Ubuntu-Server-Manager'
-        Copy-Item -LiteralPath $managerSource -Destination $managerOut -Recurse -Force
-        $managerGuide = @(
-            'QLBH Ubuntu Server Manager (chạy trên Windows để quản trị máy Ubuntu qua SSH).',
-            'Yêu cầu Python 3 và kết nối Internet lần đầu để cài thư viện: mở terminal tại thư mục này, chạy: pip install paramiko',
-            'Sau đó chạy Chay_Ubuntu_Manager.bat. Thiết lập GitHub repository và nhánh trong tab Triển khai & GitHub.'
-        )
-        [IO.File]::WriteAllLines((Join-Path $managerOut 'HUONG-DAN.txt'), $managerGuide, [Text.UTF8Encoding]::new($false))
-    }
+    Copy-Item (Join-Path $managerDist 'QLBH-Ubuntu-Manager.exe') (Join-Path $winRoot 'QLBH-Ubuntu-Manager.exe') -Force
     $releaseJson = $releaseInfo | ConvertTo-Json -Depth 4
     [IO.File]::WriteAllText((Join-Path $winRoot 'release.json'), $releaseJson, [Text.UTF8Encoding]::new($false))
     $windowsRelease = Join-Path $windowsOut 'release'
@@ -120,7 +133,6 @@ try {
     $windowsZip = Join-Path $windowsOut 'QLBH-Windows-Setup.zip'
     Remove-Item -LiteralPath $windowsZip -Force -ErrorAction SilentlyContinue
     Compress-Archive -Path $windowsRelease -DestinationPath $windowsZip -CompressionLevel Optimal
-    Copy-Item -LiteralPath $windowsZip -Destination (Join-Path $dist 'QLBH-Windows-Setup.zip') -Force
 
     # Ubuntu payload contains only runtime PHP files, built browser assets,
     # and Ubuntu tools. The Laravel PHP files remain necessary for the app to run.
@@ -190,13 +202,40 @@ try {
         tar.exe -czf $ubuntuPackage 'QLBH-Ubuntu-Server'
         if ($LASTEXITCODE -ne 0) { throw "Tạo gói Ubuntu thất bại (mã $LASTEXITCODE)." }
     } finally { Pop-Location }
-    Copy-Item -LiteralPath $ubuntuPackage -Destination (Join-Path $dist 'QLBH-Ubuntu-Server.tar.gz') -Force
     $hashLines = @("QLBH $version", "commit=$commit", "dirty=$dirty", "repository=$GitHubRepo", "branch=$Branch", "SHA256=$((Get-FileHash -LiteralPath $ubuntuPackage -Algorithm SHA256).Hash)")
     [IO.File]::WriteAllLines((Join-Path $ubuntuOut 'MANIFEST.txt'), $hashLines, [Text.UTF8Encoding]::new($false))
     Copy-Item -LiteralPath (Join-Path $ubuntuOut 'MANIFEST.txt') -Destination (Join-Path $windowsOut 'MANIFEST.txt') -Force
 
+    # Drop legacy duplicate artifacts only after both replacement packages exist.
+    foreach ($legacyFile in @('QLBH-Setup.exe', 'QLBH-Windows-Setup.zip', 'QLBH-Ubuntu-Server.tar.gz')) {
+        $legacyPath = Join-Path $dist $legacyFile
+        if (Test-Path -LiteralPath $legacyPath -PathType Leaf) { Remove-Item -LiteralPath $legacyPath -Force }
+    }
+    # Remove old Manager source copies from the ignored output tree only when each
+    # byte-for-byte match exists in the tracked tools directory.
+    foreach ($name in @('ubuntu_manager.py', 'manager_ui.html', 'Tao_ban_offline.py', 'UbuntuManager.spec', 'Build_EXE.bat', 'Chay_Ubuntu_Manager.bat', 'Tao_ban_offline.bat')) {
+        $legacyPath = Join-Path $ubuntuOut $name
+        $canonicalPath = Join-Path $managerSource $name
+        if ((Test-Path -LiteralPath $legacyPath -PathType Leaf) -and (Test-Path -LiteralPath $canonicalPath -PathType Leaf)) {
+            if ((Get-FileHash -LiteralPath $legacyPath).Hash -eq (Get-FileHash -LiteralPath $canonicalPath).Hash) {
+                Remove-Item -LiteralPath $legacyPath -Force
+            } else {
+                Write-Warning "Giữ file Manager cũ đã bị sửa riêng; hãy so sánh và chuyển thay đổi vào tools\ubuntu-server-manager: $legacyPath"
+            }
+        }
+    }
+    foreach ($legacyDir in @((Join-Path $ubuntuOut 'build'), (Join-Path $ubuntuOut 'dist'))) {
+        if (Test-Path -LiteralPath $legacyDir -PathType Container) {
+            $resolved = [IO.Path]::GetFullPath($legacyDir)
+            if ($resolved.StartsWith(([IO.Path]::GetFullPath($ubuntuOut) + [IO.Path]::DirectorySeparatorChar), [StringComparison]::OrdinalIgnoreCase)) {
+                Remove-Item -LiteralPath $resolved -Recurse -Force
+            }
+        }
+    }
+
     Write-Host "Đã tạo: $windowsZip" -ForegroundColor Green
     Write-Host "Đã tạo: $ubuntuPackage" -ForegroundColor Green
+    Write-Host "Đã tạo Manager: $(Join-Path $windowsRelease 'QLBH-Ubuntu-Manager.exe')" -ForegroundColor Green
     Write-Host "Thư mục Ubuntu: $ubuntuRelease" -ForegroundColor Green
     Write-Host "Thư mục Windows: $windowsRelease" -ForegroundColor Green
     Write-Host "Phiên bản: $version (dirty=$dirty; repo=$GitHubRepo)" -ForegroundColor Yellow

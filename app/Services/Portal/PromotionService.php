@@ -8,12 +8,12 @@ use Carbon\CarbonInterface;
 class PromotionService
 {
     /** Hệ số nhân điểm tại thời điểm $at (1.0 nếu không có chương trình nhân điểm nào đang chạy). */
-    public static function earnMultiplier(CarbonInterface $at): float
+    public static function earnMultiplier(CarbonInterface $at, bool $includeEnded = false): float
     {
         $best = 1.0;
         $programs = Promotion::query()
             ->where('type', 'multiplier')
-            ->where('status', 'active')
+            ->when($includeEnded, fn ($query) => $query->whereIn('status', ['active', 'ended']), fn ($query) => $query->where('status', 'active'))
             ->where(fn ($q) => $q->whereNull('starts_at')->orWhere('starts_at', '<=', $at))
             ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>=', $at))
             ->get();

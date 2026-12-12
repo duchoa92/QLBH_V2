@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Sale;
+use App\Support\FuzzyMatcher;
 use Illuminate\Http\Request;
 
 class SaleController extends Controller
@@ -48,11 +49,9 @@ class SaleController extends Controller
                 ->where('note', 'like', 'Trích tiền thừa hóa đơn%')], 'amount')
 
             ->when($search !== '', function ($query) use ($search) {
-                $query->where(function ($searchQuery) use ($search) {
-                    $searchQuery->where('code', 'like', "%{$search}%")
-                        ->orWhereHas('customer', fn ($customer) => $customer
-                            ->where('full_name', 'like', "%{$search}%")
-                            ->orWhere('phone', 'like', "%{$search}%"));
+                $query->where(function ($searchQuery) use ($search): void {
+                    FuzzyMatcher::applyTokens($searchQuery, $search, ['code']);
+                    $searchQuery->orWhereHas('customer', fn ($customer) => FuzzyMatcher::applyTokens($customer, $search, ['full_name', 'search_text', 'phone', 'code']));
                 });
             })
             ->when(in_array($status, ['completed', 'cancelled'], true), fn ($query) => $query->where('status', $status))

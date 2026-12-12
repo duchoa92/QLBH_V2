@@ -27,6 +27,9 @@ const intervalOptions = [
     { value: 4, label: '4 tháng / lần' },
     { value: 6, label: '6 tháng / lần' },
     { value: 12, label: 'Hàng năm' },
+    { value: 24, label: '2 năm / lần' },
+    { value: 36, label: '3 năm / lần' },
+    { value: 48, label: '4 năm / lần' },
 ]
 
 const s = props.schedule
@@ -68,7 +71,7 @@ watch(() => form.interval_months, (value) => {
 })
 
 const submit = () => {
-    const options = { preserveScroll: true, onSuccess: () => emit('close') }
+    const options = { preserveScroll: true, onFinish: () => { if (form.wasSuccessful) emit('close') } }
     form.transform(data => ({
         ...data,
         amount: data.calc_type === 'meter' ? 0 : data.amount,
@@ -118,7 +121,7 @@ const submit = () => {
 
             <label v-if="form.interval_months > 1" class="block text-xs font-semibold text-slate-700">Tính chu kỳ từ tháng
                 <input v-model="form.start_month" type="month" class="mt-1 w-full rounded-xl border-slate-200 text-sm" />
-                <small class="text-slate-400">Ví dụ chọn tháng 1 + hàng quý → đóng vào T1, T4, T7, T10.</small>
+                <small class="text-slate-400">Mốc tháng quyết định tháng bắt đầu tính chu kỳ. Ví dụ hàng quý từ tháng 1 → T1, T4, T7, T10; chu kỳ nhiều năm sẽ lặp đúng tháng này sau mỗi 2, 3 hoặc 4 năm.</small>
                 <small class="block text-rose-600">{{ form.errors.start_month }}</small>
             </label>
 

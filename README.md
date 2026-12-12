@@ -4,20 +4,21 @@ Mã dùng để phát triển tiếp tục nằm ở thư mục gốc của repo
 
 | Thư mục đầu ra | Dành cho | Gói |
 |---|---|---|
-| `dist/windows/` | Máy Windows | `QLBH-Windows-Setup.zip` chứa `QLBH-Setup.exe` và Ubuntu Server Manager. |
+| `dist/windows/` | Máy Windows | `QLBH-Windows-Setup.zip` chứa `QLBH-Setup.exe` và `QLBH-Ubuntu-Manager.exe`. |
 | `dist/ubuntu/` | Máy Ubuntu | `QLBH-Ubuntu-Server.tar.gz`, sẵn sàng tải lên máy chủ. |
 
 - `dist/ubuntu/release/` và `dist/windows/release/` là các thư mục đã giải nén để rà soát trước khi phát hành.
 - Ứng dụng Laravel vẫn cần các file PHP lúc chạy. Gói triển khai loại bỏ repository Git, mã Vue/CSS nguồn, mã kiểm thử và công cụ phát triển không cần trên máy cài.
-- Mã nguồn Ubuntu Server Manager (công cụ quản trị từ Windows) nằm tại `tools/ubuntu-server-manager/`; bản phát hành Windows kèm thư mục chạy Manager này. Các file này không phải payload QLBH chạy trên Ubuntu.
+- Mã nguồn Ubuntu Server Manager nằm trong `tools/ubuntu-server-manager/`; bản phát hành chỉ kèm `QLBH-Ubuntu-Manager.exe`, không kèm mã Python.
 
-Tạo lại cả hai gói:
+Mở ứng dụng tạo bộ cài bằng cách bấm đúp file `Tao-bo-cai-QLBH.bat` ở thư mục gốc dự án. Ứng dụng sẽ hỏi thông tin GitHub và tùy chọn gói, sau đó tạo:
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build-release-packages.ps1
-```
+- Windows: `dist/windows/QLBH-Windows-Setup.zip`
+- Ubuntu: `dist/ubuntu/QLBH-Ubuntu-Server.tar.gz`
 
-Script sẽ hỏi URL GitHub, nhánh, phiên bản và xác nhận trước khi tạo bộ cài. Có thể truyền `-GitHubRepo`, `-Branch`, `-Version` hoặc `-NonInteractive` để chạy tự động. Nếu để trống repository, gói vẫn được tạo nhưng Manager cần nhập repository trước khi kiểm tra bản mới. Phát hành cập nhật tự động từ commit sạch; bộ đóng gói đánh dấu bản được tạo từ workspace có thay đổi chưa commit.
+Có thể chạy launcher với tham số `-GitHubRepo`, `-Branch`, `-ReleaseVersion` hoặc `-NonInteractive` để tự động hóa. Nếu để trống repository, gói vẫn được tạo nhưng Manager cần nhập repository trước khi kiểm tra bản mới. Phát hành cập nhật tự động từ commit sạch; bộ đóng gói đánh dấu bản được tạo từ workspace có thay đổi chưa commit.
+
+Mở công cụ quản trị máy Ubuntu qua SSH bằng `QLBH-Ubuntu-Manager.bat` trong thư mục mã nguồn, hoặc chạy `QLBH-Ubuntu-Manager.exe` trong gói Windows đã tạo.
 
 Chi tiết luồng phát hành, cập nhật và gỡ cài đặt: [docs/PHAT-HANH.md](docs/PHAT-HANH.md).
 

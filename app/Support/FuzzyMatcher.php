@@ -91,4 +91,25 @@ class FuzzyMatcher
 
         return array_values(array_unique($fragments));
     }
+
+    /**
+     * Chỉ lấy bản ghi có đủ các từ tìm kiếm, bất kể thứ tự và cho phép bỏ qua
+     * các từ nằm giữa tên (ví dụ: "cường lực 15 pro").
+     * $columns phải là các cột thuộc chính query; quan hệ có thể được thêm
+     * riêng bằng orWhereHas ở nơi gọi nếu cần.
+     */
+    public static function applyTokens($query, string $term, array $columns): void
+    {
+        foreach (self::tokens($term) as $token) {
+            $variants = array_unique([$token, str_replace('d', 'đ', $token)]);
+            $query->where(function ($match) use ($columns, $variants): void {
+                foreach ($variants as $variant) {
+                    $like = '%' . addcslashes($variant, '\\%_') . '%';
+                    foreach ($columns as $column) {
+                        $match->orWhere($column, 'like', $like);
+                    }
+                }
+            });
+        }
+    }
 }

@@ -4,21 +4,25 @@
 
 1. **Nguồn phát triển:** thư mục gốc của repository. Đây là nơi sửa Laravel, Vue, giao diện, migrations và công cụ build. Chỉ nhóm phát triển làm việc tại đây.
 2. **Ubuntu:** `dist/ubuntu/QLBH-Ubuntu-Server.tar.gz` và thư mục đã bung `dist/ubuntu/release/QLBH-Ubuntu-Server/`. Chỉ tải gói tar lên máy Ubuntu. Gói có PHP runtime của Laravel và tài nguyên đã build vì đó là thành phần cần để ứng dụng hoạt động; không có `.git`, mã Vue/CSS nguồn hoặc bộ kiểm thử.
-3. **Windows:** `dist/windows/QLBH-Windows-Setup.zip` và thư mục đã bung `dist/windows/release/`. Người dùng chạy `QLBH-Setup.exe`; bộ cài triển khai ứng dụng cùng các runtime đã đóng gói và Manager Windows.
+3. **Windows:** `dist/windows/QLBH-Windows-Setup.zip` và thư mục đã bung `dist/windows/release/`. Gói có `QLBH-Setup.exe` cùng `QLBH-Ubuntu-Manager.exe` để quản trị server Ubuntu. Không kèm mã Python của Manager.
 
-Mã nguồn **Ubuntu Server Manager chạy trên máy Windows** nằm tại `tools/ubuntu-server-manager/` và được đưa vào gói Windows dưới `Ubuntu-Server-Manager/`. Không tải thư mục này lên Ubuntu; máy Ubuntu chỉ nhận file tar runtime.
+Mã nguồn **Ubuntu Server Manager chạy trên máy Windows** nằm tại `tools/ubuntu-server-manager/`. Bộ build cần Python 3, Paramiko và PyInstaller để đóng gói Manager thành EXE; không tải mã nguồn này lên Ubuntu.
+
+Mở công cụ quản trị máy Ubuntu qua SSH bằng `QLBH-Ubuntu-Manager.bat` ở thư mục gốc.
 
 ## Tạo gói
 
-Từ PowerShell tại repository:
+Mở ứng dụng bằng cách bấm đúp `Tao-bo-cai-QLBH.bat` ở thư mục gốc. Nếu cần chạy tự động qua PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build-release-packages.ps1 `
+powershell -STA -ExecutionPolicy Bypass -File scripts\build-release-packages.ps1 `
   -GitHubRepo git@github.com:OWNER/REPOSITORY.git `
-  -Branch main -Version 1.2.0
+  -Branch main -ReleaseVersion 1.2.0
 ```
 
-Khi không truyền tham số, script hỏi URL GitHub, nhánh, phiên bản và xác nhận trước khi tạo file. Có thể nhập URL SSH cho kho private (server phải được cấp Deploy Key) hoặc URL HTTPS cho kho public. `-NonInteractive` tắt các câu hỏi để dùng trong CI; khi đó truyền trước repository/branch/version cần thiết. Script build giao diện và gói phụ thuộc offline, tạo Windows Setup, lọc payload Ubuntu, ghi `release.json` và SHA-256 vào `MANIFEST.txt`. Có thể bỏ qua bước đã hoàn tất bằng `-SkipFrontend` hoặc `-SkipOffline`. `-SkipCamera` tạo gói nhỏ hơn, không kèm thành phần camera AI.
+Khi không truyền `-NonInteractive`, script mở cửa sổ nhập URL GitHub, nhánh, phiên bản và chọn thành phần; xác nhận trong cửa sổ sẽ bắt đầu build. Có thể nhập URL SSH cho kho private (server phải được cấp Deploy Key) hoặc URL HTTPS cho kho public. `-NonInteractive` tắt giao diện để dùng trong CI; khi đó truyền trước repository/branch/version cần thiết. Script build giao diện và gói phụ thuộc offline, tạo Windows Setup, lọc payload Ubuntu, ghi `release.json` và SHA-256 vào `MANIFEST.txt`. Có thể bỏ qua bước đã hoàn tất bằng `-SkipFrontend` hoặc `-SkipOffline`. `-SkipCamera` tạo gói nhỏ hơn, không kèm thành phần camera AI.
+
+Chỉ dùng launcher chung; script build Windows và offline là các bước nội bộ của ứng dụng. Sau khi tạo thành công cả hai gói mới, ứng dụng xóa các file ZIP/TAR cũ ở thư mục `dist` gốc và bản sao Manager trùng nội dung trong `dist/ubuntu`, giữ lại mã nguồn chuẩn trong `tools/ubuntu-server-manager/`.
 
 Trước khi phát hành, commit thay đổi và tạo tag phiên bản. Metadata ghi commit, nhánh, repository và trạng thái workspace. Bộ cài được tạo từ workspace chưa commit có `dirty: true`; Ubuntu Manager từ chối so sánh bản đó với GitHub để tránh thông báo/cập nhật sai commit.
 

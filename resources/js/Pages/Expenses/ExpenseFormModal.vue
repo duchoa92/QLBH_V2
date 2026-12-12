@@ -11,6 +11,7 @@ const props = defineProps({
     expense: { type: Object, default: null },
     categories: { type: Array, default: () => [] },
     utilityRates: { type: Object, default: () => ({}) },
+    unpaidRecurringExpenses: { type: Array, default: () => [] },
     defaultDate: { type: String, required: true },
 })
 const emit = defineEmits(['close'])
@@ -58,6 +59,32 @@ const meterOn = computed(() => isMeterCategory(form.category))
 const unit = computed(() => meterUnit(form.category))
 const consumption = computed(() => Math.max(0, num(form.meter_new_index) - num(form.meter_old_index)))
 
+const normalizeText = value => String(value || '').toLocaleLowerCase('vi').replace(/đ/g, 'd').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()
+const expenseSuggestions = computed(() => {
+    if (editing.value) return []
+    const query = normalizeText(form.description)
+    const terms = query.split(/[^a-z0-9]+/).filter(Boolean)
+    return props.unpaidRecurringExpenses
+        .filter(item => {
+            if (item.category === form.category) return true
+            if (!terms.length) return false
+            const name = normalizeText(item.description)
+            const words = name.split(/[^a-z0-9]+/).filter(Boolean)
+            return terms.every(term => words.some(word => word.includes(term) || term.includes(word)))
+        })
+        .slice(0, 5)
+})
+
+const applyExpenseSuggestion = item => {
+    form.category = item.category
+    form.description = item.description
+    descTouched = true
+    form.amount = String(Math.round(Number(item.amount) || 0))
+    form.recipient = item.recipient || ''
+    form.note = item.note || ''
+    if (item.payment_method) form.payment_method = item.payment_method
+}
+
 // Chọn Điện/Nước khi tạo mới: điền sẵn chỉ số cũ và đơn giá lưu lần trước.
 const loadRate = () => {
     const rate = props.utilityRates?.[form.category]
@@ -79,7 +106,7 @@ const recalc = () => {
 }
 
 const submit = () => {
-    const options = { preserveScroll: true, onSuccess: () => emit('close') }
+    const options = { preserveScroll: true, onFinish: () => { if (form.wasSuccessful) emit('close') } }
     if (editing.value) {
         form.transform(({ pay_now, ...data }) => data).put(route('expenses.update', props.expense.id), options)
     } else {
@@ -110,6 +137,19 @@ const submit = () => {
                 <input v-model="form.description" required @input="descTouched = true" maxlength="255" placeholder="VD: Tiền điện tháng 12, Mua vật tư đóng gói..." class="mt-1 w-full rounded-xl border-slate-200 text-sm" />
                 <small class="text-rose-600">{{ form.errors.description }}</small>
             </label>
+
+            <div v-if="expenseSuggestions.length" class="-mt-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                <p class="mb-2 text-xs font-semibold text-amber-900">Lịch chi phí cố định chưa thanh toán{{ form.category ? ` · ${categoryLabels[form.category] || form.category}` : '' }}</p>
+                <div class="space-y-1.5">
+                    <button v-for="item in expenseSuggestions" :key="item.id" type="button" class="flex w-full items-center justify-between gap-3 rounded-lg border border-amber-100 bg-white px-3 py-2 text-left transition hover:border-amber-300 hover:bg-amber-50" @click="applyExpenseSuggestion(item)">
+                        <span class="min-w-0">
+                            <span class="block truncate text-xs font-semibold text-slate-800">{{ item.description }}</span>
+                            <span class="block text-[11px] text-slate-500">{{ categoryLabels[item.category] || item.category }}<template v-if="item.recipient"> · {{ item.recipient }}</template></span>
+                        </span>
+                        <span class="shrink-0 text-xs font-bold text-amber-800">{{ fmtNum(item.amount) }} ₫</span>
+                    </button>
+                </div>
+            </div>
 
             <!-- Tính theo chỉ số công tơ (chỉ hiện khi chọn Điện hoặc Nước) -->
             <div v-if="meterOn" class="space-y-3 rounded-xl border border-sky-200/80 bg-sky-50/70 p-4">

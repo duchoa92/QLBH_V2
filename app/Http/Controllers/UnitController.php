@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Unit;
+use App\Support\FuzzyMatcher;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -17,8 +18,9 @@ class UnitController extends Controller
         $units = Unit::query()
             ->select('id', 'name', 'short_name', 'is_active')
             ->when($request->filled('search'), function ($q) use ($request) {
-                $keyword = '%'.$request->query('search').'%';
-                $q->where(fn ($w) => $w->where('name', 'like', $keyword)->orWhere('short_name', 'like', $keyword));
+                $q->where(function ($match) use ($request): void {
+                    FuzzyMatcher::applyTokens($match, (string) $request->query('search'), ['name', 'short_name']);
+                });
             })
             ->when(in_array($request->query('sort_by'), ['id', 'name', 'short_name', 'is_active'], true), function ($q) use ($request) {
                 $q->orderBy($request->query('sort_by'), $request->query('sort_order') === 'desc' ? 'desc' : 'asc');

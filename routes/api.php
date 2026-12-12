@@ -14,10 +14,10 @@ use App\Http\Controllers\Api\ReferenceDataController;
 use App\Http\Controllers\Api\DataVersionController;
 use App\Http\Controllers\Api\SaleController;
 use App\Http\Controllers\Api\GlobalSearchController;
+use App\Http\Controllers\Api\VietQrAppsController;
 use App\Http\Controllers\Api\AdministrativeUnitController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\BankTransferWebhookController;
-use App\Http\Controllers\SettingController;
 
 Route::post('/webhooks/bank-transactions', [BankTransferWebhookController::class, 'receive'])->name('bank-payments.webhook');
 
@@ -33,7 +33,7 @@ Route::middleware([DoorCameraKey::class, SubstituteBindings::class])->prefix('ca
 
 Route::middleware(['web', 'auth'])->group(function ()
 {
-    Route::get('/vietqr/apps/{platform}', fn (SettingController $controller, string $platform) => response()->json($controller->vietQrApps($platform)))
+    Route::get('/vietqr/apps/{platform}', VietQrAppsController::class)
         ->middleware('permission:stock_imports.create');
     Route::get('/global-search', GlobalSearchController::class);
     // Số phiên bản dữ liệu theo nhóm: các trang hỏi định kỳ để tự làm mới khi có thay đổi (rất nhẹ).

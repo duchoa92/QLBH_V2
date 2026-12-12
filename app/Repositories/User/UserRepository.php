@@ -3,6 +3,7 @@
 namespace App\Repositories\User;
 
 use App\Models\User;
+use App\Support\FuzzyMatcher;
 use App\Repositories\Base\BaseRepository;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
@@ -29,27 +30,9 @@ class UserRepository extends BaseRepository
 
             ->when(
                 request('search'),
-                function ($query) {
-
-                    $query->where(function ($q) {
-
-                        $q->where(
-                            'name',
-                            'like',
-                            '%' . request('search') . '%'
-                        )
-
-                        ->orWhere(
-                            'username',
-                            'like',
-                            '%' . request('search') . '%'
-                        )
-
-                        ->orWhere(
-                            'phone',
-                            'like',
-                            '%' . request('search') . '%'
-                        );
+                function ($query): void {
+                    $query->where(function ($match): void {
+                        FuzzyMatcher::applyTokens($match, (string) request('search'), ['name', 'username', 'phone', 'email']);
                     });
                 }
             )

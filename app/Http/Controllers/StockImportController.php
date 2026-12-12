@@ -13,6 +13,7 @@ use App\Models\Category;
 use App\Models\Supplier;
 use App\Models\Product;
 use App\Models\Customer;
+use App\Support\FuzzyMatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Validation\Rule;
@@ -61,33 +62,24 @@ class StockImportController extends Controller
             ->when($dateFrom !== '', fn ($query) => $query->whereDate('import_date', '>=', $dateFrom))
             ->when($dateTo !== '', fn ($query) => $query->whereDate('import_date', '<=', $dateTo))
             ->when($search !== '', function ($query) use ($search) {
-                $query->where(function ($query) use ($search) {
-                    $query
-                        ->where('code', 'like', "%{$search}%")
-                        ->orWhereHas('supplier', function ($supplier) use ($search) {
-                            $supplier
-                                ->where('name', 'like', "%{$search}%")
-                                ->orWhere('phone', 'like', "%{$search}%");
-                        })
-                        ->orWhereHas('customer', function ($customer) use ($search) {
-                            $customer
-                                ->where('full_name', 'like', "%{$search}%")
-                                ->orWhere('phone', 'like', "%{$search}%")
-                                ->orWhere('cccd', 'like', "%{$search}%");
-                        })
-                        ->orWhere('party_name', 'like', "%{$search}%")
-                        ->orWhere('party_phone', 'like', "%{$search}%")
-                        ->orWhereHas('user', fn ($user) => $user->where('name', 'like', "%{$search}%"))
-                        ->orWhereHas('items.product', fn ($product) => $product
-                            ->where('name', 'like', "%{$search}%")
-                            ->orWhere('sku', 'like', "%{$search}%"))
-                        ->orWhereIn('id', ProductImeiHistory::query()
-                            ->where('reference_type', StockImport::class)
-                            ->where('type', 'import')
-                            ->whereHas('productImei', fn ($imei) => $imei
-                                ->where('imei', 'like', "%{$search}%")
-                                ->orWhere('serial', 'like', "%{$search}%"))
-                            ->select('reference_id'));
+                $query->where(function ($query) use ($search): void {
+                    foreach (FuzzyMatcher::tokens($search) as $token) {
+                        $like = '%' . addcslashes($token, '\\%_') . '%';
+                        $query->where(function ($part) use ($like): void {
+                            $part->where('code', 'like', $like)
+                                ->orWhere('party_name', 'like', $like)
+                                ->orWhere('party_phone', 'like', $like)
+                                ->orWhereHas('supplier', fn ($supplier) => $supplier->where('name', 'like', $like)->orWhere('search_text', 'like', $like)->orWhere('phone', 'like', $like))
+                                ->orWhereHas('customer', fn ($customer) => $customer->where('full_name', 'like', $like)->orWhere('search_text', 'like', $like)->orWhere('phone', 'like', $like)->orWhere('cccd', 'like', $like))
+                                ->orWhereHas('user', fn ($user) => $user->where('name', 'like', $like))
+                                ->orWhereHas('items.product', fn ($product) => $product->where('name', 'like', $like)->orWhere('search_text', 'like', $like)->orWhere('sku', 'like', $like))
+                                ->orWhereIn('id', ProductImeiHistory::query()
+                                    ->where('reference_type', StockImport::class)
+                                    ->where('type', 'import')
+                                    ->whereHas('productImei', fn ($imei) => $imei->where('imei', 'like', $like)->orWhere('serial', 'like', $like))
+                                    ->select('reference_id'));
+                        });
+                    }
                 });
             })
             ->when($sortBy === 'items_count', fn ($query) => $query->orderBy('items_count', $sortOrder), fn ($query) => $query->orderBy($sortBy, $sortOrder))
@@ -492,14 +484,9 @@ class StockImportController extends Controller
         if (mb_strlen($search) < 2) {
             return response()->json(['customers' => []]);
         }
-        $normalizedSearch = Customer::normalizeSearch($search);
-
         $customers = Customer::query()
-            ->where(function ($query) use ($search, $normalizedSearch): void {
-                $query->where('search_text', 'like', "%{$normalizedSearch}%")
-                    ->orWhere('phone', 'like', "%{$search}%")
-                    ->orWhere('cccd', 'like', "%{$search}%")
-                    ->orWhere('code', 'like', "%{$search}%");
+            ->where(function ($query) use ($search): void {
+                FuzzyMatcher::applyTokens($query, $search, ['full_name', 'search_text', 'phone', 'cccd', 'code']);
             })
             ->orderBy('full_name')
             ->limit(10)

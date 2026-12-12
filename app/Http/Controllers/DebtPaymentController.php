@@ -8,6 +8,7 @@ use App\Models\Supplier;
 use App\Models\SupplierDebt;
 use App\Models\Sale;
 use App\Models\StockImport;
+use App\Support\FuzzyMatcher;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -45,10 +46,9 @@ class DebtPaymentController extends Controller
         $nameColumn = $isCustomer ? 'full_name' : 'name';
 
         $rows = $model->where('debt_balance', '>', 0)
-            ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
-                ->where($nameColumn, 'like', "%{$search}%")
-                ->orWhere('code', 'like', "%{$search}%")
-                ->orWhere('phone', 'like', "%{$search}%")))
+            ->when($search !== '', fn ($query) => $query->where(function ($match) use ($nameColumn, $search): void {
+                FuzzyMatcher::applyTokens($match, $search, [$nameColumn, 'search_text', 'code', 'phone']);
+            }))
             ->when($level !== '', function ($query) use ($levels, $level) {
                 [$min, $max] = $levels[$level];
                 $query->where('debt_balance', '>', $min);

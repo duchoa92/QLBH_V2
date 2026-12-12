@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\BrandController;
+use App\Http\Controllers\HomeController;
 use App\Http\Controllers\DoorCameraSettingsController;
 use App\Http\Controllers\MailSettingsController;
 use App\Http\Controllers\Setup\InstallerController;
@@ -50,11 +51,7 @@ Route::post('/setup/test', [InstallerController::class, 'test'])->name('setup.te
 Route::post('/setup/install', [InstallerController::class, 'install'])->name('setup.install');
 Route::get('/setup/complete', [InstallerController::class, 'complete'])->name('setup.complete');
 
-Route::get('/', function () {
-    return auth()->check()
-        ? redirect(auth()->user()->landingPath())
-        : redirect()->route('login');
-});
+Route::get('/', HomeController::class);
 
 // Trang Cài đặt hỏi địa chỉ MỚI sau khi đổi IP: chỉ chuyển trang khi máy chủ ở đó thật sự chạy được (CSDL + giao diện đã build).
 Route::get('/network-ping', [ServerNetworkController::class, 'ping'])->name('network.ping');

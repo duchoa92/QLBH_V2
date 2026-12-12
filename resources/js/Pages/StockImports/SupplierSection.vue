@@ -28,6 +28,7 @@ import SupplierForm from '@/Pages/Suppliers/Form.vue'
 import CustomerFormModal from '@/Pages/Customers/CustomerFormModal.vue'
 import CustomerIdCardScanner from '@/Components/CustomerIdCardScanner.vue'
 import api from '@/Services/api'
+import { toast } from 'vue-sonner'
 
 
 /*
@@ -227,6 +228,10 @@ const createCustomer = () => {
 
 const createSupplier = () => {
 
+    // Gợi ý được Teleport ra body với z-index cao hơn modal. Đóng gợi ý trước
+    // khi mở form để nó không phủ lên form tạo nhà cung cấp trên mobile.
+    suppliers.value = []
+
     openModal(SupplierForm, {
 
         props: {
@@ -237,7 +242,9 @@ const createSupplier = () => {
         },
 
         onUpdated: newSupplier => {
+            if (!newSupplier) return
             emit('selected', newSupplier)
+            toast.success(`Đã tạo nhà cung cấp ${newSupplier.name}`)
         },
 
     })

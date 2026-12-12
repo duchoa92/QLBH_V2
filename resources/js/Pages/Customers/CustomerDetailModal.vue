@@ -70,7 +70,7 @@ const pay = (order) => {
 
         <template v-if="data" #stats>
             <StatCard label="Công nợ" :value="formatMoney(data.stats.debt_balance)" :tone="owing ? 'danger' : 'success'" :icon="Wallet" :hint="owing ? 'Cần thu' : 'Không còn nợ'" />
-            <StatCard label="Tổng chi tiêu" :value="formatMoney(data.stats.total_spent)" tone="success" :icon="ShoppingBag" />
+            <StatCard label="Tổng chi tiêu" :value="formatMoney(data.stats.total_spent)" tone="success" :icon="ShoppingBag" hint="Bán hàng và sửa chữa" />
             <StatCard v-if="data.stats.total_profit !== null" label="Lợi nhuận" :value="formatMoney(data.stats.total_profit)" :tone="data.stats.total_profit >= 0 ? 'success' : 'danger'" :icon="TrendingUp" hint="Bán hàng và sửa chữa" />
             <StatCard label="Số đơn hàng" :value="data.stats.total_orders" tone="info" :icon="ShoppingBag" :hint="data.stats.last_order_at ? 'Gần nhất ' + data.stats.last_order_at : 'Chưa mua lần nào'" />
             <StatCard label="Điểm tích lũy" :value="Number(data.stats.point_balance).toLocaleString('vi-VN')" tone="warning" :icon="Star" />

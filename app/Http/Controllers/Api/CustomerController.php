@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
+use App\Support\FuzzyMatcher;
 use App\Services\CustomerService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -124,11 +125,6 @@ class CustomerController extends Controller
             ''
         );
 
-        $keyword =
-            Customer::normalizeSearch(
-                $search
-            );
-
         $customers = Customer::query()
 
             ->select([
@@ -139,30 +135,8 @@ class CustomerController extends Controller
                 'debt_balance',
             ])
 
-            ->where(function ($q)
-            use (
-                $keyword,
-                $search
-            ) {
-
-                $q
-
-                    ->where(
-                        'search_text',
-                        'like',
-                        "%{$keyword}%"
-                    )
-
-                    ->orWhere(
-                        'phone',
-                        'like',
-                        "%{$search}%"
-                    )
-                    ->orWhere(
-                        'cccd',
-                        'like',
-                        "%{$search}%"
-                    );
+            ->where(function ($q) use ($search): void {
+                FuzzyMatcher::applyTokens($q, $search, ['full_name', 'search_text', 'phone', 'cccd', 'code', 'email']);
             })
 
             ->notBlocked()
