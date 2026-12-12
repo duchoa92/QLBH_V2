@@ -14,13 +14,12 @@ class StoreBrandRequest extends FormRequest
 
     public function rules(): array
     {
-        return [
+        $rules = [
             // Thương hiệu dùng chung nên tên là duy nhất trên toàn hệ thống.
             'name' => [
                 'required',
                 'string',
                 'max:255',
-                Rule::unique('brands', 'name'),
             ],
             'category_ids' => [
                 'required',
@@ -41,6 +40,14 @@ class StoreBrandRequest extends FormRequest
                 'boolean',
             ],
         ];
+
+        // Tạo nhanh (JSON) từ form sản phẩm: nếu trùng tên thì BrandService::createOrAttach
+        // dùng lại / khôi phục thương hiệu cũ và gắn thêm danh mục, nên không chặn ở đây.
+        if (!$this->expectsJson()) {
+            $rules['name'][] = Rule::unique('brands', 'name');
+        }
+
+        return $rules;
     }
 
     public function messages(): array

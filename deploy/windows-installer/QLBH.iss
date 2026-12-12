@@ -1,5 +1,7 @@
 ﻿#define ProductName "QLBH Server"
-#define ProductVersion "1.0.0"
+#ifndef ProductVersion
+  #define ProductVersion "1.0.0"
+#endif
 
 #define FrankenPhpVersion "1.13.6"
 #define MySqlVersion "8.4.3"
@@ -38,7 +40,7 @@ SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
 ArchitecturesInstallIn64BitMode=x64
-Uninstallable=no
+Uninstallable=yes
 SetupIconFile=..\qlbh.ico
 
 [Tasks]
@@ -85,6 +87,13 @@ Filename: "{commondesktop}\QLBH (mở website).url"; Section: "InternetShortcut"
 
 [Run]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\install-windows.ps1"" {code:InstallerOptions}"; WorkingDir: "{app}"; Flags: postinstall waituntilterminated; Description: "Cài runtime và cấu hình QLBH"
+
+[UninstallRun]
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\uninstall-windows.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "QLBHCleanup"
+
+[UninstallDelete]
+; Dữ liệu người dùng đã được chuyển ra ngoài {app} bởi uninstall-windows.ps1.
+Type: filesandordirs; Name: "{app}"
 
 [Code]
 function InstallerOptions(Param: String): String;

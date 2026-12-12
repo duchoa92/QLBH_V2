@@ -1,6 +1,9 @@
 ﻿<# Build a single-file QLBH Setup.exe using Inno Setup 6. Run from any directory. #>
 [CmdletBinding()]
-param([string] $CompilerPath = '')
+param(
+    [string] $CompilerPath = '',
+    [string] $Version = '1.0.0'
+)
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not $CompilerPath) {
@@ -15,6 +18,6 @@ if (-not $CompilerPath -or -not (Test-Path $CompilerPath)) {
     throw 'Chưa tìm thấy ISCC.exe. Cài Inno Setup 6 rồi chạy lại scripts\build-windows-setup.ps1.'
 }
 $scriptPath = Join-Path $projectRoot 'deploy\windows-installer\QLBH.iss'
-& $CompilerPath /Qp $scriptPath
+& $CompilerPath /Qp "/DProductVersion=$Version" $scriptPath
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup build thất bại (mã $LASTEXITCODE)." }
 Write-Host "Đã tạo bộ cài: $(Join-Path $projectRoot 'dist\QLBH-Setup.exe')" -ForegroundColor Green

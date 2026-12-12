@@ -1,24 +1,25 @@
 # QLBH Server
 
-Hai gói phát hành được tạo trong thư mục `dist`:
+Mã dùng để phát triển tiếp tục nằm ở thư mục gốc của repository (`C:\QLBH`). Không phát triển trực tiếp trong các thư mục xuất bản. Bộ đóng gói tạo hai đầu ra riêng:
 
-| Nền tảng | Gói | Cách dùng |
+| Thư mục đầu ra | Dành cho | Gói |
 |---|---|---|
-| Windows 10/11 | `QLBH-Windows-Setup.zip` | Giải nén, chạy `QLBH-Setup.exe` bằng quyền Administrator. |
-| Ubuntu 22.04/24.04 | `QLBH-Ubuntu-Server.tar.gz` | Giải nén vào `/var/www/qlbh`, rồi chạy `scripts/install-ubuntu.sh`. |
+| `dist/windows/` | Máy Windows | `QLBH-Windows-Setup.zip` chứa `QLBH-Setup.exe`. |
+| `dist/ubuntu/` | Máy Ubuntu | `QLBH-Ubuntu-Server.tar.gz`, sẵn sàng tải lên máy chủ. |
 
-- [Hướng dẫn cài Windows (HTML)](docs/HUONG-DAN-WINDOWS.html) (nguồn: [CAI-DAT-WINDOWS.md](docs/CAI-DAT-WINDOWS.md))
-- [Hướng dẫn dành cho kỹ thuật (HTML)](docs/HUONG-DAN-WINDOWS-FRANKENPHP.html)
-- [Kiến trúc Windows FrankenPHP + MySQL](docs/KIEN-TRUC-WINDOWS-FRANKENPHP.md)
-- [Hướng dẫn Ubuntu](docs/CAI-DAT-UBUNTU.md)
+- `dist/ubuntu/release/` và `dist/windows/release/` là các thư mục đã giải nén để rà soát trước khi phát hành.
+- Ứng dụng Laravel vẫn cần các file PHP lúc chạy. Gói triển khai loại bỏ repository Git, mã Vue/CSS nguồn, mã kiểm thử và công cụ phát triển không cần trên máy cài.
+- Ubuntu Server Manager (công cụ quản trị từ Windows) hiện có mã trong `dist/ubuntu/`; các file này không phải payload QLBH chạy trên Ubuntu.
 
-Bộ cài Windows đã kèm sẵn gói offline (FrankenPHP, MySQL, thư viện PHP, Visual C++, tùy chọn Camera AI): máy khách cài và chạy được khi không có Internet, không nhận mã nguồn giao diện.
-
-Tạo lại cả hai gói (xem [Đóng gói và phát hành](docs/DONG-GOI-PHAT-HANH.md)):
+Tạo lại cả hai gói:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-release-packages.ps1
 ```
+
+Script sẽ hỏi URL GitHub, nhánh, phiên bản và xác nhận trước khi tạo bộ cài. Có thể truyền `-GitHubRepo`, `-Branch`, `-Version` hoặc `-NonInteractive` để chạy tự động. Nếu để trống repository, gói vẫn được tạo nhưng Manager cần nhập repository trước khi kiểm tra bản mới. Phát hành cập nhật tự động từ commit sạch; bộ đóng gói đánh dấu bản được tạo từ workspace có thay đổi chưa commit.
+
+Chi tiết luồng phát hành, cập nhật và gỡ cài đặt: [docs/PHAT-HANH.md](docs/PHAT-HANH.md).
 
 ---
 

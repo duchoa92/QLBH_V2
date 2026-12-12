@@ -386,6 +386,7 @@ const save = async () => {
             : `Đã lưu ${data?.samples || 1} mẫu nhận diện cho khách.`, discarded ? 'warn' : 'ok')
         toast.success(discarded ? 'Đã đăng ký và bỏ mẫu không đồng nhất.' : 'Đã đăng ký khuôn mặt khách hàng.')
         emit('updated')
+        emit('close')
     } catch (error) {
         const errors = error?.response?.data?.errors
         say(errors ? Object.values(errors).flat()[0] : (error?.response?.data?.message || 'Không lưu được dữ liệu.'), 'error')

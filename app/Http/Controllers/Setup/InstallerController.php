@@ -57,8 +57,14 @@ class InstallerController extends Controller
             $this->assertDriverAvailable($data['database_driver']);
             $this->probe($data);
         } catch (Throwable $exception) {
+            $message = 'Không thể kết nối: '.$this->describeDatabaseError($exception);
+            $saved = $this->savedDatabaseAccount();
+            if ($saved && $data['database_driver'] === 'mysql' && ($data['database_username'] ?? '') !== $saved['username']) {
+                $message .= " Bộ cài đã tạo tài khoản database '{$saved['username']}'; hãy dùng tài khoản này và để trống ô mật khẩu để tự lấy mật khẩu đã lưu.";
+            }
+
             return back()->withErrors([
-                'database' => 'Không thể kết nối: '.$this->describeDatabaseError($exception),
+                'database' => $message,
             ]);
         }
 

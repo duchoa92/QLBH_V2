@@ -7,11 +7,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class RecurringExpense extends Model
 {
-    protected $fillable = ['category', 'description', 'amount', 'due_day', 'interval_months', 'start_month', 'remind_days', 'payment_method', 'recipient', 'note', 'is_active', 'user_id'];
+    protected $fillable = ['category', 'calc_type', 'last_index', 'unit_price', 'description', 'amount', 'due_day', 'interval_months', 'start_month', 'remind_days', 'payment_method', 'recipient', 'note', 'is_active', 'user_id'];
 
     protected function casts(): array
     {
-        return ['amount' => 'decimal:2', 'is_active' => 'boolean'];
+        return ['amount' => 'decimal:2', 'unit_price' => 'decimal:2', 'is_active' => 'boolean'];
     }
 
     /** Tháng làm mốc của chu kỳ (Y-m): tháng bắt đầu đã chọn, không có thì tháng tạo lịch. */

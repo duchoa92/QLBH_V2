@@ -201,6 +201,7 @@ class TaxDeclarationController extends Controller
 
         $taxExpenses = Expense::query()
             ->where('category', 'tax')
+            ->where('status', 'paid')
             ->whereBetween('expense_date', [$from->toDateString(), $to->toDateString()])
             ->orderBy('expense_date')
             ->get(['id', 'description', 'expense_date', 'amount', 'recipient']);

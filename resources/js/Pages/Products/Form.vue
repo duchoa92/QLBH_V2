@@ -248,7 +248,9 @@ const handleReferenceCreated = (record) => {
         form.category_id = record.id
         form.brand_id = null
     } else if (type === 'brand') {
-        if (!brands.value.some(item => Number(item.id) === Number(record.id))) brands.value.push(record)
+        const existingBrand = brands.value.find(item => Number(item.id) === Number(record.id))
+        if (!existingBrand) brands.value.push(record)
+        else existingBrand.category_ids = record.category_ids // thương hiệu cũ vừa được gắn thêm danh mục
         // Thương hiệu mới được tạo cho danh mục đang chọn nên giữ nguyên danh mục.
         if (!form.category_id && record.category_ids?.length) form.category_id = record.category_ids[0]
         form.brand_id = record.id

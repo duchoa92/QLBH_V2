@@ -65,6 +65,7 @@ class DataVersion
         'expenses' => ['expenses'],
         'recurring_expenses' => ['expenses'],
         'recurring_expense_payments' => ['expenses'],
+        'utility_rates' => ['expenses'],
         'work_shifts' => ['work_shifts'],
 
         'users' => ['users'],

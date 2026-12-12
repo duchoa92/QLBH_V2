@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Chuẩn bị máy chủ Ubuntu 22.04/24.04 cho QLBH. Chạy một lần bằng root, sau đó mở http://<ip-máy-chủ>/setup để hoàn tất.
 #
-#   sudo bash scripts/install-ubuntu.sh [--php-version 8.4] [--server-name qlbh.local] [--https] [--with-mariadb] [--db-user admin --db-pass 'matkhau'] [--no-camera] [--no-nginx] [--no-build]
+#   sudo bash scripts/install-ubuntu.sh [--php-version 8.4] [--server-name qlbh.local] [--https] [--with-mariadb|--with-mysql] [--db-user admin --db-pass 'matkhau'] [--no-camera] [--no-nginx] [--no-build]
 #
 #   --db-user / --db-pass: tạo sẵn tài khoản MySQL/MariaDB (quyền với database tên bắt đầu bằng qlbh) để nhập vào trang /setup.
 #                          Bỏ --db-pass thì script sẽ hỏi mật khẩu. Không cần --with-mariadb nếu máy đã có MySQL.
@@ -18,6 +18,7 @@ set -euo pipefail
 SERVER_NAME="_"
 PHP_VERSION="8.4"
 WITH_MARIADB=0
+WITH_MYSQL=0
 WITH_CAMERA=1
 STATIC_IP=0
 NO_STATIC_IP=0
@@ -31,6 +32,7 @@ WITH_NGINX=1
 WITH_HTTPS=0
 BUILD_ASSETS=1
 FORCE_BUILD=0
+OFFLINE=0
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WEB_USER="www-data"
 
@@ -39,6 +41,7 @@ while [[ $# -gt 0 ]]; do
         --server-name) SERVER_NAME="${2:?thiếu giá trị cho --server-name}"; shift 2 ;;
         --php-version) PHP_VERSION="${2:?thiếu giá trị cho --php-version}"; shift 2 ;;
         --with-mariadb) WITH_MARIADB=1; shift ;;
+        --with-mysql) WITH_MYSQL=1; shift ;;
         --db-user) DB_USER="${2:?thiếu giá trị cho --db-user}"; shift 2 ;;
         --db-pass) DB_PASS="${2:?thiếu giá trị cho --db-pass}"; shift 2 ;;
         --with-camera) WITH_CAMERA=1; shift ;;
@@ -54,6 +57,7 @@ while [[ $# -gt 0 ]]; do
         --https) WITH_HTTPS=1; shift ;;
         --no-nginx) WITH_NGINX=0; shift ;;
         --no-build) BUILD_ASSETS=0; shift ;;
+        --offline) OFFLINE=1; BUILD_ASSETS=0; WITH_CAMERA=0; WITH_TAILSCALE=0; shift ;;
         --rebuild) FORCE_BUILD=1; shift ;;
         -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
         *) echo "Tham số không hợp lệ: $1" >&2; exit 2 ;;
@@ -68,12 +72,70 @@ if ! grep -qi 'ubuntu' /etc/os-release; then
     echo "Script chỉ hỗ trợ Ubuntu." >&2
     exit 1
 fi
+if [[ $WITH_MARIADB -eq 1 && $WITH_MYSQL -eq 1 ]]; then
+    echo "Chỉ chọn một hệ quản trị: --with-mariadb hoặc --with-mysql." >&2
+    exit 2
+fi
+
+# Chỉ khởi động đúng máy chủ mà người dùng đã chọn. Với lựa chọn "đã có sẵn",
+# ưu tiên server đang hoạt động để không vô tình khởi chạy đồng thời hai engine.
+DB_SERVICES=()
+if [[ $WITH_MARIADB -eq 1 ]]; then
+    DB_SERVICES=(mariadb)
+elif [[ $WITH_MYSQL -eq 1 ]]; then
+    DB_SERVICES=(mysql)
+fi
 
 log() { printf '\n==> %s\n' "$*"; }
 
+# Ubuntu 26.04 ships an enforcing mariadbd AppArmor profile. During a fresh
+# system-table initialization it can deny the capabilities used by the helper.
+# Temporarily add only those capabilities, then restore the local profile exactly.
+initialize_mariadb_datadir() (
+    local datadir="$1" profile=/etc/apparmor.d/mariadbd local_rules=/etc/apparmor.d/local/mariadbd backup had_rules=0 init_status=0
+    install -d -o mysql -g mysql -m 0750 "$datadir"
+    chown mysql:mysql "$datadir"
+    if [[ ! -f $profile ]] || ! command -v apparmor_parser >/dev/null 2>&1; then
+        mariadb-install-db --user=mysql --datadir="$datadir"
+        return
+    fi
+
+    install -d -m 0755 /etc/apparmor.d/local
+    if [[ -L $local_rules || ( -e $local_rules && ! -f $local_rules ) ]]; then
+        echo "Không sửa được AppArmor: $local_rules không phải file thường." >&2
+        return 1
+    fi
+    backup="$(mktemp /run/qlbh-mariadbd-local.XXXXXX)"
+    if [[ -f $local_rules ]]; then cp -a "$local_rules" "$backup"; had_rules=1; else : > "$backup"; fi
+    restore_mariadb_apparmor() {
+        if [[ $had_rules -eq 1 ]]; then cp -a "$backup" "$local_rules"; else rm -f "$local_rules"; fi
+        apparmor_parser -r "$profile" || return 1
+    }
+    cleanup_mariadb_apparmor() {
+        local status=$?
+        trap - EXIT INT TERM HUP
+        restore_mariadb_apparmor || status=1
+        [[ $status -ne 0 ]] || rm -f "$backup"
+        exit "$status"
+    }
+    trap cleanup_mariadb_apparmor EXIT INT TERM HUP
+    printf '\n# QLBH temporary permissions for system-table initialization\ncapability dac_override,\ncapability setgid,\ncapability setuid,\n' >> "$local_rules"
+    if ! apparmor_parser -r "$profile"; then
+        restore_mariadb_apparmor || { echo 'Không khôi phục được AppArmor profile sau lỗi nạp policy.' >&2; return 1; }
+        trap - EXIT INT TERM HUP
+        rm -f "$backup"
+        return 1
+    fi
+    mariadb-install-db --user=mysql --datadir="$datadir" || init_status=$?
+    restore_mariadb_apparmor || { echo 'Không khôi phục được AppArmor profile; giữ MariaDB dừng để kiểm tra.' >&2; return 1; }
+    trap - EXIT INT TERM HUP
+    rm -f "$backup"
+    return "$init_status"
+)
+
 # Cần internet để tải PHP, thư viện, Docker...
-if ! getent hosts archive.ubuntu.com >/dev/null 2>&1 || ! (curl -fsS -m 8 -o /dev/null https://archive.ubuntu.com 2>/dev/null || ping -c1 -W3 1.1.1.1 >/dev/null 2>&1); then
-    echo "CẢNH BÁO: máy chủ chưa ra được internet (hoặc DNS lỗi). Kiểm tra dây mạng/Wi-Fi/router rồi chạy lại; bước tải gói sẽ thất bại." >&2
+if [[ $OFFLINE -eq 0 ]] && ! getent hosts archive.ubuntu.com >/dev/null 2>&1 || { [[ $OFFLINE -eq 0 ]] && ! (curl -fsS -m 8 -o /dev/null https://archive.ubuntu.com 2>/dev/null || ping -c1 -W3 1.1.1.1 >/dev/null 2>&1); }; then
+    echo "CẢNH BÁO: máy chủ chưa ra được internet (hoặc DNS lỗi). Kiểm tra mạng trước khi tải gói." >&2
 fi
 
 # IP đã được cố định chưa? (netplan do script tạo, hoặc NetworkManager đang để manual)
@@ -108,21 +170,37 @@ fi
 
 export DEBIAN_FRONTEND=noninteractive
 
-log "Cài gói hệ thống"
-apt-get update -y
-apt-get install -y software-properties-common ca-certificates curl unzip git cron openssl
-
-# Ubuntu 24.04 mặc định là PHP 8.3; PHP 8.4 lấy từ PPA ondrej/php nếu kho chính chưa có.
-if ! apt-cache show "php${PHP_VERSION}-cli" >/dev/null 2>&1; then
-    log "Thêm PPA ondrej/php để có PHP ${PHP_VERSION}"
-    add-apt-repository -y ppa:ondrej/php
-    apt-get update -y
-fi
+log "Kiểm tra và cài gói hệ thống"
 PHP_PKGS=()
 for ext in cli fpm common mbstring xml curl zip gd intl bcmath sqlite3 mysql pgsql; do PHP_PKGS+=("php${PHP_VERSION}-${ext}"); done
-apt-get install -y "${PHP_PKGS[@]}"
-if [[ $WITH_NGINX -eq 1 ]]; then apt-get install -y nginx; fi
-if [[ $WITH_MARIADB -eq 1 ]]; then apt-get install -y mariadb-server; fi
+if [[ $OFFLINE -eq 1 ]]; then
+    missing=()
+    for bin in php${PHP_VERSION} git curl unzip rsync openssl cron; do command -v "$bin" >/dev/null 2>&1 || missing+=("$bin"); done
+    command -v composer >/dev/null 2>&1 || [[ -f $APP_DIR/composer.phar ]] || missing+=(composer)
+    for pkg in "${PHP_PKGS[@]}"; do dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' || missing+=("$pkg"); done
+    [[ $WITH_NGINX -eq 0 ]] || command -v nginx >/dev/null 2>&1 || missing+=(nginx)
+    if [[ $WITH_MARIADB -eq 1 ]]; then command -v mariadb >/dev/null 2>&1 || command -v mysql >/dev/null 2>&1 || missing+=(mariadb-server); fi
+    if [[ $WITH_MYSQL -eq 1 ]]; then command -v mysql >/dev/null 2>&1 || missing+=(mysql-server); fi
+    if ((${#missing[@]})); then
+        printf 'Thiếu thành phần trên máy offline: %s\n' "${missing[*]}" >&2
+        echo 'Cài các gói Ubuntu cần thiết trước (hoặc dùng chế độ online), rồi chạy lại. Không có bước cài mạng nào được thực hiện ở chế độ offline.' >&2
+        exit 20
+    fi
+    [[ -f vendor/autoload.php ]] || { echo 'Gói offline thiếu vendor/autoload.php. Hãy tạo gói có thư mục vendor/ hoặc dùng chế độ online.' >&2; exit 20; }
+    [[ -f public/build/manifest.json ]] || { echo 'Gói offline thiếu public/build/manifest.json. Hãy tạo gói có giao diện đã build.' >&2; exit 20; }
+else
+    apt-get update -y
+    apt-get install -y software-properties-common ca-certificates curl unzip git cron openssl rsync
+    if ! apt-cache show "php${PHP_VERSION}-cli" >/dev/null 2>&1; then
+        log "Thêm PPA ondrej/php để có PHP ${PHP_VERSION}"
+        add-apt-repository -y ppa:ondrej/php
+        apt-get update -y
+    fi
+    apt-get install -y "${PHP_PKGS[@]}"
+    if [[ $WITH_NGINX -eq 1 ]]; then apt-get install -y nginx; fi
+    if [[ $WITH_MARIADB -eq 1 ]]; then apt-get install -y mariadb-server; fi
+    if [[ $WITH_MYSQL -eq 1 ]]; then apt-get install -y mysql-server; fi
+fi
 systemctl enable --now cron
 
 # Dùng đúng PHP đã chọn cho dòng lệnh (artisan, composer, cron).
@@ -131,7 +209,10 @@ update-alternatives --set php "$PHP_BIN" >/dev/null 2>&1 || true
 PHP_FPM_SERVICE="php${PHP_VERSION}-fpm"
 log "PHP: $("$PHP_BIN" -r 'echo PHP_VERSION;')"
 
-if ! command -v composer >/dev/null 2>&1; then
+COMPOSER_BIN="$(command -v composer 2>/dev/null || true)"
+if [[ -z $COMPOSER_BIN && -f $APP_DIR/composer.phar ]]; then COMPOSER_BIN="$APP_DIR/composer.phar"; fi
+if [[ -z $COMPOSER_BIN ]]; then
+    [[ $OFFLINE -eq 0 ]] || { echo 'Gói offline thiếu composer.phar và máy chưa cài Composer. Hãy tạo lại gói Ubuntu đầy đủ.' >&2; exit 20; }
     log "Cài Composer"
     EXPECTED="$(curl -fsSL https://composer.github.io/installer.sig)"
     "$PHP_BIN" -r "copy('https://getcomposer.org/installer', '/tmp/composer-setup.php');"
@@ -139,12 +220,18 @@ if ! command -v composer >/dev/null 2>&1; then
     if [[ "$EXPECTED" != "$ACTUAL" ]]; then echo "Composer installer không hợp lệ." >&2; rm -f /tmp/composer-setup.php; exit 1; fi
     "$PHP_BIN" /tmp/composer-setup.php --install-dir=/usr/local/bin --filename=composer
     rm -f /tmp/composer-setup.php
+    COMPOSER_BIN="$(command -v composer)"
 fi
 
 cd "$APP_DIR"
 
 log "Cài thư viện PHP"
-COMPOSER_ALLOW_SUPERUSER=1 "$PHP_BIN" "$(command -v composer)" install --no-dev --optimize-autoloader --no-interaction
+if [[ $OFFLINE -eq 1 ]]; then
+    COMPOSER_ALLOW_SUPERUSER=1 "$PHP_BIN" "$COMPOSER_BIN" dump-autoload --no-dev --optimize --no-interaction
+    "$PHP_BIN" artisan package:discover --ansi
+else
+    COMPOSER_ALLOW_SUPERUSER=1 "$PHP_BIN" "$COMPOSER_BIN" install --no-dev --optimize-autoloader --no-interaction
+fi
 
 if [[ ! -f .env ]]; then
     log "Tạo .env"
@@ -160,6 +247,7 @@ fi
 if [[ $BUILD_ASSETS -eq 1 && ( $FORCE_BUILD -eq 1 || ! -d public/build ) && -f package.json ]]; then
     log "Build giao diện (cần Node.js)"
     if ! command -v npm >/dev/null 2>&1; then
+        [[ $OFFLINE -eq 0 ]] || { echo 'Không có npm để build giao diện offline. Hãy kèm public/build/manifest.json hoặc cài Node.js trước.' >&2; exit 20; }
         curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
         apt-get install -y nodejs
     fi
@@ -262,23 +350,72 @@ NGINX
     fi
 fi
 
-if [[ $WITH_MARIADB -eq 1 || -n $DB_USER ]]; then
+if [[ $WITH_MARIADB -eq 1 || $WITH_MYSQL -eq 1 || -n $DB_USER ]]; then
     log "Tạo tài khoản database cho trang setup"
-    for svc in mariadb mysql; do
-        if systemctl list-unit-files "${svc}.service" >/dev/null 2>&1 && systemctl enable --now "$svc" >/dev/null 2>&1; then break; fi
+    install -d -o mysql -g mysql -m 0755 /run/mysqld 2>/dev/null || true
+    if [[ ${#DB_SERVICES[@]} -eq 0 ]]; then
+        for candidate in mariadb mysql; do
+            if systemctl is-active --quiet "$candidate" 2>/dev/null; then DB_SERVICES+=("$candidate"); fi
+        done
+        if [[ ${#DB_SERVICES[@]} -eq 0 ]]; then
+            for candidate in mariadb mysql; do
+                if systemctl list-unit-files "${candidate}.service" 2>/dev/null | grep -q "^${candidate}.service"; then DB_SERVICES+=("$candidate"); fi
+            done
+        fi
+    fi
+    if [[ $WITH_MARIADB -eq 1 && ! -x /etc/mysql/debian-start ]] && systemctl list-unit-files mariadb.service 2>/dev/null | grep -q '^mariadb.service'; then
+        mkdir -p /run/systemd/system/mariadb.service.d
+        printf '[Service]\nExecStartPost=\nExecStartPost=/bin/rm -f /run/mysqld/wsrep-start-position /run/mysqld/wsrep-new-cluster\n' > /run/systemd/system/mariadb.service.d/qlbh-missing-debian-start.conf
+        echo "Thiếu /etc/mysql/debian-start; đã bỏ hook hậu khởi động bị thiếu cho phiên hiện tại."
+    fi
+    if [[ $WITH_MARIADB -eq 1 ]]; then
+        DB_DATADIR="$(mariadbd --print-defaults 2>/dev/null | sed -n 's/.* --datadir=\([^ ]*\).*/\1/p' | tail -1)"
+        [[ -n $DB_DATADIR ]] || DB_DATADIR=/var/lib/mysql
+        if [[ -d $DB_DATADIR && ( ! -d $DB_DATADIR/mysql || -z $(find "$DB_DATADIR/mysql" -maxdepth 1 -type f -name 'db.*' -print -quit) ) ]]; then
+            echo "Thiếu bảng hệ thống MariaDB mysql.db trong $DB_DATADIR; giữ bản cũ rồi khởi tạo lại bảng hệ thống."
+            if [[ -d $DB_DATADIR/mysql ]]; then
+                mv "$DB_DATADIR/mysql" "$DB_DATADIR/.qlbh-mariadb-system-backup-$(date +%Y%m%d%H%M%S)"
+            fi
+            initialize_mariadb_datadir "$DB_DATADIR"
+            chown -R mysql:mysql "$DB_DATADIR/mysql"
+        fi
+    fi
+    db_started=0
+    for svc in "${DB_SERVICES[@]}"; do
+        if systemctl list-unit-files "${svc}.service" 2>/dev/null | grep -q "^${svc}.service"; then
+            systemctl daemon-reload >/dev/null 2>&1 || true
+            if systemctl enable --now "$svc" >/dev/null 2>&1; then
+                for attempt in {1..45}; do
+                    mysqladmin ping --protocol=socket --silent >/dev/null 2>&1 && { db_started=1; break; }
+                    sleep 1
+                done
+                [[ $db_started -eq 1 ]] && break
+            fi
+        fi
     done
+    if [[ $db_started -ne 1 ]]; then
+        echo "Không kết nối được database đã chọn (${DB_SERVICES[*]:-không tìm thấy service}). Nếu chọn 'Đã có sẵn', hãy cài và khởi động đúng máy chủ database trước. Kiểm tra: systemctl status mariadb mysql" >&2
+        exit 21
+    fi
     CRED_FILE=/root/qlbh-db-credentials.txt
 
     if [[ -n $DB_USER ]]; then
         if [[ ! $DB_USER =~ ^[A-Za-z0-9_]{1,32}$ ]]; then
             echo "--db-user chỉ gồm chữ, số, gạch dưới (tối đa 32 ký tự)." >&2; exit 2
         fi
-        if [[ -z $DB_PASS ]]; then
+        if [[ -z $DB_PASS && -f $CRED_FILE ]]; then
+            DB_PASS="$(sed -n 's/^Mật khẩu: //p' "$CRED_FILE" | head -1)"
+            [[ -n $DB_PASS ]] && echo "Dùng lại mật khẩu database đã lưu từ lần cài trước."
+        fi
+        if [[ -z $DB_PASS && -t 0 ]]; then
             read -r -s -p "Nhập mật khẩu cho tài khoản database '${DB_USER}': " DB_PASS; echo
             read -r -s -p "Nhập lại mật khẩu: " DB_PASS2; echo
             [[ $DB_PASS == "$DB_PASS2" ]] || { echo "Mật khẩu không khớp." >&2; exit 2; }
         fi
-        [[ -n $DB_PASS ]] || { echo "Mật khẩu không được để trống." >&2; exit 2; }
+        if [[ -z $DB_PASS ]]; then
+            DB_PASS="$(openssl rand -hex 16)"
+            echo "Không có mật khẩu được truyền vào phiên không tương tác; đã tạo mật khẩu database mới và lưu trong ${CRED_FILE}."
+        fi
     elif [[ ! -f $CRED_FILE ]]; then
         DB_USER="qlbh"
         DB_PASS="$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-24)"
@@ -287,7 +424,7 @@ if [[ $WITH_MARIADB -eq 1 || -n $DB_USER ]]; then
     if [[ -n $DB_USER ]]; then
         SQL_PASS="${DB_PASS//\\/\\\\}"; SQL_PASS="${SQL_PASS//\'/\\\'}"
         # Quyền tạo database có tên bắt đầu bằng qlbh (trang setup sẽ tự tạo database).
-        mysql -e "CREATE USER IF NOT EXISTS '${DB_USER}'@'localhost' IDENTIFIED BY '${SQL_PASS}'; ALTER USER '${DB_USER}'@'localhost' IDENTIFIED BY '${SQL_PASS}'; GRANT ALL PRIVILEGES ON \`qlbh%\`.* TO '${DB_USER}'@'localhost'; FLUSH PRIVILEGES;"
+        mysql -e "CREATE USER IF NOT EXISTS '${DB_USER}'@'localhost' IDENTIFIED BY '${SQL_PASS}'; CREATE USER IF NOT EXISTS '${DB_USER}'@'127.0.0.1' IDENTIFIED BY '${SQL_PASS}'; ALTER USER '${DB_USER}'@'localhost' IDENTIFIED BY '${SQL_PASS}'; ALTER USER '${DB_USER}'@'127.0.0.1' IDENTIFIED BY '${SQL_PASS}'; GRANT ALL PRIVILEGES ON \`qlbh%\`.* TO '${DB_USER}'@'localhost'; GRANT ALL PRIVILEGES ON \`qlbh%\`.* TO '${DB_USER}'@'127.0.0.1'; FLUSH PRIVILEGES;"
         umask 077
         printf 'Host: 127.0.0.1\nCổng: 3306\nNgười dùng: %s\nMật khẩu: %s\nTên database: qlbh (hoặc tên bắt đầu bằng qlbh)\n' "$DB_USER" "$DB_PASS" > "$CRED_FILE"
         # Ghi tạm vào .env để trang /setup tự điền sẵn (trang xóa 2 dòng này sau khi cài xong).
@@ -379,7 +516,9 @@ log "Cho phép trang Cài đặt đổi IP máy chủ"
 bash "$APP_DIR/scripts/install-network-helper.sh" || echo "Chưa cài được trợ giúp đổi IP (xem lỗi ở trên); chạy lại: sudo bash scripts/install-network-helper.sh" >&2
 
 log "Tự chạy khi bật máy"
-for svc in cron nginx "$PHP_FPM_SERVICE" mariadb mysql docker; do
+SERVICES_TO_ENABLE=(cron nginx "$PHP_FPM_SERVICE" docker)
+SERVICES_TO_ENABLE+=("${DB_SERVICES[@]}")
+for svc in "${SERVICES_TO_ENABLE[@]}"; do
     if systemctl list-unit-files "${svc}.service" 2>/dev/null | grep -q "^${svc}.service"; then
         systemctl enable "$svc" >/dev/null 2>&1 && echo "  ✓ ${svc}: tự chạy khi bật máy"
     fi

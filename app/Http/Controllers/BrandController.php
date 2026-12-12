@@ -69,7 +69,9 @@ class BrandController extends Controller
 
     public function store(StoreBrandRequest $request)
     {
-        $brand = $this->brandService->create($request->validated());
+        $brand = $request->expectsJson()
+            ? $this->brandService->createOrAttach($request->validated())
+            : $this->brandService->create($request->validated());
         if ($request->expectsJson()) {
             return response()->json(['data' => [
                 'id' => $brand->id,

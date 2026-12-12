@@ -137,7 +137,10 @@ const saveRole = () => {
     const roleName = form.name.trim()
     const options = {
         preserveScroll: true,
-        onSuccess: () => emit('updated', { id: roleId, name: roleName, created: isNew }),
+        onSuccess: () => {
+            emit('updated', { id: roleId, name: roleName, created: isNew })
+            emit('close')
+        },
     }
 
     if (selectedRole.value) {

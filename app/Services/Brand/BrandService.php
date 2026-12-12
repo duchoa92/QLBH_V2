@@ -35,6 +35,39 @@ class BrandService extends BaseService
         });
     }
 
+    /**
+     * Tạo nhanh thương hiệu từ form sản phẩm.
+     * Thương hiệu dùng chung nên nếu tên đã có (kể cả trong thùng rác, không phân biệt
+     * hoa/thường) thì dùng lại: khôi phục nếu đã xóa và gắn thêm danh mục đang chọn.
+     */
+    public function createOrAttach(array $data): Brand
+    {
+        $categoryIds = $data['category_ids'] ?? [];
+        $name = trim($data['name']);
+
+        return DB::transaction(function () use ($data, $categoryIds, $name) {
+            $existing = Brand::withTrashed()
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+                ->first();
+
+            if (!$existing) {
+                return $this->create($data);
+            }
+
+            if ($existing->trashed()) {
+                $existing->restore();
+            }
+
+            if (!$existing->is_active) {
+                $existing->update(['is_active' => true]);
+            }
+
+            $existing->categories()->syncWithoutDetaching($categoryIds);
+
+            return $existing;
+        });
+    }
+
     // Cập nhật thương hiệu
     public function update(
         Model $model,

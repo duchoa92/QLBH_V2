@@ -308,7 +308,12 @@ function goLogin() {
                         <template v-if="form.database_driver !== 'sqlite'">
                             <label>Máy chủ<input v-model="form.database_host" placeholder="ví dụ: 127.0.0.1"><small v-if="form.errors.database_host">{{ form.errors.database_host }}</small></label>
                             <label>Cổng<input v-model="form.database_port" inputmode="numeric" placeholder="ví dụ: 3306"></label>
-                            <label>Tài khoản<input v-model="form.database_username" placeholder="ví dụ: root"><small v-if="form.errors.database_username">{{ form.errors.database_username }}</small></label>
+                            <label>Tài khoản
+                                <input v-model="form.database_username" placeholder="ví dụ: qlbh">
+                                <small v-if="form.database_driver === 'mysql' && savedDatabase">Bộ cài đã tạo user database “{{ savedDatabase.username }}”. Đây là tài khoản database, khác tài khoản quản trị QLBH ở bước 2.</small>
+                                <small v-else>Đây là user của MySQL/MariaDB, không phải tài khoản quản trị QLBH ở bước 2. Trên máy cài mới, hãy dùng user database do bộ cài tạo.</small>
+                                <small v-if="form.errors.database_username">{{ form.errors.database_username }}</small>
+                            </label>
                             <label>Mật khẩu
                                 <span class="password"><input v-model="form.database_password" :type="showDatabasePassword ? 'text' : 'password'" :placeholder="savedHint ? '••••••••  (đã đặt sẵn)' : ''" autocomplete="off"><button type="button" class="eye" :title="showDatabasePassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'" :aria-label="showDatabasePassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'" @click="showDatabasePassword = !showDatabasePassword"><template v-if="showDatabasePassword"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.9 10.9 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94M9.9 4.24A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="m2 2 20 20"/></svg></template><template v-else><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></template></button></span>
                                 <small v-if="savedHint" class="hint">Mật khẩu đã được đặt sẵn khi chạy script cài đặt. Để trống ô này để dùng mật khẩu đó.</small>

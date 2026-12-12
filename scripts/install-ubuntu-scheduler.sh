@@ -22,7 +22,7 @@ cat > /etc/cron.d/qlbh-scheduler <<CRON
 # QLBH: Laravel scheduler mỗi phút (sao lưu tự động, nhắc việc, dọn dữ liệu). Lỗi (nếu có) ghi vào storage/logs/scheduler-error.log
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-* * * * * ${WEB_USER} cd '${APP_DIR}' && '${PHP_BIN}' artisan schedule:run >/dev/null 2>>storage/logs/scheduler-error.log
+* * * * * ${WEB_USER} if [ -f '${APP_DIR}/storage/app/installed' ]; then cd '${APP_DIR}' && '${PHP_BIN}' artisan schedule:run >/dev/null 2>>'${APP_DIR}/storage/logs/scheduler-error.log'; fi
 CRON
 chmod 644 /etc/cron.d/qlbh-scheduler
 
@@ -32,6 +32,13 @@ if grep -qF 'schedule:run' <<<"$OLD"; then
     grep -vF 'schedule:run' <<<"$OLD" | sed '/^$/d' | crontab -u "$WEB_USER" - 2>/dev/null || true
 fi
 systemctl reload cron >/dev/null 2>&1 || systemctl restart cron >/dev/null 2>&1 || true
+
+# Trước khi hoàn tất /setup, Laravel chưa có kết nối database ứng dụng; không chạy
+# scheduler trong trạng thái này vì cache/session có thể còn trỏ tới database mẫu.
+if [[ ! -f "$APP_DIR/storage/app/installed" ]]; then
+    echo "✓ Đã cài lịch chạy nền; sẽ bắt đầu chạy sau khi hoàn tất /setup."
+    exit 0
+fi
 
 # Chạy thử ngay một lần bằng đúng user web để phát hiện lỗi quyền/PHP sớm.
 if OUT="$(cd "$APP_DIR" && sudo -u "$WEB_USER" "$PHP_BIN" artisan schedule:run 2>&1)"; then

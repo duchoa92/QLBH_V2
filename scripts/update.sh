@@ -6,11 +6,12 @@
 set -euo pipefail
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WEB_USER="www-data"
-DO_BUILD=1; DO_PULL=1
+DO_BUILD=1; DO_PULL=1; OFFLINE=0
 for arg in "$@"; do
     case "$arg" in
         --no-build) DO_BUILD=0 ;;
         --no-pull) DO_PULL=0 ;;
+        --offline) OFFLINE=1; DO_PULL=0; DO_BUILD=0 ;;
         -h|--help) sed -n '2,5p' "$0"; exit 0 ;;
         *) echo "Tham số không hợp lệ: $arg" >&2; exit 2 ;;
     esac
@@ -20,6 +21,9 @@ log() { printf '\n==> %s\n' "$*"; }
 cd "$APP_DIR"
 export COMPOSER_ALLOW_SUPERUSER=1
 PHP_BIN="$(command -v php)"
+[[ -n $PHP_BIN ]] || { echo "Không tìm thấy PHP CLI. Hãy kiểm tra/cài PHP trước khi cập nhật." >&2; exit 20; }
+COMPOSER_BIN="$(command -v composer 2>/dev/null || true)"
+if [[ -z $COMPOSER_BIN && -f $APP_DIR/composer.phar ]]; then COMPOSER_BIN="$APP_DIR/composer.phar"; fi
 
 # Lấy mã mới, chịu được 2 tình huống hay gặp:
 #  1) File chưa được Git theo dõi (vd. public/build/assets/*, public/certs/rootCA.crt) trùng tên với file bản mới sắp thêm:
@@ -58,7 +62,16 @@ if [[ $DO_PULL -eq 1 ]]; then
 fi
 
 log "Cài thư viện PHP"
-composer install --no-dev --optimize-autoloader --no-interaction
+if [[ $OFFLINE -eq 1 ]]; then
+    [[ -n $COMPOSER_BIN ]] || { echo "Gói offline thiếu composer.phar; hãy tạo lại gói Ubuntu đầy đủ." >&2; exit 20; }
+    [[ -f vendor/autoload.php ]] || { echo "Gói cập nhật offline thiếu vendor/autoload.php; hãy bổ sung vendor/ hoặc dùng cập nhật online." >&2; exit 20; }
+    [[ -f public/build/manifest.json ]] || { echo "Gói cập nhật offline thiếu public/build/manifest.json; hãy bổ sung public/build/ hoặc cập nhật online." >&2; exit 20; }
+    "$PHP_BIN" "$COMPOSER_BIN" dump-autoload --no-dev --optimize --no-interaction
+    "$PHP_BIN" artisan package:discover --ansi
+else
+    [[ -n $COMPOSER_BIN ]] || { echo "Không tìm thấy Composer. Cài Composer rồi thử lại." >&2; exit 20; }
+    "$PHP_BIN" "$COMPOSER_BIN" install --no-dev --optimize-autoloader --no-interaction
+fi
 
 log "Cập nhật database"
 "$PHP_BIN" artisan migrate --force
@@ -79,7 +92,7 @@ if [[ $DO_BUILD -eq 1 && -f package.json ]]; then
     npm run build
 fi
 
-if [[ -f "$APP_DIR/scripts/install-camera-helper.sh" && -d "$APP_DIR/camera-intelligence" ]] && command -v docker >/dev/null 2>&1; then
+if [[ $OFFLINE -eq 0 && -f "$APP_DIR/scripts/install-camera-helper.sh" && -d "$APP_DIR/camera-intelligence" ]] && command -v docker >/dev/null 2>&1; then
     log "Cập nhật nền tảng camera (image + trợ giúp bật/tắt theo Cài đặt)"
     WEB_USER="$WEB_USER" PHP_BIN="$PHP_BIN" bash "$APP_DIR/scripts/install-camera-helper.sh" || echo "Chưa cập nhật được nền tảng camera (xem lỗi ở trên)." >&2
 fi

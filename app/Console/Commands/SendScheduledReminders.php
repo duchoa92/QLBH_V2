@@ -38,10 +38,13 @@ class SendScheduledReminders extends Command
                 $timing = $daysUntil > 0
                     ? "còn {$daysUntil} ngày đến hạn"
                     : ($daysUntil === 0 ? 'đến hạn hôm nay' : 'đã quá hạn ' . abs($daysUntil) . ' ngày');
-                $message = "{$schedule->description} · " . number_format((float) $schedule->amount, 0, ',', '.')
-                    . ' đ · ' . $timing . ' (' . $dueDate->format('d/m/Y') . ').';
+                $amountText = $schedule->calc_type === 'meter'
+                    ? 'theo chỉ số công tơ'
+                    : number_format((float) $schedule->amount, 0, ',', '.') . ' đ';
+                $message = "{$schedule->description} · " . $amountText
+                    . ' · ' . $timing . ' (' . $dueDate->format('d/m/Y') . ').';
 
-                $amount = number_format((float) $schedule->amount, 0, ',', '.') . ' đ';
+                $amount = $amountText;
                 Notification::send($users, new SystemNotification(
                     $daysUntil < 0 ? 'Chi phí quá hạn' : ($daysUntil === 0 ? 'Chi phí đến hạn hôm nay' : 'Chi phí sắp đến hạn'),
                     $message,
