@@ -6,7 +6,7 @@
 2. **Ubuntu:** `dist/ubuntu/QLBH-Ubuntu-Server.tar.gz` và thư mục đã bung `dist/ubuntu/release/QLBH-Ubuntu-Server/`. Chỉ tải gói tar lên máy Ubuntu. Gói có PHP runtime của Laravel và tài nguyên đã build vì đó là thành phần cần để ứng dụng hoạt động; không có `.git`, mã Vue/CSS nguồn hoặc bộ kiểm thử.
 3. **Windows:** `dist/windows/QLBH-Windows-Setup.zip` và thư mục đã bung `dist/windows/release/`. Người dùng chạy `QLBH-Setup.exe`; bộ cài triển khai ứng dụng cùng các runtime đã đóng gói và Manager Windows.
 
-`dist/ubuntu/` đang đồng thời được dùng làm nơi lưu mã nguồn/công cụ tạo **Ubuntu Server Manager chạy trên máy Windows**. Không tải toàn bộ thư mục đó lên Ubuntu; chỉ dùng file tar trong `dist/ubuntu/`.
+Mã nguồn **Ubuntu Server Manager chạy trên máy Windows** nằm tại `tools/ubuntu-server-manager/` và được đưa vào gói Windows dưới `Ubuntu-Server-Manager/`. Không tải thư mục này lên Ubuntu; máy Ubuntu chỉ nhận file tar runtime.
 
 ## Tạo gói
 

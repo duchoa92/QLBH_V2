@@ -97,6 +97,17 @@ try {
     New-Item -ItemType Directory -Force -Path $winRoot | Out-Null
     Copy-Item (Join-Path $dist 'QLBH-Setup.exe') (Join-Path $winRoot 'QLBH-Setup.exe') -Force
     Copy-Item (Join-Path $projectRoot 'docs\HUONG-DAN-WINDOWS.html') (Join-Path $winRoot 'HUONG-DAN-WINDOWS.html') -Force
+    $managerSource = Join-Path $projectRoot 'tools\ubuntu-server-manager'
+    if (Test-Path -LiteralPath $managerSource) {
+        $managerOut = Join-Path $winRoot 'Ubuntu-Server-Manager'
+        Copy-Item -LiteralPath $managerSource -Destination $managerOut -Recurse -Force
+        $managerGuide = @(
+            'QLBH Ubuntu Server Manager (chạy trên Windows để quản trị máy Ubuntu qua SSH).',
+            'Yêu cầu Python 3 và kết nối Internet lần đầu để cài thư viện: mở terminal tại thư mục này, chạy: pip install paramiko',
+            'Sau đó chạy Chay_Ubuntu_Manager.bat. Thiết lập GitHub repository và nhánh trong tab Triển khai & GitHub.'
+        )
+        [IO.File]::WriteAllLines((Join-Path $managerOut 'HUONG-DAN.txt'), $managerGuide, [Text.UTF8Encoding]::new($false))
+    }
     $releaseJson = $releaseInfo | ConvertTo-Json -Depth 4
     [IO.File]::WriteAllText((Join-Path $winRoot 'release.json'), $releaseJson, [Text.UTF8Encoding]::new($false))
     $windowsRelease = Join-Path $windowsOut 'release'

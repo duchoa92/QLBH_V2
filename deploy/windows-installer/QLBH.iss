@@ -91,10 +91,6 @@ Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Fil
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\uninstall-windows.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "QLBHCleanup"
 
-[UninstallDelete]
-; Dữ liệu người dùng đã được chuyển ra ngoài {app} bởi uninstall-windows.ps1.
-Type: filesandordirs; Name: "{app}"
-
 [Code]
 function InstallerOptions(Param: String): String;
 begin

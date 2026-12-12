@@ -1,0 +1,1783 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QLBH Server Manager — Quản trị Máy chủ Ubuntu</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'Segoe UI', 'system-ui', 'sans-serif'], mono: ['JetBrains Mono', 'Consolas', 'monospace'] },
+          colors: { canvas: '#090d16', surface: '#0f1623', panel: '#151e2e', border: '#232f46', accent: '#3b82f6' }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background: #090d16; color: #e2e8f0; font-family: Inter, 'Segoe UI', system-ui, sans-serif; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #090d16; }
+    ::-webkit-scrollbar-thumb { background: #26334d; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3b4d70; }
+    @keyframes pulse-ring { 0% { transform: scale(0.8); opacity: 0.8; } 70% { transform: scale(2.2); opacity: 0; } 100% { transform: scale(2.2); opacity: 0; } }
+    .status-pulse::before { content: ''; position: absolute; inset: 0; border-radius: 9999px; background: inherit; animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite; }
+    #console-output div { white-space: pre-wrap; word-break: break-all; }
+  </style>
+</head>
+<body class="bg-canvas text-slate-200 font-sans antialiased selection:bg-blue-500/30 selection:text-blue-200 overflow-hidden h-screen flex flex-col">
+
+  <div id="toast-container" class="fixed top-4 right-4 z-[60] flex flex-col gap-2 pointer-events-none"></div>
+  <input id="upload-input" type="file" multiple class="hidden">
+
+  <div class="flex flex-1 min-h-0 overflow-hidden">
+
+    <!-- ==================== SIDEBAR ==================== -->
+    <aside id="sidebar" class="w-[17rem] bg-surface border-r border-border flex flex-col justify-between shrink-0 z-20">
+      <div>
+        <div class="h-16 px-4 border-b border-border flex items-center">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/20 text-white font-bold">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"></rect><rect x="2" y="14" width="20" height="7" rx="2"></rect><line x1="6" y1="6.5" x2="6.01" y2="6.5"></line><line x1="6" y1="17.5" x2="6.01" y2="17.5"></line></svg>
+            </div>
+            <div>
+              <div class="font-bold text-sm tracking-tight text-white flex items-center gap-1.5">QLBH Manager
+                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400 border border-blue-500/20">v3.0</span>
+              </div>
+              <div class="text-[11px] text-slate-400">Ubuntu Server Control</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-3 border-b border-border">
+          <button onclick="openConnModal()" class="w-full text-left p-3 rounded-xl bg-panel/80 hover:bg-panel border border-border hover:border-slate-600 transition group">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-[11px] font-medium uppercase tracking-wider text-slate-400">Phiên SSH</span>
+              <span id="sidebar-conn-badge" class="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-700/40 text-slate-400 border border-slate-600/30">
+                <span class="w-2 h-2 rounded-full bg-slate-500"></span> Ngoại tuyến
+              </span>
+            </div>
+            <div class="flex items-center justify-between">
+              <div class="truncate">
+                <div id="sidebar-host" class="font-mono text-xs font-semibold text-white truncate">Chưa kết nối máy chủ</div>
+                <div id="sidebar-os" class="text-[11px] text-slate-400 truncate mt-0.5">Bấm để chọn hoặc quét IP</div>
+              </div>
+              <svg class="w-4 h-4 text-slate-400 group-hover:text-white transition shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 9l4-4 4 4m0 6l-4 4-4-4"></path></svg>
+            </div>
+          </button>
+        </div>
+
+        <nav class="p-3 space-y-1">
+          <div class="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Điều hướng</div>
+          <button onclick="switchTab('overview')" id="nav-overview" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition bg-blue-600/15 text-blue-400 border border-blue-500/25">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            <span>Tổng quan</span>
+          </button>
+          <button onclick="switchTab('deploy')" id="nav-deploy" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400 hover:text-slate-200 hover:bg-panel/60 border border-transparent transition">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+            <span>Triển khai & GitHub</span>
+          </button>
+          <button onclick="switchTab('camera')" id="nav-camera" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400 hover:text-slate-200 hover:bg-panel/60 border border-transparent transition">
+            <div class="flex items-center gap-3">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              <span>Camera & AI</span>
+            </div>
+            <span id="nav-cam-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+          </button>
+          <button onclick="switchTab('maint')" id="nav-maint" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400 hover:text-slate-200 hover:bg-panel/60 border border-transparent transition">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            <span>Bảo trì & Hệ thống</span>
+          </button>
+          <button onclick="switchTab('files')" id="nav-files" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400 hover:text-slate-200 hover:bg-panel/60 border border-transparent transition">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span>Quản lý File (SFTP)</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="p-3 border-t border-border space-y-2">
+        <div class="flex items-center justify-between px-2 text-xs text-slate-400">
+          <span>Trạng thái tác vụ:</span>
+          <span id="job-indicator" class="font-mono text-emerald-400">Sẵn sàng</span>
+        </div>
+        <button onclick="toggleConnState()" id="btn-sidebar-conn-toggle" class="w-full py-2 px-3 rounded-xl text-xs font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 transition flex items-center justify-center gap-2">
+          <span>Kết nối máy chủ</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ==================== MAIN ==================== -->
+    <div class="flex-1 flex flex-col min-w-0 bg-canvas">
+      <header class="h-16 px-6 border-b border-border bg-surface/60 backdrop-blur-md flex items-center justify-between shrink-0">
+        <div>
+          <h1 id="page-title" class="text-base font-semibold text-white">Tổng quan máy chủ</h1>
+          <p id="page-subtitle" class="text-xs text-slate-400">Giám sát tài nguyên, dịch vụ hệ thống và trạng thái Website QLBH</p>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <button onclick="openScanModal()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-panel hover:bg-slate-800 text-slate-200 border border-border transition flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+            <span>Quét mạng LAN</span>
+          </button>
+          <button onclick="openConnModal()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-500/20 transition flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            <span>Cấu hình kết nối</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="flex-1 overflow-y-auto p-6 space-y-6">
+
+        <!-- ===== TAB: TỔNG QUAN ===== -->
+        <section id="tab-overview" class="tab-panel space-y-6">
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-surface p-4 rounded-2xl border border-border">
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="refreshStatus()" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-panel hover:bg-slate-800 text-white border border-border transition flex items-center gap-2">
+                <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                Làm mới tình trạng
+              </button>
+              <button onclick="runDoctor()" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-400 border border-emerald-500/30 transition flex items-center gap-2">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                Kiểm tra tổng thể (qlbh-doctor)
+              </button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="openWebPreview('')" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white transition">🌐 Mở Website QLBH</button>
+              <button onclick="openWebPreview('/setup')" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-panel hover:bg-slate-800 text-slate-200 border border-border transition">⚙ Trang cài đặt /setup</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div class="bg-surface p-5 rounded-2xl border border-border">
+              <div class="flex items-center justify-between text-slate-400 text-xs mb-2"><span>Địa chỉ IP Máy chủ</span>
+                <span class="px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-400 font-mono text-[11px]">LAN</span></div>
+              <div id="kpi-ip" class="text-xl font-bold font-mono text-white">—</div>
+              <div id="kpi-iface" class="text-xs text-slate-500 mt-1.5">Giao diện mạng: —</div>
+            </div>
+            <div class="bg-surface p-5 rounded-2xl border border-border">
+              <div class="flex items-center justify-between text-slate-400 text-xs mb-2"><span>Thời gian hoạt động</span>
+                <span class="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 text-[11px]">Uptime</span></div>
+              <div id="kpi-uptime" class="text-xl font-bold text-white">—</div>
+              <div id="kpi-load" class="text-xs text-slate-500 mt-1.5">Load avg: —</div>
+            </div>
+            <div class="bg-surface p-5 rounded-2xl border border-border">
+              <div class="flex items-center justify-between text-slate-400 text-xs mb-2"><span>Bộ nhớ RAM</span>
+                <span id="kpi-ram-pct" class="font-mono text-xs text-blue-400 font-semibold">—</span></div>
+              <div id="kpi-ram" class="text-xl font-bold font-mono text-white">—</div>
+              <div class="w-full h-2 bg-panel rounded-full mt-2.5 overflow-hidden"><div id="kpi-ram-bar" class="h-full bg-blue-500 rounded-full transition-all duration-500" style="width:0%"></div></div>
+            </div>
+            <div class="bg-surface p-5 rounded-2xl border border-border">
+              <div class="flex items-center justify-between text-slate-400 text-xs mb-2"><span>Dung lượng Ổ đĩa (/)</span>
+                <span id="kpi-disk-pct" class="font-mono text-xs text-emerald-400 font-semibold">—</span></div>
+              <div id="kpi-disk" class="text-xl font-bold font-mono text-white">—</div>
+              <div class="w-full h-2 bg-panel rounded-full mt-2.5 overflow-hidden"><div id="kpi-disk-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width:0%"></div></div>
+            </div>
+          </div>
+
+          <div class="bg-surface rounded-2xl border border-border p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <h2 class="text-sm font-semibold text-white">Trạng thái Dịch vụ & Thành phần QLBH</h2>
+                <p class="text-xs text-slate-400">Kiểm tra thật qua systemd, HTTP healthcheck và cổng dịch vụ trên máy chủ</p>
+              </div>
+              <div class="flex items-center gap-3 text-[11px] text-slate-400">
+                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Hoạt động tốt</span>
+                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Đang tắt / Chú ý</span>
+                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-rose-500"></span> Lỗi / Dừng</span>
+              </div>
+            </div>
+            <div id="service-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
+          </div>
+        </section>
+
+        <!-- ===== TAB: TRIỂN KHAI ===== -->
+        <section id="tab-deploy" class="tab-panel hidden space-y-6">
+          <div class="bg-surface rounded-2xl border border-border p-6 space-y-6">
+            <div class="border-b border-border pb-4">
+              <h2 class="text-base font-semibold text-white">Cài đặt &amp; cập nhật QLBH</h2>
+              <p class="text-xs text-slate-400 mt-1">Chọn bộ cài có sẵn (online/offline) hoặc lấy mã trực tiếp từ GitHub. Có thể tiếp tục cài sau khi xử lý lỗi.</p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+              <div class="md:col-span-6">
+                <label class="block text-xs font-medium text-slate-300 mb-1.5">Địa chỉ kho GitHub (Repository URL)</label>
+                <input id="inp-repo" type="text" placeholder="git@github.com:ten/QLBH.git" class="w-full px-3.5 py-2.5 rounded-xl bg-panel border border-border text-sm font-mono text-white focus:outline-none focus:border-blue-500">
+                <p class="text-[11px] text-slate-500 mt-1">Kho công khai: https://github.com/ten/QLBH.git · Kho riêng tư: git@github.com:ten/QLBH.git</p>
+                <button onclick="applyRepo()" class="mt-2 px-3 py-1.5 rounded-lg bg-panel hover:bg-slate-800 border border-border text-[11px] font-medium text-blue-400 transition">🔗 Áp dụng địa chỉ này cho server đã cài</button>
+              </div>
+              <div class="md:col-span-2">
+                <label class="block text-xs font-medium text-slate-300 mb-1.5">Nhánh (Branch)</label>
+                <input id="inp-branch" type="text" value="main" class="w-full px-3.5 py-2.5 rounded-xl bg-panel border border-border text-sm font-mono text-white focus:outline-none focus:border-blue-500">
+              </div>
+              <div class="md:col-span-4">
+                <label class="block text-xs font-medium text-slate-300 mb-1.5">Thư mục cài đặt trên Server</label>
+                <input id="inp-appdir" type="text" value="/var/www/qlbh" class="w-full px-3.5 py-2.5 rounded-xl bg-panel border border-border text-sm font-mono text-white focus:outline-none focus:border-blue-500">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+              <label class="flex items-center justify-between p-3.5 rounded-xl bg-panel/60 border border-border cursor-pointer hover:border-slate-600 transition">
+                <div><div class="text-xs font-semibold text-white">Kích hoạt HTTPS (chứng chỉ nội bộ)</div><div class="text-[11px] text-slate-400">Bắt buộc để trình duyệt điện thoại cấp quyền mở Camera</div></div>
+                <input id="opt-https" type="checkbox" checked class="sr-only peer">
+                <div class="w-10 h-5 shrink-0 bg-slate-700 peer-checked:bg-blue-600 rounded-full relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-all peer-checked:after:translate-x-5"></div>
+              </label>
+              <label class="flex items-center justify-between p-3.5 rounded-xl bg-panel/60 border border-border cursor-pointer hover:border-slate-600 transition">
+                <div><div class="text-xs font-semibold text-white">Cài nền tảng Camera + Nhận diện khuôn mặt AI</div><div class="text-[11px] text-slate-400">Docker container AI cổng 9070 & MediaMTX</div></div>
+                <input id="opt-cam" type="checkbox" checked class="sr-only peer">
+                <div class="w-10 h-5 shrink-0 bg-slate-700 peer-checked:bg-blue-600 rounded-full relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-all peer-checked:after:translate-x-5"></div>
+              </label>
+              <label class="flex items-center justify-between p-3.5 rounded-xl bg-panel/60 border border-border cursor-pointer hover:border-slate-600 transition">
+                <div><div class="text-xs font-semibold text-white">Sao lưu Database trước khi cập nhật</div><div class="text-[11px] text-slate-400">mysqldump vào /var/backups/ trước khi git pull</div></div>
+                <input id="opt-bk" type="checkbox" checked class="sr-only peer">
+                <div class="w-10 h-5 shrink-0 bg-slate-700 peer-checked:bg-blue-600 rounded-full relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-all peer-checked:after:translate-x-5"></div>
+              </label>
+              <label class="flex items-center justify-between p-3.5 rounded-xl bg-panel/60 border border-border cursor-pointer hover:border-slate-600 transition">
+                <div><div class="text-xs font-semibold text-white">Cài mạng riêng ảo Tailscale</div><div class="text-[11px] text-slate-400">Chỉ áp dụng khi bấm “Cài mới”. Muốn bật/tắt ngay: tab Bảo trì &amp; Hệ thống → Truy cập từ xa</div></div>
+                <input id="opt-ts" type="checkbox" class="sr-only peer">
+                <div class="w-10 h-5 shrink-0 bg-slate-700 peer-checked:bg-blue-600 rounded-full relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-all peer-checked:after:translate-x-5"></div>
+              </label>
+              <label class="md:col-span-2 flex items-center justify-between p-3.5 rounded-xl bg-panel/60 border border-border cursor-pointer hover:border-slate-600 transition">
+                <div><div class="text-xs font-semibold text-white">Build giao diện Frontend trên Server (npm run build)</div><div class="text-[11px] text-slate-400">Chậm và tốn RAM. Chỉ bật nếu kho GitHub chưa có sẵn thư mục public/build</div></div>
+                <input id="opt-build" type="checkbox" class="sr-only peer">
+                <div class="w-10 h-5 shrink-0 bg-slate-700 peer-checked:bg-blue-600 rounded-full relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:bg-white after:rounded-full after:transition-all peer-checked:after:translate-x-5"></div>
+              </label>
+            </div>
+
+            <div class="pt-3 border-t border-border">
+              <div class="flex items-center justify-between gap-3 mb-3"><div class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Quy trình thực thi</div><button onclick="chooseDeployPackage()" class="px-3 py-1.5 rounded-lg bg-panel hover:bg-slate-800 border border-border text-[11px] text-blue-300">⬆ Tải gói cài đặt / cập nhật</button></div>
+              <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+                <button onclick="generateDeployKey()" class="p-4 rounded-xl bg-panel hover:bg-slate-800 border border-border text-left transition group">
+                  <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-400">GitHub riêng tư</span>
+                  <div class="text-sm font-semibold text-white group-hover:text-blue-400 transition mt-2">Tạo khóa SSH Deploy Key</div>
+                  <div class="text-xs text-slate-400 mt-1">Sinh khóa trên server để kết nối kho riêng</div>
+                </button>
+                <button onclick="openInstallModal('github')" class="p-4 rounded-xl bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-left transition">
+                  <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-blue-500/20 text-blue-300">Cài đặt</span>
+                  <div class="text-sm font-semibold text-white mt-2">Cài từ GitHub</div>
+                  <div class="text-xs text-blue-200/70 mt-1">Tải mã và các thành phần còn thiếu từ mạng</div>
+                </button>
+                <button onclick="openInstallModal('file')" class="p-4 rounded-xl bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/30 text-left transition">
+                  <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300">Cài đặt</span>
+                  <div class="text-sm font-semibold text-white mt-2">Cài từ file có sẵn</div>
+                  <div class="text-xs text-indigo-200/70 mt-1">Chọn gói online hoặc offline đã tải lên server</div>
+                </button>
+                <button onclick="resumeInstallJob()" class="p-4 rounded-xl bg-amber-600/10 hover:bg-amber-600/20 border border-amber-500/30 text-left transition">
+                  <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300">Khôi phục</span>
+                  <div class="text-sm font-semibold text-white mt-2">Tiếp tục cài đặt dở</div>
+                  <div class="text-xs text-amber-200/70 mt-1">Kiểm tra lại gói và chạy tiếp các bước còn thiếu</div>
+                </button>
+              </div>
+              <div id="github-update-banner" class="hidden mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-3">
+                <div><div class="text-xs font-semibold text-amber-200">Có bản QLBH mới trên GitHub</div><div id="github-update-detail" class="text-[11px] text-amber-100/70 mt-1"></div></div>
+                <button onclick="runUpdateJob('github')" class="shrink-0 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Sao lưu &amp; cập nhật</button>
+              </div>
+              <button onclick="checkGithubUpdate(false)" class="mt-2 text-[11px] text-blue-300 hover:text-blue-200">Kiểm tra bản mới trên GitHub</button>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <button onclick="runUpdateJob('github')" class="p-4 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/30 text-left transition">
+                  <div class="text-sm font-semibold text-white">Cập nhật từ GitHub</div><div class="text-xs text-emerald-200/70 mt-1">Sao lưu database, tải mã, migrate và xóa cache</div>
+                </button>
+                <button onclick="runUpdateJob('file')" class="p-4 rounded-xl bg-teal-600/15 hover:bg-teal-600/25 border border-teal-500/30 text-left transition">
+                  <div class="text-sm font-semibold text-white">Cập nhật từ file có sẵn</div><div class="text-xs text-teal-200/70 mt-1">Gói offline cần kèm vendor/ và public/build</div>
+                </button>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-rose-500/30">
+              <div class="text-xs font-semibold text-rose-400 uppercase tracking-wider mb-3">Nâng cao · Vùng nguy hiểm</div>
+              <button onclick="openWipeModal()" class="w-full p-4 rounded-xl bg-rose-600/10 hover:bg-rose-600/20 border border-rose-500/40 text-left transition">
+                <div class="text-sm font-semibold text-rose-300">Xóa toàn bộ dữ liệu &amp; gỡ trắng dự án</div>
+                <div class="text-xs text-rose-200/70 mt-1">Xóa mã nguồn, database, tài khoản DB, cấu hình web, lịch chạy nền, camera… đưa máy chủ về trạng thái chưa cài QLBH. Không thể hoàn tác.</div>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===== TAB: CAMERA ===== -->
+        <section id="tab-camera" class="tab-panel hidden space-y-6">
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="bg-surface rounded-2xl border border-border p-6 flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between mb-4">
+                  <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Nền tảng Camera AI</span>
+                  <span id="cam-status-badge" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-700/40 text-slate-400 border border-slate-600/30">Chưa rõ</span>
+                </div>
+                <h3 class="text-lg font-bold text-white">qlbh-camera-platform</h3>
+                <p class="text-xs text-slate-400 mt-1">Dịch vụ tiếp nhận luồng RTSP/WebRTC và nhận diện khuôn mặt thời gian thực.</p>
+                <div class="mt-5 space-y-2.5 text-xs">
+                  <div class="flex justify-between py-2 border-b border-border"><span class="text-slate-400">Endpoint AI Engine:</span><span class="font-mono text-slate-200">127.0.0.1:9070</span></div>
+                  <div class="flex justify-between py-2 border-b border-border"><span class="text-slate-400">Docker Project:</span><span class="font-mono text-slate-200">qlbh-camera</span></div>
+                  <div class="flex justify-between py-2 gap-3"><span class="text-slate-400 shrink-0">Healthz:</span><span id="ai-health-text" class="font-mono text-slate-400 truncate">—</span></div>
+                </div>
+              </div>
+              <div class="mt-6 pt-4 border-t border-border">
+                <button onclick="checkAiHealth()" class="w-full py-2.5 px-4 rounded-xl bg-panel hover:bg-slate-800 border border-border text-xs font-medium text-white transition">❤ Kiểm tra sức khỏe AI (cổng 9070)</button>
+              </div>
+            </div>
+
+            <div class="lg:col-span-2 bg-surface rounded-2xl border border-border p-6 space-y-5">
+              <div>
+                <h3 class="text-base font-semibold text-white">Điều khiển Dịch vụ & Container AI</h3>
+                <p class="text-xs text-slate-400 mt-0.5">Thao tác trực tiếp với dịch vụ và Docker Compose của phân hệ Camera</p>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <button onclick="controlCamera('start')" class="p-4 rounded-xl bg-emerald-600/10 hover:bg-emerald-600/20 border border-emerald-500/25 flex items-center gap-3.5 text-left transition">
+                  <div class="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0"><svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></div>
+                  <div><div class="text-sm font-semibold text-white">Bật Camera AI</div><div class="text-xs text-slate-400 font-mono">qlbh-camera-platform start</div></div>
+                </button>
+                <button onclick="controlCamera('stop')" class="p-4 rounded-xl bg-rose-600/10 hover:bg-rose-600/20 border border-rose-500/25 flex items-center gap-3.5 text-left transition">
+                  <div class="w-10 h-10 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0"><svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></svg></div>
+                  <div><div class="text-sm font-semibold text-white">Tắt Camera AI</div><div class="text-xs text-slate-400 font-mono">qlbh-camera-platform stop</div></div>
+                </button>
+                <button onclick="controlCamera('restart')" class="p-4 rounded-xl bg-panel hover:bg-slate-800 border border-border flex items-center gap-3.5 text-left transition">
+                  <div class="w-10 h-10 rounded-xl bg-blue-500/15 text-blue-400 flex items-center justify-center shrink-0"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></div>
+                  <div><div class="text-sm font-semibold text-white">Khởi động lại dịch vụ</div><div class="text-xs text-slate-400 font-mono">qlbh-camera-platform restart</div></div>
+                </button>
+                <button onclick="controlCamera('refresh')" class="p-4 rounded-xl bg-panel hover:bg-slate-800 border border-border flex items-center gap-3.5 text-left transition">
+                  <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg></div>
+                  <div><div class="text-sm font-semibold text-white">Áp dụng camera mới</div><div class="text-xs text-slate-400 font-mono">qlbh-camera-platform refresh</div></div>
+                </button>
+              </div>
+              <button onclick="fixCameraLink()" class="w-full py-3 px-4 rounded-xl bg-amber-600/15 hover:bg-amber-600/25 border border-amber-500/30 text-amber-300 text-xs font-semibold transition">🛠 Sửa kết nối Camera AI → QLBH (heartbeat 404 / khóa không khớp)</button>
+              <button onclick="viewAiLogs()" class="w-full py-3 px-4 rounded-xl bg-indigo-600/15 hover:bg-indigo-600/25 border border-indigo-500/30 text-indigo-300 text-xs font-semibold transition">📜 Xem 80 dòng nhật ký container AI</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===== TAB: BẢO TRÌ ===== -->
+        <section id="tab-maint" class="tab-panel hidden space-y-6">
+          <div class="bg-surface rounded-2xl border border-border p-6">
+            <div class="mb-4">
+              <h2 class="text-base font-semibold text-white">Bảo trì Ứng dụng & Cơ sở dữ liệu</h2>
+              <p class="text-xs text-slate-400">Xử lý sự cố nhanh, dọn bộ nhớ đệm và sao lưu dữ liệu QLBH</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <button onclick="runDoctor()" class="p-4 rounded-xl bg-panel hover:bg-slate-800 border border-border text-left transition"><div class="text-lg mb-1">🩺</div><div class="text-xs font-semibold text-white">Kiểm tra tổng thể</div><div class="text-[11px] text-slate-400 mt-1">Chạy script qlbh-doctor.sh</div></button>
+              <button onclick="runMaintTask('logs')" class="p-4 rounded-xl bg-panel hover:bg-slate-800 border border-border text-left transition"><div class="text-lg mb-1">🐞</div><div class="text-xs font-semibold text-white">Xem lỗi gần nhất</div><div class="text-[11px] text-slate-400 mt-1">Đọc laravel.log & nginx error</div></button>
+              <button onclick="runMaintTask('cache')" class="p-4 rounded-xl bg-panel hover:bg-slate-800 border border-border text-left transition"><div class="text-lg mb-1">🧹</div><div class="text-xs font-semibold text-white">Xóa cache hệ thống</div><div class="text-[11px] text-slate-400 mt-1">php artisan optimize:clear</div></button>
+              <button onclick="runMaintTask('chown')" class="p-4 rounded-xl bg-panel hover:bg-slate-800 border border-border text-left transition"><div class="text-lg mb-1">🔧</div><div class="text-xs font-semibold text-white">Sửa lỗi quyền (403)</div><div class="text-[11px] text-slate-400 mt-1">chown -R www-data storage</div></button>
+              <button onclick="runMaintTask('restart_web')" class="p-4 rounded-xl bg-panel hover:bg-slate-800 border border-border text-left transition"><div class="text-lg mb-1">↺</div><div class="text-xs font-semibold text-white">Khởi động lại Web Stack</div><div class="text-[11px] text-slate-400 mt-1">Restart PHP-FPM, Nginx, MariaDB</div></button>
+              <button onclick="runMaintTask('backup')" class="p-4 rounded-xl bg-panel hover:bg-slate-800 border border-border text-left transition"><div class="text-lg mb-1">💾</div><div class="text-xs font-semibold text-white">Sao lưu Database</div><div class="text-[11px] text-slate-400 mt-1">Tạo file .sql.gz trên server</div></button>
+              <button onclick="downloadBackup()" class="p-4 rounded-xl bg-panel hover:bg-slate-800 border border-border text-left transition"><div class="text-lg mb-1">⬇</div><div class="text-xs font-semibold text-white">Tải bản sao lưu về máy</div><div class="text-[11px] text-slate-400 mt-1">Tải bản backup mới nhất qua SFTP</div></button>
+              <button onclick="runMaintTask('cron')" class="p-4 rounded-xl bg-panel hover:bg-slate-800 border border-border text-left transition"><div class="text-lg mb-1">🗓</div><div class="text-xs font-semibold text-white">Sửa lịch chạy nền (Cron)</div><div class="text-[11px] text-slate-400 mt-1">Cài lại scheduler cho Ubuntu</div></button>
+            </div>
+          </div>
+
+          <div class="bg-surface rounded-2xl border border-border p-6">
+            <div class="mb-4">
+              <h2 class="text-base font-semibold text-white">Mạng LAN & Nguồn Máy chủ</h2>
+              <p class="text-xs text-slate-400">Quản lý địa chỉ IP tĩnh cho máy chủ Ubuntu và điều khiển nguồn</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <button onclick="runMaintTask('scan_free_ip')" class="p-4 rounded-xl bg-panel hover:bg-slate-800 border border-border text-left transition"><div class="text-xs font-semibold text-white flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-blue-400"></span> Quét IP còn trống</div><div class="text-[11px] text-slate-400 mt-1.5">Tìm IP chưa có thiết bị dùng trong mạng LAN</div></button>
+              <button onclick="openStaticIpModal()" class="p-4 rounded-xl bg-panel hover:bg-slate-800 border border-border text-left transition"><div class="text-xs font-semibold text-white flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Cố định địa chỉ IP</div><div class="text-[11px] text-slate-400 mt-1.5">Gán IP tĩnh tránh bị đổi khi mất điện</div></button>
+              <button onclick="openPowerModal('reboot')" class="p-4 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 text-left transition"><div class="text-xs font-semibold text-amber-300">⏻ Khởi động lại máy chủ</div><div class="text-[11px] text-amber-200/70 mt-1.5">Thực thi lệnh reboot Ubuntu</div></button>
+              <button onclick="openPowerModal('shutdown')" class="p-4 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-left transition"><div class="text-xs font-semibold text-rose-300">⏹ Tắt máy chủ (Shutdown)</div><div class="text-[11px] text-rose-200/70 mt-1.5">Tắt hẳn nguồn (phải bấm nút vật lý để bật lại)</div></button>
+            </div>
+          </div>
+
+          <div class="bg-surface rounded-2xl border border-border p-6">
+            <div class="mb-4">
+              <h2 class="text-base font-semibold text-white">Truy cập từ xa (Tailscale Funnel)</h2>
+              <p class="text-xs text-slate-400">Cho điện thoại / máy ngoài cửa hàng vào QLBH qua địa chỉ https://tên-máy.xxx.ts.net, không cần cài gì thêm trên điện thoại. Lần đầu cần đăng nhập Tailscale và duyệt Funnel (một lần): theo dõi liên kết hiện ở khung nhật ký bên dưới.</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <button onclick="remoteAccess('enable')" class="p-4 rounded-xl bg-emerald-600/10 hover:bg-emerald-600/20 border border-emerald-500/25 text-left transition"><div class="text-xs font-semibold text-emerald-300">☁ Bật truy cập từ xa</div><div class="text-[11px] text-slate-400 mt-1">Tự cài Tailscale nếu chưa có và bật Funnel</div></button>
+              <button onclick="remoteAccess('disable')" class="p-4 rounded-xl bg-rose-600/10 hover:bg-rose-600/20 border border-rose-500/25 text-left transition"><div class="text-xs font-semibold text-rose-300">⏹ Tắt truy cập từ xa</div><div class="text-[11px] text-slate-400 mt-1">Ngoài cửa hàng sẽ không vào được nữa</div></button>
+              <button onclick="remoteAccess('status')" class="p-4 rounded-xl bg-panel hover:bg-slate-800 border border-border text-left transition"><div class="text-xs font-semibold text-white">ℹ Xem trạng thái</div><div class="text-[11px] text-slate-400 mt-1">Địa chỉ công khai và tình trạng Tailscale</div></button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===== TAB: FILE ===== -->
+        <section id="tab-files" class="tab-panel hidden">
+          <div class="bg-surface rounded-2xl border border-border overflow-hidden flex flex-col">
+            <div class="p-4 border-b border-border flex flex-wrap items-center justify-between gap-3 bg-panel/40">
+              <div class="flex items-center gap-2 flex-1 min-w-[260px]">
+                <button onclick="sftpUp()" title="Lên thư mục cha" class="p-2 rounded-xl bg-panel hover:bg-slate-800 border border-border text-slate-300 transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 15l-6-6-6 6"/></svg></button>
+                <button onclick="sftpCd(appDir())" class="px-3 py-2 rounded-xl bg-panel hover:bg-slate-800 border border-border text-xs font-medium text-blue-400 transition shrink-0">🏠 QLBH</button>
+                <button onclick="sftpCd(state.cwd)" title="Làm mới" class="px-3 py-2 rounded-xl bg-panel hover:bg-slate-800 border border-border text-xs text-slate-300 transition shrink-0">🔄</button>
+                <div id="sftp-breadcrumb" class="flex-1 px-3 py-2 rounded-xl bg-canvas border border-border font-mono text-xs text-slate-200 flex items-center gap-1 overflow-x-auto"></div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button onclick="document.getElementById('upload-input').click()" class="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition">⬆ Tải lên</button>
+                <button onclick="openNewFolderModal()" class="px-3 py-2 rounded-xl bg-panel hover:bg-slate-800 border border-border text-slate-200 text-xs font-medium transition">📁 Thư mục mới</button>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-border text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-panel/20">
+                    <th class="py-3 px-4">Tên tập tin / Thư mục</th>
+                    <th class="py-3 px-4 w-28 text-right">Kích thước</th>
+                    <th class="py-3 px-4 w-32">Quyền hạn</th>
+                    <th class="py-3 px-4 w-44">Sửa đổi lần cuối</th>
+                    <th class="py-3 px-4 w-56 text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="sftp-list" class="divide-y divide-border/60 text-xs"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- ===== CONSOLE ===== -->
+      <div id="console-drawer" class="bg-[#070a11] border-t border-border flex flex-col shrink-0 transition-all duration-200" style="height:230px;">
+        <div class="h-11 px-4 bg-surface border-b border-border flex items-center justify-between gap-3 shrink-0">
+          <div class="flex items-center gap-2.5">
+            <button onclick="toggleConsoleHeight()" class="text-slate-400 hover:text-white transition" title="Thu gọn / Mở rộng">
+              <svg id="console-chevron" class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <span class="text-xs font-semibold text-slate-200 whitespace-nowrap">Nhật ký hoạt động & SSH Terminal</span>
+          </div>
+          <div class="flex items-center gap-2 flex-1 max-w-2xl">
+            <div class="relative flex-1 flex items-center">
+              <span class="absolute left-3 font-mono text-xs text-emerald-400 select-none">$</span>
+              <textarea id="cli-input" rows="1" spellcheck="false" placeholder="Nhập lệnh Ubuntu, dán được nhiều dòng (Enter: chạy · Shift+Enter: xuống dòng)..." class="w-full pl-7 pr-3 py-1 rounded-lg bg-canvas border border-border font-mono text-xs text-slate-200 focus:outline-none focus:border-blue-500 resize-none leading-5 overflow-y-auto" style="max-height:9.5rem"></textarea>
+              <select id="cli-quick" class="ml-2 py-1 px-1.5 rounded-lg bg-canvas border border-border text-xs text-slate-300 focus:outline-none" title="Lệnh mẫu">
+                <option value="">Lệnh mẫu</option>
+                <option>df -h</option><option>free -h</option><option>uptime</option><option>hostname -I</option>
+                <option>systemctl status nginx --no-pager</option><option>journalctl -n 100 --no-pager</option>
+                <option>ls -la /var/www/qlbh</option><option>docker ps -a</option><option>ss -ltnp</option>
+              </select>
+            </div>
+            <button onclick="runCliCommand()" class="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition">Chạy</button>
+            <button id="btn-stop-job" onclick="stopRunningJob()" disabled class="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-400 border border-rose-500/30 text-xs font-medium disabled:opacity-35 disabled:pointer-events-none hover:bg-rose-500/25 transition">■ Dừng</button>
+            <button onclick="clearConsole()" class="px-2.5 py-1 rounded-lg bg-panel hover:bg-slate-800 text-slate-300 border border-border text-xs transition">Xóa</button>
+          </div>
+        </div>
+        <div id="console-output" class="flex-1 overflow-y-auto p-3.5 font-mono text-xs leading-relaxed select-text">
+          <div class="text-slate-500"># QLBH Server Manager — hãy kết nối tới máy chủ Ubuntu để bắt đầu.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALS ==================== -->
+  <div id="modal-conn" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-surface border border-border rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-border flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-white">Kết nối tới Máy chủ Ubuntu (SSH)</h3>
+        <button onclick="closeModal('modal-conn')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div id="profiles-wrap" class="hidden">
+          <label class="block text-xs font-medium text-slate-400 mb-1.5">Máy chủ đã lưu</label>
+          <div id="profiles-list" class="grid grid-cols-2 gap-2"></div>
+        </div>
+        <div class="grid grid-cols-12 gap-3">
+          <div class="col-span-8">
+            <label class="block text-xs font-medium text-slate-300 mb-1">Địa chỉ IP</label>
+            <div class="flex gap-2">
+              <input id="conn-host" type="text" placeholder="192.168.x.x" class="flex-1 px-3 py-2 rounded-xl bg-panel border border-border font-mono text-xs text-white">
+              <button onclick="closeModal('modal-conn'); openScanModal();" class="px-3 py-2 rounded-xl bg-blue-600/15 hover:bg-blue-600/25 text-blue-400 border border-blue-500/30 text-xs font-medium shrink-0">Quét LAN</button>
+            </div>
+          </div>
+          <div class="col-span-4">
+            <label class="block text-xs font-medium text-slate-300 mb-1">Cổng SSH</label>
+            <input id="conn-port" type="text" value="22" class="w-full px-3 py-2 rounded-xl bg-panel border border-border font-mono text-xs text-white">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="block text-xs font-medium text-slate-300 mb-1">Tài khoản</label><input id="conn-user" type="text" value="root" class="w-full px-3 py-2 rounded-xl bg-panel border border-border font-mono text-xs text-white"></div>
+          <div><label class="block text-xs font-medium text-slate-300 mb-1">Mật khẩu SSH</label><input id="conn-pass" type="password" class="w-full px-3 py-2 rounded-xl bg-panel border border-border font-mono text-xs text-white"></div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">File khóa SSH Private Key (tùy chọn)</label>
+          <input id="conn-key" type="text" placeholder="C:\Users\Admin\.ssh\id_ed25519" class="w-full px-3 py-2 rounded-xl bg-panel border border-border font-mono text-xs text-slate-300">
+        </div>
+        <p class="text-[11px] text-slate-500">Mật khẩu chỉ giữ trong bộ nhớ khi ứng dụng đang chạy, không lưu ra file. Tài khoản không phải root sẽ dùng sudo với chính mật khẩu này.</p>
+      </div>
+      <div class="px-5 py-3.5 bg-panel/50 border-t border-border flex justify-end gap-2">
+        <button onclick="closeModal('modal-conn')" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-panel">Đóng</button>
+        <button id="btn-do-connect" onclick="applyConnection()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50">Kết nối ngay</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-scan" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-surface border border-border rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-border flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-white">Quét máy Ubuntu trong mạng LAN</h3>
+        <button onclick="closeModal('modal-scan')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div class="flex items-center justify-between text-xs text-slate-400">
+          <span>Dải mạng: <strong id="scan-range" class="font-mono text-slate-200">—</strong> (cổng 22)</span>
+          <span id="scan-status" class="text-blue-400 font-medium">Đang quét...</span>
+        </div>
+        <div class="w-full h-1.5 bg-panel rounded-full overflow-hidden"><div id="scan-bar" class="h-full bg-blue-500 transition-all duration-300" style="width:0%"></div></div>
+        <div id="scan-results" class="space-y-2 max-h-56 overflow-y-auto"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-key" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-surface border border-border rounded-2xl w-full max-w-xl overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-border flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-white">Khóa công khai SSH (Deploy Key)</h3>
+        <button onclick="closeModal('modal-key')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div class="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-xs text-blue-200 space-y-1.5">
+          <div class="font-semibold text-blue-300">Gắn khóa lên GitHub (chỉ làm 1 lần):</div>
+          <p>1. Mở kho <strong>QLBH</strong> → <strong>Settings</strong> → <strong>Deploy keys</strong> → <strong>Add deploy key</strong></p>
+          <p>2. Title: <code class="font-mono bg-black/30 px-1.5 py-0.5 rounded">qlbh-server</code>, dán đoạn khóa bên dưới vào ô Key</p>
+          <p>3. <strong>Không</strong> tích <em>Allow write access</em>, bấm <strong>Add key</strong>, rồi quay lại bấm "Cài mới QLBH"</p>
+        </div>
+        <textarea id="deploy-pubkey-text" readonly rows="4" class="w-full p-3 rounded-xl bg-canvas border border-border font-mono text-xs text-emerald-400 focus:outline-none"></textarea>
+      </div>
+      <div class="px-5 py-3.5 bg-panel/50 border-t border-border flex justify-end gap-2">
+        <button onclick="copyDeployKey()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white">📋 Sao chép khóa công khai</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-wipe" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-surface border border-rose-500/40 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl max-h-[92vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-border flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-rose-300">Gỡ trắng dự án QLBH khỏi máy chủ</h3>
+        <button onclick="closeModal('modal-wipe')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="p-5 space-y-3 overflow-y-auto">
+        <p class="text-xs text-rose-200">Toàn bộ dữ liệu bán hàng sẽ mất vĩnh viễn. Nên tải bản sao lưu về máy trước (tab Bảo trì).</p>
+        <div class="space-y-2.5">
+          <label class="flex items-start gap-2.5 text-xs text-slate-300"><input type="checkbox" checked disabled class="mt-0.5"><span>Xóa thư mục mã nguồn &amp; dữ liệu ứng dụng (<code id="wipe-dir" class="font-mono text-rose-300"></code>), cấu hình Nginx, chứng chỉ HTTPS, lịch chạy nền, dịch vụ qlbh-*</span></label>
+          <label class="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer"><input id="wipe-db" type="checkbox" checked class="mt-0.5 accent-rose-500"><span>Xóa mọi database <code class="font-mono">qlbh*</code> và tài khoản database:
+            <input id="wipe-db-user" type="text" value="qlbh" class="ml-1 w-28 px-2 py-0.5 rounded-md bg-panel border border-border font-mono text-xs text-white"></span></label>
+          <label class="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer"><input id="wipe-prebackup" type="checkbox" checked class="mt-0.5 accent-emerald-500"><span><b class="text-emerald-300">Sao lưu database và tải về máy trước khi xóa</b> (khuyên dùng). Chỉ xóa tiếp sau khi bạn xác nhận đã nhận được file. Bản sao <code class="font-mono">pre-wipe-qlbh-*.sql.gz</code> luôn được giữ lại trong <code class="font-mono">/var/backups</code>.</span></label>
+          <label class="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer"><input id="wipe-cam" type="checkbox" checked class="mt-0.5 accent-rose-500"><span>Gỡ nền tảng camera (container, image Docker và dữ liệu của QLBH)</span></label>
+          <label class="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer"><input id="wipe-key" type="checkbox" class="mt-0.5 accent-rose-500"><span>Xóa khóa GitHub Deploy Key và file thông tin database (<code class="font-mono">/root/qlbh-db-credentials.txt</code>)</span></label>
+          <label class="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer"><input id="wipe-bak" type="checkbox" class="mt-0.5 accent-rose-500"><span>Xóa luôn các bản sao lưu SQL trong <code class="font-mono">/var/backups</code> (qlbh-*.sql.gz)</span></label>
+          <label class="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer"><input id="wipe-pkg" type="checkbox" class="mt-0.5 accent-rose-500"><span>Gỡ cả phần mềm nền: MariaDB, Nginx, PHP <span class="text-amber-400">(ảnh hưởng ứng dụng khác trên máy này nếu có)</span></span></label>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Gõ <code class="font-mono text-rose-300">XOA TOAN BO</code> để xác nhận</label>
+          <input id="wipe-confirm" type="text" autocomplete="off" class="w-full px-3.5 py-2.5 rounded-xl bg-panel border border-border font-mono text-xs text-white">
+        </div>
+      </div>
+      <div class="px-5 py-3.5 bg-panel/50 border-t border-border flex justify-end gap-2">
+        <button onclick="closeModal('modal-wipe')" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-panel">Hủy</button>
+        <button onclick="startWipeJob()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white">Xóa toàn bộ</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-install" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-surface border border-border rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-border flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-white">Cấu hình Database khi cài mới QLBH</h3>
+        <button onclick="closeModal('modal-install')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <p class="text-xs text-slate-300">Đặt tên và mật khẩu cho tài khoản database. Tài khoản này có quyền với các database tên bắt đầu bằng <code class="font-mono text-blue-400">qlbh</code>. Để trống mật khẩu để hệ thống tự sinh ngẫu nhiên (hiện một lần khi cài xong).</p>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="block text-xs font-medium text-slate-300 mb-1">Nguồn bộ cài</label>
+            <select id="install-source" onchange="updateInstallSourceUI()" class="w-full px-3 py-2 rounded-xl bg-panel border border-border text-xs text-white"><option value="github">GitHub</option><option value="file">File đã tải lên</option></select></div>
+          <div><label class="block text-xs font-medium text-slate-300 mb-1">Kiểu cài từ file</label>
+            <select id="install-network" class="w-full px-3 py-2 rounded-xl bg-panel border border-border text-xs text-white"><option value="online">Online · tự cài gói còn thiếu</option><option value="offline">Offline · không tải mạng</option></select></div>
+        </div>
+        <div id="install-file-note" class="hidden p-3 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-[11px] text-indigo-200">Tải gói .tar.gz hoặc .zip lên bằng nút “Tải gói cài đặt” trong tab Triển khai. Ở chế độ offline, gói cần có vendor/ và public/build; máy chủ phải cài sẵn các gói Ubuntu/PHP cần thiết.</div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Hệ quản trị cơ sở dữ liệu</label>
+          <select id="install-db-engine" class="w-full px-3.5 py-2.5 rounded-xl bg-panel border border-border text-xs text-white">
+            <option value="mariadb">MariaDB (khuyên dùng)</option>
+            <option value="mysql">MySQL</option>
+            <option value="existing">Đã có sẵn trên máy (không cài thêm)</option>
+          </select>
+          <p class="mt-1.5 text-[11px] text-slate-400">Lựa chọn này quyết định gói và service database sẽ cài, khởi động. Chọn MariaDB không tự chuyển dữ liệu từ MySQL cũ; muốn giữ dữ liệu đó, hãy xuất/nhập database riêng trước.</p>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Tên tài khoản database (chữ, số, _ ; tối đa 32 ký tự)</label>
+          <input id="install-db-user" type="text" value="qlbh" autocomplete="off" class="w-full px-3.5 py-2.5 rounded-xl bg-panel border border-border font-mono text-xs text-white">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Mật khẩu database (chỉ dùng chữ, số, _ . -)</label>
+          <input id="install-db-pass" type="text" placeholder="Để trống để tự tạo ngẫu nhiên..." class="w-full px-3.5 py-2.5 rounded-xl bg-panel border border-border font-mono text-xs text-white">
+        </div>
+      </div>
+      <div class="px-5 py-3.5 bg-panel/50 border-t border-border flex justify-end gap-2">
+        <button onclick="closeModal('modal-install')" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-panel">Hủy</button>
+        <button onclick="startInstallJob()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white">Bắt đầu cài đặt</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-ip" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-surface border border-border rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-border flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-white">Cố định địa chỉ IP tĩnh</h3>
+        <button onclick="closeModal('modal-ip')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <p class="text-xs text-slate-300">Nhập số cuối của IP muốn gán cố định. Bấm "Quét IP còn trống" trước để chọn số chưa ai dùng.</p>
+        <div class="flex items-center gap-2">
+          <span id="static-ip-prefix" class="font-mono text-sm text-slate-400">192.168.1.</span>
+          <input id="static-ip-octet" type="number" min="2" max="254" value="210" class="w-28 px-3 py-2 rounded-xl bg-panel border border-border font-mono text-sm text-white">
+        </div>
+        <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300">Sau khi đổi IP, phiên SSH sẽ ngắt. Hãy dùng "Quét mạng LAN" để kết nối lại vào IP mới.</div>
+      </div>
+      <div class="px-5 py-3.5 bg-panel/50 border-t border-border flex justify-end gap-2">
+        <button onclick="closeModal('modal-ip')" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-panel">Hủy</button>
+        <button onclick="applyStaticIp()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white">Áp dụng IP tĩnh</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-power" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-surface border border-border rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-border flex items-center justify-between">
+        <h3 id="power-modal-title" class="text-sm font-semibold text-white">Xác nhận thao tác nguồn</h3>
+        <button onclick="closeModal('modal-power')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="p-5"><p id="power-modal-desc" class="text-xs text-slate-300 leading-relaxed"></p></div>
+      <div class="px-5 py-3.5 bg-panel/50 border-t border-border flex justify-end gap-2">
+        <button onclick="closeModal('modal-power')" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-panel">Hủy bỏ</button>
+        <button id="power-modal-confirm" class="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white">Xác nhận thực hiện</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-info" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-surface border border-border rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-border flex items-center justify-between">
+        <h3 id="info-title" class="text-sm font-semibold text-white"></h3>
+        <button onclick="closeModal('modal-info')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="p-5"><pre id="info-body" class="text-xs text-slate-200 leading-relaxed font-mono whitespace-pre-wrap"></pre></div>
+      <div class="px-5 py-3.5 bg-panel/50 border-t border-border flex justify-end gap-2">
+        <button onclick="closeModal('modal-info')" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-panel">Đóng</button>
+        <button id="info-action" class="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-editor" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-surface border border-border rounded-2xl w-full max-w-4xl h-[80vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-5 py-3.5 border-b border-border flex items-center justify-between bg-panel/60">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="px-2 py-0.5 rounded bg-blue-500/15 text-blue-400 font-mono text-[11px] shrink-0">SFTP Editor</span>
+          <h3 id="editor-filepath" class="font-mono text-xs font-semibold text-white truncate"></h3>
+        </div>
+        <button onclick="closeModal('modal-editor')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="flex-1 bg-canvas min-h-0"><textarea id="editor-content" spellcheck="false" class="w-full h-full p-4 bg-canvas text-slate-200 font-mono text-xs leading-relaxed focus:outline-none resize-none"></textarea></div>
+      <div class="px-5 py-3 bg-panel/60 border-t border-border flex items-center justify-between">
+        <span class="text-[11px] text-slate-400">Tự động chuyển xuống dòng chuẩn Linux (LF) khi lưu</span>
+        <div class="flex gap-2">
+          <button onclick="closeModal('modal-editor')" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-panel">Đóng</button>
+          <button onclick="saveEditedFile()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white">💾 Lưu lên Server</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-mkdir" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-surface border border-border rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-border flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-white">Tạo thư mục mới</h3>
+        <button onclick="closeModal('modal-mkdir')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="p-5">
+        <label class="block text-xs font-medium text-slate-300 mb-1.5">Tên thư mục</label>
+        <input id="mkdir-name" type="text" class="w-full px-3.5 py-2 rounded-xl bg-panel border border-border font-mono text-xs text-white">
+      </div>
+      <div class="px-5 py-3.5 bg-panel/50 border-t border-border flex justify-end gap-2">
+        <button onclick="closeModal('modal-mkdir')" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-panel">Hủy</button>
+        <button onclick="createNewFolder()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white">Tạo thư mục</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const TOKEN = "__TOKEN__";
+  const state = { connected: false, host: '', port: '22', user: 'root', busy: false, consoleExpanded: true,
+                  services: [], cwd: '/', home: '/', editingPath: '', lastUploadedPackage: localStorage.getItem('qlbh-last-package') || '' };
+  const $ = id => document.getElementById(id);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const q = s => "'" + String(s).replace(/'/g, "'\\''") + "'";          // trích dẫn an toàn cho shell
+  const FIXCR = "sed -i 's/\\r$//' scripts/*.sh 2>/dev/null || true";   // sửa xuống dòng Windows của script
+  const appDir = () => ($('inp-appdir').value.trim() || '/var/www/qlbh').replace(/\/+$/, '') || '/var/www/qlbh';
+  const CAM = '/usr/local/sbin/qlbh-camera-platform';
+
+  // ---------- API ----------
+  async function api(path, body) {
+    const opt = { headers: { 'X-Token': TOKEN } };
+    if (body !== undefined) { opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    const r = await fetch(path, opt);
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'Lỗi không rõ');
+    return j;
+  }
+
+  // ---------- Toast ----------
+  function showToast(msg, type = 'info') {
+    const colors = { info: 'border-blue-500/40 text-blue-200', success: 'border-emerald-500/40 text-emerald-200',
+                     warn: 'border-amber-500/40 text-amber-200', error: 'border-rose-500/40 text-rose-200' };
+    const icons = { info: 'ℹ️', success: '✅', warn: '⚠️', error: '❌' };
+    const el = document.createElement('div');
+    el.className = `pointer-events-auto max-w-sm px-4 py-3 rounded-xl border bg-surface shadow-xl text-xs font-medium flex items-center gap-2.5 transition-all duration-300 ${colors[type] || colors.info}`;
+    const i = document.createElement('span'); i.textContent = icons[type] || '';
+    const t = document.createElement('span'); t.textContent = msg;
+    el.append(i, t);
+    $('toast-container').appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; el.style.transform = 'translateY(-8px)'; setTimeout(() => el.remove(), 300); }, type === 'error' ? 6000 : 3200);
+  }
+
+  // ---------- Điều hướng ----------
+  const tabMeta = {
+    overview: ['Tổng quan máy chủ', 'Giám sát tài nguyên, dịch vụ hệ thống và trạng thái Website QLBH'],
+    deploy: ['Triển khai & GitHub', 'Cài đặt mới hoặc cập nhật phiên bản QLBH trực tiếp từ kho GitHub'],
+    camera: ['Camera & Nhận diện AI', 'Điều khiển nền tảng camera và kiểm tra dịch vụ AI cổng 9070'],
+    maint: ['Bảo trì & Hệ thống', 'Sao lưu database, sửa lỗi phân quyền, cấu hình IP tĩnh & nguồn máy'],
+    files: ['Quản lý File (SFTP)', 'Duyệt thư mục, tải lên/xuống và sửa file cấu hình trực tiếp trên server'],
+  };
+  function switchTab(id) {
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+    $('tab-' + id).classList.remove('hidden');
+    document.querySelectorAll('.nav-btn').forEach(b => {
+      b.className = 'nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400 hover:text-slate-200 hover:bg-panel/60 border border-transparent transition';
+    });
+    $('nav-' + id).className = 'nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition bg-blue-600/15 text-blue-400 border border-blue-500/25';
+    $('page-title').textContent = tabMeta[id][0];
+    $('page-subtitle').textContent = tabMeta[id][1];
+    if (id === 'files' && state.connected) sftpCd(state.cwd);
+  }
+
+  // ---------- Console ----------
+  function appendLog(text, type = 'normal') {
+    const out = $('console-output');
+    const styles = { normal: 'text-slate-300', title: 'text-blue-400 font-bold pt-2', step: 'text-purple-400 font-semibold',
+                     ok: 'text-emerald-400 font-semibold', err: 'text-rose-400 font-semibold', warn: 'text-amber-400', cmd: 'text-cyan-300 font-semibold',
+                     dl: 'text-sky-400', inst: 'text-teal-300', good: 'text-emerald-400' };
+    const line = document.createElement('div');
+    line.className = styles[type] || styles.normal;
+    line.textContent = text;
+    out.appendChild(line);
+    while (out.childElementCount > 3000) out.firstChild.remove();
+    out.scrollTop = out.scrollHeight;
+  }
+  // Phân loại từng dòng để phân biệt rõ: LỖI (đỏ) / CẢNH BÁO (vàng) / ĐANG TẢI (xanh dương) / ĐANG CÀI (xanh ngọc) / THÀNH CÔNG (xanh lá).
+  // Chỉ dòng đỏ mới là lỗi thật; việc có chạy thất bại hay không do mã thoát của lệnh quyết định (hiện riêng bằng thẻ ✘ Lỗi ở bước).
+  const RE_ERR = /^(E:|Err:|ERROR\b|Error:|fatal:|npm ERR!|✘|Traceback|.*\b(Could not|Cannot|Can't|Unable to|Failed to|failed to|Permission denied|No such file|command not found|is not installed|Job for .* failed)\b)/;
+  const RE_WARN = /^(W:|WARNING|Warning:|npm WARN|N:)|\[warn\]|\bdeprecated\b/i;
+  const RE_DL = /^(Get:|Fetched\b|Downloading|Download|Receiving objects|Resolving deltas|remote: (Enumerating|Counting|Compressing)|Cloning into|Unpacking objects|\s*\d+%|.*\b\d{1,3}(\.\d)?%\b|curl:|--\d{4}-|Saving to|Pulling|Pull complete|Waiting|\[?[#=]{5,})/;
+  const RE_INST = /^(Selecting previously|Preparing to unpack|Unpacking |Setting up |Processing triggers|Reading package lists|Building dependency tree|Reading state information|The following (NEW )?packages|Installing |Created symlink|Synchronizing state|Executing:|Running kernel|Scanning processes|Restarting services|Generating |added \d+ packages|Package operations|  - (Installing|Downloading)|> |Building |Creating |Compiling)/;
+  const RE_OK = /^(✔|✓|Đã |OK\b|Hit:|Hoàn tất)|successfully|is up to date|syntax is ok|test is successful/i;
+  function classify(l) {
+    if (RE_ERR.test(l) && !/\b0 (errors?|failed)\b/i.test(l)) return 'err';
+    if (RE_WARN.test(l)) return 'warn';
+    if (RE_DL.test(l)) return 'dl';
+    if (RE_INST.test(l)) return 'inst';
+    if (RE_OK.test(l)) return 'good';
+    return 'normal';
+  }
+  const PHASE = { dl: ['⬇ Đang tải', 'text-sky-400'], inst: ['⚙ Đang cài đặt', 'text-teal-300'] };
+  let outBuf = '';
+  function writeOut(t) {
+    outBuf += t; const parts = outBuf.split('\n'); outBuf = parts.pop();
+    parts.forEach(l => { const c = classify(l); if (PHASE[c]) jobInfo.phase = c; jobInfo.tail.push(l); if (jobInfo.tail.length > 300) jobInfo.tail.shift(); appendLog(l, c); });
+  }
+  function flushOut() { if (outBuf) { appendLog(outBuf); outBuf = ''; } }
+  function clearConsole() { $('console-output').innerHTML = '<div class="text-slate-500"># Đã xóa nhật ký hiển thị.</div>'; }
+  function toggleConsoleHeight() {
+    state.consoleExpanded = !state.consoleExpanded;
+    $('console-drawer').style.height = state.consoleExpanded ? '230px' : '44px';
+    $('console-chevron').style.transform = state.consoleExpanded ? 'rotate(0deg)' : 'rotate(180deg)';
+  }
+
+  function ensureConnected() {
+    if (!state.connected) { showToast('Chưa kết nối SSH. Hãy kết nối tới máy chủ Ubuntu trước.', 'warn'); openConnModal(); return false; }
+    return true;
+  }
+
+
+  // ---------- Chẩn đoán lỗi: nhận ra nguyên nhân thường gặp, đưa hướng dẫn và (nếu an toàn) nút tự sửa ----------
+  const DIAG = [
+    { re: /(bind\(\) to [^\n]*:(80|443)[^\n]*failed|Address already in use|Job for nginx\.service failed)/i,
+      title: 'Cổng 80/443 đang bị chương trình khác giữ (thường là Tailscale "serve", Apache hoặc Nginx cũ)',
+      help: 'Nginx cần cổng 80/443 để chạy QLBH. Nút bên dưới sẽ: xem ai đang giữ cổng, tắt cấu hình "tailscale serve" nếu là Tailscale, tắt Apache nếu có, rồi khởi động lại Nginx. Sau đó bấm lại "Cài mới" (chạy lại an toàn, không mất dữ liệu).',
+      fixLabel: 'Tự xử lý cổng & khởi động Nginx',
+      fix: ['Giải phóng cổng 80/443 và khởi động Nginx',
+        "echo '--- Chương trình đang giữ cổng 80/443 ---'; ss -ltnp | grep -E ':(80|443)[[:space:]]' || echo '(không có)'; " +
+        "if ss -ltnp | grep -E ':(80|443)[[:space:]]' | grep -q tailscaled; then echo 'Tailscale đang giữ cổng, tắt cấu hình serve/funnel...'; tailscale serve reset; tailscale funnel reset; fi; " +
+        "systemctl disable --now apache2 2>/dev/null && echo 'Đã tắt Apache.'; systemctl stop nginx 2>/dev/null; pkill -x nginx 2>/dev/null; sleep 1; " +
+        "nginx -t && systemctl start nginx && echo '✔ Nginx đã chạy. Bấm lại \"Cài mới QLBH từ GitHub\" để hoàn tất phần còn lại.' || { echo '✘ Vẫn chưa chạy được. Các chương trình giữ cổng:'; ss -ltnp | grep -E ':(80|443)[[:space:]]'; journalctl -u nginx --no-pager -n 15; exit 1; }"] },
+    { re: /(ERROR 2002|Can't connect to local (MySQL|MariaDB)? ?server|mysqld\.sock|Máy chủ database không chạy được|\/var\/lib\/mysql: No such file)/i,
+      title: 'Máy chủ database (MariaDB/MySQL) chưa chạy: gói cài dở hoặc chưa có thư mục dữ liệu',
+      help: 'Log cho thấy MariaDB trên Ubuntu 26.04 không khởi tạo được datadir /var/lib/mariadb. Ngoài kiểm tra quyền thư mục, nút sửa tạm cấp quyền khởi tạo cần thiết trong AppArmor rồi khôi phục profile ngay sau đó. Thư mục cũ được giữ nguyên thành bản dự phòng; nếu có database người dùng, thao tác sẽ dừng.',
+      fixLabel: 'Sửa & khởi động database',
+      fix: ['Sửa & khởi động máy chủ database',
+        "export DEBIAN_FRONTEND=noninteractive\n" +
+        "echo '--- Hoàn tất gói cài dở ---'; dpkg --configure -a; apt-get -f install -y\n" +
+        "install -d -o mysql -g mysql -m 0755 /run/mysqld\n" +
+        "if [ -e /usr/lib/systemd/system/mariadb.service ] || [ -e /lib/systemd/system/mariadb.service ]; then SVC=mariadb; else SVC=mysql; fi\n" +
+        "DD=$(mariadbd --print-defaults 2>/dev/null | sed -n 's/.* --datadir=\\([^ ]*\\).*/\\1/p' | tail -1)\n" +
+        "[ -n \"$DD\" ] || DD=$(mariadbd --help --verbose 2>/dev/null | awk '$1==\"datadir\"{print $2; exit}')\n" +
+        "DD=${DD%/}\n" +
+        "if [ -z \"$DD\" ]; then if [ -d /var/lib/mariadb ]; then DD=/var/lib/mariadb; else DD=/var/lib/mysql; fi; fi\n" +
+        "echo \"Dịch vụ: $SVC · Thư mục dữ liệu: $DD\"\n" +
+        "if [ \"$SVC\" = mariadb ] && [ ! -x /etc/mysql/debian-start ]; then\n" +
+        "  mkdir -p /run/systemd/system/mariadb.service.d\n" +
+        "  printf '[Service]\\nExecStartPost=\\nExecStartPost=/bin/rm -f /run/mysqld/wsrep-start-position /run/mysqld/wsrep-new-cluster\\n' > /run/systemd/system/mariadb.service.d/qlbh-missing-debian-start.conf\n" +
+        "fi\n" +
+        "up() { for i in $(seq 1 45); do mysqladmin ping --protocol=socket --silent >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }\n" +
+        "systemctl daemon-reload; systemctl reset-failed \"$SVC\" 2>/dev/null; systemctl enable \"$SVC\" >/dev/null 2>&1\n" +
+        "echo '--- Thử khởi động ---'; systemctl restart \"$SVC\" 2>/dev/null\n" +
+        "if up; then echo \"✔ Database ($SVC) đang chạy. Bấm Tiếp tục cài đặt dở.\"; exit 0; fi\n" +
+        "echo '--- Không khởi động được, kiểm tra dữ liệu người dùng ---'\n" +
+        "USERDATA=$(find \"$DD\" -mindepth 1 -maxdepth 1 -type d ! -name mysql ! -name performance_schema ! -name sys ! -name '#*' ! -name '.*' 2>/dev/null | head -n1)\n" +
+        "if [ -n \"$USERDATA\" ]; then\n" +
+        "  echo \"✘ $DD có dữ liệu người dùng ($USERDATA). KHÔNG tự khởi tạo lại để tránh mất dữ liệu.\"\n" +
+        "  echo \"  Hãy chép nguyên thư mục $DD ra nơi khác rồi nhờ hỗ trợ.\"\n" +
+        "  journalctl -u \"$SVC\" --no-pager -n 25 2>&1 | tail -n 25; exit 1\n" +
+        "fi\n" +
+        "B=\"$DD.hong-$(date +%s)\"\n" +
+        "echo \"Chưa có dữ liệu người dùng. Chuyển $DD sang $B (không xóa) và khởi tạo database sạch.\"\n" +
+        "systemctl stop \"$SVC\" 2>/dev/null; pkill -x mariadbd 2>/dev/null; pkill -x mysqld 2>/dev/null; sleep 1\n" +
+        "[ -e \"$DD\" ] && mv \"$DD\" \"$B\"\n" +
+        "install -d -o mysql -g mysql -m 0750 \"$DD\"; chown mysql:mysql \"$DD\"\n" +
+        "init_mariadb(){ ( override=/etc/apparmor.d/local/mariadbd profile=/etc/apparmor.d/mariadbd backup= had=0 rc=0; if [ ! -f \"$profile\" ] || ! command -v apparmor_parser >/dev/null 2>&1; then mariadb-install-db --user=mysql --datadir=\"$DD\"; exit $?; fi; install -d -m 0755 /etc/apparmor.d/local; [ ! -L \"$override\" ] && { [ ! -e \"$override\" ] || [ -f \"$override\" ]; } || { echo 'AppArmor local rule không phải file thường; dừng an toàn.'; exit 1; }; backup=$(mktemp /run/qlbh-mariadbd-local.XXXXXX) || exit 1; if [ -f \"$override\" ]; then cp -a \"$override\" \"$backup\" || exit 1; had=1; else : > \"$backup\"; fi; restore(){ if [ \"$had\" = 1 ]; then cp -a \"$backup\" \"$override\"; else rm -f \"$override\"; fi; apparmor_parser -r \"$profile\" || return 1; rm -f \"$backup\"; }; cleanup(){ status=$?; trap - EXIT INT TERM HUP; restore || status=1; exit \"$status\"; }; trap cleanup EXIT INT TERM HUP; printf '\\n# QLBH temporary permissions for system-table initialization\\ncapability dac_override,\\ncapability setgid,\\ncapability setuid,\\n' >> \"$override\"; apparmor_parser -r \"$profile\" || { restore || exit 1; exit 1; }; mariadb-install-db --user=mysql --datadir=\"$DD\" || rc=$?; restore || exit 1; trap - EXIT INT TERM HUP; exit \"$rc\"; ); }\n" +
+        "if [ \"$SVC\" = mariadb ]; then init_mariadb || { echo '✘ Khởi tạo MariaDB thất bại; AppArmor đã được khôi phục.'; journalctl -k --since '-5 minutes' --no-pager 2>/dev/null | grep -E 'apparmor=\\\"DENIED\\\".*profile=\\\"mariadbd\\\"' | tail -n 12 || true; exit 4; }\n" +
+        "elif command -v mysql_install_db >/dev/null 2>&1; then mysql_install_db --user=mysql --datadir=\"$DD\" || { echo '✘ Khởi tạo MySQL thất bại.'; exit 4; }\n" +
+        "else mysqld --initialize-insecure --user=mysql --datadir=\"$DD\" || { echo '✘ Khởi tạo MySQL thất bại.'; exit 4; }; fi\n" +
+        "chown -R mysql:mysql \"$DD\"\n" +
+        "systemctl restart \"$SVC\" 2>/dev/null\n" +
+        "if up; then echo \"✔ Database ($SVC) đã khởi tạo sạch và đang chạy. Bản cũ để ở $B, xóa khi không cần. Bấm Tiếp tục cài đặt dở.\"; exit 0; fi\n" +
+        "echo '✘ Database vẫn không chạy. Chẩn đoán:'; ls -la \"$DD\" | head -20\n" +
+        "systemctl --no-pager -l status \"$SVC\" 2>&1 | tail -n 20; journalctl -u \"$SVC\" --no-pager -n 40 2>&1 | tail -n 40; exit 1\n"] },
+    { re: /(dpkg was interrupted|dpkg --configure -a)/i,
+      title: 'Lần cài gói trước bị ngắt giữa chừng',
+      help: 'Cần cho dpkg hoàn tất các gói còn dở rồi chạy lại.', fixLabel: 'Sửa dpkg',
+      fix: ['Hoàn tất cài đặt gói còn dở', 'dpkg --configure -a && apt-get -f install -y && echo "✔ Đã sửa. Hãy chạy lại thao tác trước đó."'] },
+    { re: /(unexpected size|Mirror sync in progress|Hash Sum mismatch|Some index files failed to download)/i,
+      title: 'Kho gói (apt) đang đồng bộ dở hoặc danh sách gói bị hỏng',
+      help: 'Thường tự hết sau 10–30 phút. Có thể xóa danh sách gói cũ rồi tải lại.', fixLabel: 'Làm mới danh sách gói',
+      fix: ['Làm mới danh sách gói apt', 'rm -rf /var/lib/apt/lists/* && apt-get update && echo "✔ Xong. Nếu vẫn lỗi, chờ vài phút rồi chạy lại."'] },
+    { re: /(Temporary failure resolving|Could not resolve host|Name or service not known|Network is unreachable)/i,
+      title: 'Máy chủ không ra được Internet hoặc lỗi DNS',
+      help: 'Kiểm tra dây mạng, gateway, DNS. Thử: ping -c2 8.8.8.8 và ping -c2 archive.ubuntu.com. Nếu chỉ lỗi tên miền: sudo resolvectl status.' },
+    { re: /(Gói offline thiếu|Thiếu thành phần trên máy offline|offline thiếu vendor|offline thiếu public\/build)/i, title: 'Bộ cài offline thiếu thư viện hoặc tài nguyên đã build', help: 'Không tải được các thành phần này khi mất mạng. Bổ sung vendor/ và public/build/manifest.json vào gói; cài sẵn các gói PHP, Nginx, cron, Composer trên Ubuntu hoặc chọn chế độ online.' },
+    { re: /(not in gzip format|End-of-central-directory signature not found|unsupported file format|Gói không có mã QLBH|Gói thiếu artisan)/i, title: 'File tải lên không phải bộ cài QLBH hợp lệ', help: 'Chọn đúng gói Ubuntu .tar.gz/.tgz/.zip có chứa artisan và scripts/install-ubuntu.sh. Tải lại nếu file bị gián đoạn.' },
+    { re: /No space left on device/i,
+      title: 'Ổ đĩa máy chủ đã đầy',
+      help: 'Chạy: df -h và du -xh / --max-depth=1 | sort -h | tail. Dọn bằng: sudo apt-get clean && sudo journalctl --vacuum-size=100M.' },
+    { re: /(Permission denied \(publickey\)|Repository not found|Host key verification failed|could not read Username)/i,
+      title: 'Không truy cập được kho GitHub',
+      help: 'Kho riêng tư cần Deploy Key: bấm "Tạo khóa SSH Deploy Key", dán khóa vào GitHub (Settings → Deploy keys), rồi thử lại. Kiểm tra lại địa chỉ kho nếu gõ sai.' },
+    { re: /(EADDRINUSE|port is already allocated)/i,
+      title: 'Một cổng dịch vụ đang bị chiếm',
+      help: 'Xem chương trình đang giữ cổng: sudo ss -ltnp. Dừng chương trình đó rồi thử lại.' },
+  ]
+  function diagnoseFailure() {
+    // Lấy nguyên nhân của dòng lỗi GẦN NHẤT (từ cuối log ngược lên), vì lỗi đầu tiên có thể đã được xử lý.
+    let hit = null
+    for (let k = jobInfo.tail.length - 1; k >= 0 && !hit; k--) hit = DIAG.find(d => d.re.test(jobInfo.tail[k])) || null
+    if (!hit) { appendLog('ℹ Chưa nhận ra nguyên nhân tự động. Xem các dòng đỏ ở trên, hoặc chạy "journalctl -xe --no-pager -n 50" ở ô lệnh rồi gửi kết quả để được hỗ trợ.', 'warn'); return }
+    appendLog(`🔎 Nguyên nhân có thể: ${hit.title}`, 'warn')
+    appendLog(`   ${hit.help}`, 'warn')
+    if (hit.fix) showInfo('Phát hiện nguyên nhân lỗi', `${hit.title}\n\n${hit.help}`, hit.fixLabel, () => runJob(hit.fix[0], [hit.fix], () => {}, { autoDiagnose: false }))
+  }
+
+  // ---------- Chạy công việc thật trên server ----------
+  // Đồng hồ tiến trình: luôn cho người dùng biết việc đang chạy, ở bước nào, đã bao lâu và còn nhận được dữ liệu mới hay không
+  // (tải gói / build có thể im lặng cả phút; không có đồng hồ này rất dễ tưởng treo).
+  const jobInfo = { start: 0, stepStart: 0, i: 0, n: 0, label: '', lastOut: 0, lastNote: 0, lastLine: '', timer: null, phase: '', failed: false, tail: [] };
+  const mmss = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  function tickJob() {
+    const now = Date.now(), ind = $('job-indicator');
+    const total = Math.floor((now - jobInfo.start) / 1000), silent = Math.floor((now - jobInfo.lastOut) / 1000);
+    const step = jobInfo.n ? `bước ${jobInfo.i}/${jobInfo.n}` : 'đang chạy';
+    const ph = PHASE[jobInfo.phase];
+    ind.textContent = `${ph ? ph[0] : '⏳ Đang xử lý'} · ${step} · ${mmss(total)}` + (silent >= 5 ? ` · ${silent}s chưa có dòng mới (vẫn đang chạy, chưa lỗi)` : '');
+    ind.className = 'font-mono ' + (jobInfo.failed ? 'text-rose-400' : (ph ? ph[1] : 'text-amber-400'));
+    ind.title = (jobInfo.label ? jobInfo.label + '\n' : '') + (jobInfo.lastLine ? 'Dòng cuối: ' + jobInfo.lastLine : '');
+    if (silent >= 20 && now - jobInfo.lastNote >= 20000) {
+      jobInfo.lastNote = now;
+      appendLog(`… vẫn đang chạy: ${jobInfo.label || 'tiến trình'} (đã ${mmss(Math.floor((now - jobInfo.stepStart) / 1000))}, ${silent}s chưa có dòng mới, đang tải hoặc xử lý, chưa bị treo)`, 'warn');
+    }
+  }
+  function setBusy(b) {
+    state.busy = b;
+    $('btn-stop-job').disabled = !b;
+    const ind = $('job-indicator');
+    clearInterval(jobInfo.timer);
+    if (b) {
+      Object.assign(jobInfo, { start: Date.now(), stepStart: Date.now(), lastOut: Date.now(), lastNote: Date.now(), i: 0, n: 0, label: '', lastLine: '', phase: '', failed: false, tail: [] });
+      jobInfo.timer = setInterval(tickJob, 1000); tickJob();
+    } else if (jobInfo.failed) { ind.textContent = '✘ Việc vừa chạy bị LỖI (xem dòng đỏ trong nhật ký)'; ind.className = 'font-mono text-rose-400'; return; }
+    else { ind.textContent = 'Sẵn sàng'; ind.title = ''; }
+    ind.className = 'font-mono ' + (b ? 'text-amber-400' : 'text-emerald-400');
+  }
+
+  async function runJob(title, steps, onDone, opts = {}) {
+    if (!ensureConnected()) return;
+    if (state.busy) { showToast('Đang có tiến trình chạy. Hãy đợi xong hoặc bấm Dừng.', 'warn'); return; }
+    const banner = opts.banner !== false;
+    setBusy(true);
+    if (!state.consoleExpanded) toggleConsoleHeight();
+    if (banner) appendLog(`━━━ ${title} ━━━`, 'title');
+    try {
+      await api('/api/job', { title, steps: steps.map(s => ({ label: s[0], cmd: s[1] })) });
+    } catch (e) { appendLog(e.message, 'err'); setBusy(false); return; }
+    let since = 0, ok = false;
+    for (;;) {
+      await sleep(250);
+      let r;
+      try { r = await api('/api/job/poll?since=' + since); }
+      catch (e) { flushOut(); appendLog('Mất liên lạc với ứng dụng: ' + e.message, 'err'); setBusy(false); return; }
+      since = r.next;
+      for (const ev of r.events) {
+        if (ev.k === 'step') {
+          flushOut(); if (banner && ev.n > 1) appendLog(`▶ [${ev.i}/${ev.n}] ${ev.label}`, 'step');
+          Object.assign(jobInfo, { i: ev.i, n: ev.n, label: ev.label, stepStart: Date.now(), lastOut: Date.now(), phase: '' }); tickJob();
+        }
+        else if (ev.k === 'out') {
+          jobInfo.lastOut = Date.now(); const t = ev.text.trim(); if (t) jobInfo.lastLine = t.split('\n').pop().slice(0, 120);
+          writeOut(ev.text);
+        }
+        else if (ev.k === 'fail') { flushOut(); jobInfo.failed = true; appendLog(`✘ THẤT BẠI ở bước "${ev.label}" (mã thoát ${ev.code}). Các dòng đỏ ngay phía trên là nguyên nhân.`, 'err'); }
+      }
+      if (r.done) { ok = r.ok_job; break; }
+    }
+    flushOut();
+    if (ok && banner) appendLog(`✔ ${title}: hoàn tất, không có lỗi`, 'ok');
+    setBusy(false);
+    if (!ok && jobInfo.failed && opts.autoDiagnose !== false) diagnoseFailure();
+    if (ok && onDone) onDone();
+  }
+
+  async function stopRunningJob() {
+    try { await api('/api/job/stop', {}); } catch (e) {}
+  }
+
+  function runCliCommand() {
+    const inp = $('cli-input'), cmd = inp.value.trim();
+    if (!cmd || !ensureConnected()) return;
+    inp.value = ''; autoGrowCli();
+    cmd.split('\n').forEach((line, i) => appendLog(`${i ? '> ' : '$ '}${line}`, 'cmd'));
+    const title = cmd.split('\n')[0] + (cmd.includes('\n') ? ' …' : '');
+    runJob(title, [[title, cmd]], null, { banner: false });
+  }
+  function autoGrowCli() { const el = $('cli-input'); el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 152) + 'px'; }
+  $('cli-input').addEventListener('input', autoGrowCli);
+  $('cli-input').addEventListener('keydown', e => {
+    // Enter chạy lệnh; Shift+Enter xuống dòng. Bỏ qua khi đang gõ tiếng Việt bằng bộ gõ (IME).
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); runCliCommand(); }
+  });
+  $('cli-quick').addEventListener('change', e => {
+    const v = e.target.value; e.target.value = '';
+    if (v) { const el = $('cli-input'); el.value = v; autoGrowCli(); el.focus(); }
+  });
+
+  // ---------- Modal ----------
+  function openModal(id) { $(id).classList.remove('hidden'); $(id).classList.add('flex'); }
+  function closeModal(id) { $(id).classList.add('hidden'); $(id).classList.remove('flex'); }
+  function showInfo(title, body, actionLabel, actionFn) {
+    $('info-title').textContent = title;
+    $('info-body').textContent = body;
+    const b = $('info-action');
+    b.style.display = actionLabel ? '' : 'none';
+    b.textContent = actionLabel || '';
+    b.onclick = () => { closeModal('modal-info'); if (actionFn) actionFn(); };
+    openModal('modal-info');
+  }
+
+  // ---------- Kết nối ----------
+  function openConnModal() { loadProfiles(); openModal('modal-conn'); }
+
+  async function loadProfiles() {
+    try {
+      const r = await api('/api/profiles');
+      const list = $('profiles-list'); list.innerHTML = '';
+      const hosts = Object.keys(r.profiles);
+      $('profiles-wrap').classList.toggle('hidden', hosts.length === 0);
+      hosts.forEach(h => {
+        const p = r.profiles[h];
+        const b = document.createElement('button');
+        b.className = 'p-2.5 rounded-xl bg-panel hover:bg-slate-800 border border-border text-left transition';
+        b.innerHTML = '<div class="font-mono text-xs font-semibold text-white"></div><div class="text-[11px] text-slate-400"></div>';
+        b.children[0].textContent = h; b.children[1].textContent = p.user + ' · cổng ' + p.port;
+        b.onclick = () => { $('conn-host').value = h; $('conn-port').value = p.port; $('conn-user').value = p.user; $('conn-key').value = p.key || ''; $('conn-pass').focus(); };
+        list.appendChild(b);
+      });
+    } catch (e) {}
+  }
+
+  async function applyConnection() {
+    const btn = $('btn-do-connect');
+    const body = { host: $('conn-host').value.trim(), port: $('conn-port').value.trim() || '22', user: $('conn-user').value.trim() || 'root',
+                   password: $('conn-pass').value, key: $('conn-key').value.trim() };
+    if (!body.host) { showToast('Nhập địa chỉ IP máy Ubuntu.', 'warn'); return; }
+    btn.disabled = true; btn.textContent = 'Đang kết nối...';
+    try {
+      const r = await api('/api/connect', body);
+      Object.assign(state, { connected: true, host: body.host, port: body.port, user: body.user, home: r.home });
+      closeModal('modal-conn');
+      updateConnUI();
+      appendLog(`✔ Đã kết nối SSH tới ${body.user}@${body.host}:${body.port}`, 'ok');
+      showToast(`Đã kết nối ${body.user}@${body.host}`, 'success');
+      refreshStatus(true);
+      sftpCd(appDir(), r.home);
+    } catch (e) { showToast(e.message, 'error'); }
+    finally { btn.disabled = false; btn.textContent = 'Kết nối ngay'; }
+  }
+
+  async function toggleConnState() {
+    if (!state.connected) { openConnModal(); return; }
+    try { await api('/api/disconnect', {}); } catch (e) {}
+    state.connected = false; updateConnUI();
+    appendLog('■ Đã ngắt kết nối phiên SSH.', 'warn');
+  }
+
+  function updateConnUI() {
+    const badge = $('sidebar-conn-badge'), t = $('btn-sidebar-conn-toggle');
+    if (state.connected) {
+      badge.className = 'inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
+      badge.innerHTML = '<span class="relative w-2 h-2 rounded-full bg-emerald-400 status-pulse"></span> Đã kết nối';
+      $('sidebar-host').textContent = `${state.user}@${state.host}`;
+      if (!$('sidebar-os').dataset.os) $('sidebar-os').textContent = `Cổng ${state.port}`;
+      t.className = 'w-full py-2 px-3 rounded-xl text-xs font-medium bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/25 transition flex items-center justify-center gap-2';
+      t.innerHTML = '<span>Ngắt kết nối SSH</span>';
+    } else {
+      badge.className = 'inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-700/40 text-slate-400 border border-slate-600/30';
+      badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-slate-500"></span> Ngoại tuyến';
+      $('sidebar-host').textContent = 'Chưa kết nối máy chủ';
+      $('sidebar-os').textContent = 'Bấm để chọn hoặc quét IP'; delete $('sidebar-os').dataset.os;
+      t.className = 'w-full py-2 px-3 rounded-xl text-xs font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 transition flex items-center justify-center gap-2';
+      t.innerHTML = '<span>Kết nối máy chủ</span>';
+      ['kpi-ip','kpi-uptime','kpi-ram','kpi-disk'].forEach(i => $(i).textContent = '—');
+      ['kpi-ram-pct','kpi-disk-pct'].forEach(i => $(i).textContent = '—');
+      $('kpi-ram-bar').style.width = '0%'; $('kpi-disk-bar').style.width = '0%';
+      state.services = [];
+      $('tab-files') && ($('sftp-list').innerHTML = '');
+    }
+    renderServices();
+  }
+
+  async function openScanModal() {
+    openModal('modal-scan');
+    const bar = $('scan-bar'), status = $('scan-status'), list = $('scan-results');
+    list.innerHTML = ''; bar.style.width = '8%'; status.textContent = 'Đang quét...';
+    const tick = setInterval(() => { const w = parseFloat(bar.style.width); if (w < 90) bar.style.width = (w + 4) + '%'; }, 250);
+    try {
+      const r = await api('/api/scan', {});
+      $('scan-range').textContent = r.base + '.1 - 254';
+      r.hosts.forEach(ip => {
+        const b = document.createElement('button');
+        b.className = 'w-full p-3 rounded-xl bg-panel hover:bg-slate-800 border border-border flex items-center justify-between text-left transition';
+        b.innerHTML = '<div class="font-mono text-xs font-semibold text-white"></div><span class="text-[11px] px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 font-medium">SSH mở</span>';
+        b.children[0].textContent = ip;
+        b.onclick = () => { $('conn-host').value = ip; closeModal('modal-scan'); openConnModal(); };
+        list.appendChild(b);
+      });
+      status.textContent = r.hosts.length ? `Xong: ${r.hosts.length} máy mở SSH` : 'Không thấy máy nào. Máy Ubuntu đã cài openssh-server chưa?';
+    } catch (e) { status.textContent = 'Lỗi quét: ' + e.message; }
+    clearInterval(tick); bar.style.width = '100%';
+  }
+
+  // ---------- Tình trạng máy chủ ----------
+  const STATUS_CMD = String.raw`
+echo "ip=$(hostname -I | awk '{print $1}')"
+echo "iface=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+echo "os=$(. /etc/os-release 2>/dev/null; echo $PRETTY_NAME)"
+echo "uptime=$(uptime -p | sed 's/^up //')"
+echo "load=$(cut -d' ' -f1-3 /proc/loadavg)"
+echo "ram=$(free -m | awk '/Mem/{print $3" "$2}')"
+echo "disk=$(df -BG / | awk 'NR==2{gsub("G","");print $3" "$2" "$5}')"
+for s in nginx mariadb mysql cron docker; do echo "svc_$s=$(systemctl is-active $s 2>/dev/null | head -1)"; done
+echo "svc_php=$(systemctl is-active 'php*-fpm.service' 2>/dev/null | head -1)"
+c=$(curl -ksS -o /dev/null -m 6 -w '%{http_code}' https://127.0.0.1/login 2>/dev/null)
+if [ "$c" = "000" ] || [ -z "$c" ]; then c=$(curl -sS -o /dev/null -m 6 -w '%{http_code}' http://127.0.0.1/login 2>/dev/null); fi
+echo "web=$c"
+echo "camera=$(/usr/local/sbin/qlbh-camera-platform status 2>/dev/null | tail -1)"
+echo "ai=$(curl -s -m 3 http://127.0.0.1:9070/healthz 2>/dev/null | tr -d '\n' | head -c 200)"
+echo "app=$([ -d "APPDIR" ] && echo yes || echo no)"
+`;
+
+  let githubUpdateCheckAt = 0, githubUpdateNotified = '';
+  async function checkGithubUpdate(silent = true) {
+    if (!state.connected || !appDir() || !$('inp-repo').value.trim()) {
+      if (!silent) showToast('Nhập URL kho GitHub và kết nối máy Ubuntu trước.', 'warn');
+      return;
+    }
+    const now = Date.now();
+    if (silent && now - githubUpdateCheckAt < 10 * 60 * 1000) return;
+    githubUpdateCheckAt = now;
+    const A = q(appDir()), repo = q($('inp-repo').value.trim()), branch = q($('inp-branch').value.trim() || 'main');
+    try {
+      const r = await api('/api/exec', { cmd: `cd ${A} && bash scripts/check-update.sh --repo ${repo} --branch ${branch}`, sudo: true });
+      const out = String(r.output || ''), available = /UPDATE_AVAILABLE=1/.test(out);
+      $('github-update-banner').classList.toggle('hidden', !available);
+      if (available) {
+        const remote = (out.match(/REMOTE_COMMIT=([0-9a-f]+)/i) || [,''])[1].slice(0, 12);
+        const local = (out.match(/LOCAL_COMMIT=([0-9a-f]+)/i) || [,''])[1].slice(0, 12);
+        $('github-update-detail').textContent = `Nhánh ${$('inp-branch').value.trim() || 'main'} · ${local || 'bản đang chạy'} → ${remote || 'bản mới'}`;
+        if (!silent || githubUpdateNotified !== remote) showToast('Có phiên bản QLBH mới. Mở tab Triển khai để sao lưu và cập nhật.', 'warn');
+        githubUpdateNotified = remote;
+      } else if (!silent) {
+        showToast(/UPDATE_AVAILABLE=0/.test(out) ? 'QLBH đang ở phiên bản mới nhất.' : (out.trim() || 'Không đọc được trạng thái GitHub.'), /UPDATE_AVAILABLE=0/.test(out) ? 'success' : 'warn');
+      }
+    } catch (e) { if (!silent) showToast('Không kiểm tra được GitHub: ' + e.message, 'error'); }
+  }
+
+  async function refreshStatus(silent) {
+    if (!state.connected) { if (silent !== true) ensureConnected(); return; }
+    try {
+      const r = await api('/api/exec', { cmd: STATUS_CMD.replace('APPDIR', appDir()), sudo: true });
+      applyStatus(r.output);
+      if (silent !== true) showToast('Đã cập nhật trạng thái máy chủ', 'success');
+    } catch (e) { showToast('Không đọc được trạng thái: ' + e.message, 'error'); }
+  }
+
+  function applyStatus(out) {
+    const d = {};
+    out.split('\n').forEach(l => { const i = l.indexOf('='); if (i > 0) d[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
+    $('kpi-ip').textContent = d.ip || '—';
+    $('kpi-iface').textContent = 'Giao diện mạng: ' + (d.iface || '—');
+    $('kpi-uptime').textContent = d.uptime || '—';
+    $('kpi-load').textContent = 'Load avg: ' + (d.load || '—');
+    if (d.os) { $('sidebar-os').textContent = `${d.os} · cổng ${state.port}`; $('sidebar-os').dataset.os = '1'; }
+    const [ru, rt] = (d.ram || '0 0').split(' ').map(Number);
+    if (rt) { const p = Math.round(ru / rt * 100);
+      $('kpi-ram').textContent = `${ru.toLocaleString()} / ${rt.toLocaleString()} MB`; $('kpi-ram-pct').textContent = p + '%';
+      $('kpi-ram-bar').style.width = p + '%'; $('kpi-ram-bar').className = 'h-full rounded-full transition-all duration-500 ' + (p > 90 ? 'bg-rose-500' : p > 75 ? 'bg-amber-400' : 'bg-blue-500'); }
+    const dk = (d.disk || '').split(' ');
+    if (dk.length >= 3) { const p = parseInt(dk[2]) || 0;
+      $('kpi-disk').textContent = `${dk[0]} / ${dk[1]} GB`; $('kpi-disk-pct').textContent = p + '%';
+      $('kpi-disk-bar').style.width = p + '%'; $('kpi-disk-bar').className = 'h-full rounded-full transition-all duration-500 ' + (p > 90 ? 'bg-rose-500' : p > 75 ? 'bg-amber-400' : 'bg-emerald-500');
+      $('kpi-disk-pct').className = 'font-mono text-xs font-semibold ' + (p > 90 ? 'text-rose-400' : p > 75 ? 'text-amber-400' : 'text-emerald-400'); }
+
+    const svc = (id, name, desc, key) => { const v = d[key] || '';
+      return { id, name, desc, status: v === 'active' ? 'ok' : (v ? 'err' : 'idle'), badge: v === 'active' ? 'Đang chạy' : (v ? 'Đã dừng' : 'Chưa cài') }; };
+    const w = d.web || '', webOk = w === '200' || w === '302', cam = d.camera || '', aiOk = (d.ai || '').startsWith('{');
+    state.services = [
+      { id: 'web', name: 'Website QLBH', desc: 'HTTPS / HTTP Login Endpoint', status: webOk ? 'ok' : 'err', badge: webOk ? `Hoạt động (HTTP ${w})` : 'Không trả lời' },
+      svc('nginx', 'Nginx Web Server', 'Reverse Proxy & SSL Termination', 'svc_nginx'),
+      svc('php', 'PHP-FPM', 'Laravel Application Worker', 'svc_php'),
+      (() => { const my = d.svc_mysql === 'active' && d.svc_mariadb !== 'active'; return svc('mariadb', my ? 'Cơ sở dữ liệu MySQL' : 'Cơ sở dữ liệu MariaDB', 'Database qlbh (127.0.0.1)', my ? 'svc_mysql' : 'svc_mariadb'); })(),
+      svc('cron', 'Lịch chạy nền (Cron)', 'Laravel Scheduler & Backup Job', 'svc_cron'),
+      svc('docker', 'Docker Engine', 'Container Runtime Environment', 'svc_docker'),
+      { id: 'camera', name: 'Nền tảng Camera', desc: 'qlbh-camera-platform', status: cam === 'running' ? 'ok' : (cam === 'stopped' ? 'warn' : 'idle'),
+        badge: cam === 'running' ? 'Đang chạy' : (cam === 'stopped' ? 'Đang tắt' : 'Chưa cài') },
+      { id: 'ai', name: 'AI Nhận diện (Cổng 9070)', desc: 'Face Recognition Inference API', status: aiOk ? 'ok' : (cam === 'running' ? 'err' : 'idle'), badge: aiOk ? 'Hoạt động' : 'Không chạy' },
+      { id: 'app', name: 'Mã nguồn QLBH', desc: appDir(), status: d.app === 'yes' ? 'ok' : 'warn', badge: d.app === 'yes' ? 'Đã cài đặt' : 'Chưa cài' },
+    ];
+    renderServices();
+
+    const cb = $('cam-status-badge');
+    const cs = { running: ['Đang chạy', 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25', 'bg-emerald-400'],
+                 stopped: ['Đang tắt', 'bg-amber-500/15 text-amber-400 border-amber-500/25', 'bg-amber-400'] }[cam]
+             || ['Chưa cài', 'bg-slate-700/40 text-slate-400 border-slate-600/30', 'bg-slate-500'];
+    cb.textContent = cs[0]; cb.className = 'px-2.5 py-1 rounded-full text-xs font-medium border ' + cs[1];
+    $('nav-cam-dot').className = 'w-2 h-2 rounded-full ' + cs[2];
+    const ah = $('ai-health-text');
+    ah.textContent = aiOk ? d.ai : 'Không phản hồi';
+    ah.className = 'font-mono truncate ' + (aiOk ? 'text-emerald-400' : 'text-rose-400');
+  }
+
+  function renderServices() {
+    const grid = $('service-grid'); grid.innerHTML = '';
+    const list = state.connected && state.services.length ? state.services
+      : ['Website QLBH','Nginx Web Server','PHP-FPM','Cơ sở dữ liệu MariaDB','Lịch chạy nền (Cron)','Docker Engine','Nền tảng Camera','AI Nhận diện (Cổng 9070)','Mã nguồn QLBH']
+          .map(n => ({ name: n, desc: '—', status: 'none', badge: state.connected ? 'Đang kiểm tra...' : 'Chưa kết nối' }));
+    const look = { ok: ['bg-emerald-400', 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'], warn: ['bg-amber-400', 'bg-amber-500/10 text-amber-400 border-amber-500/20'],
+                   err: ['bg-rose-500', 'bg-rose-500/10 text-rose-400 border-rose-500/20'], idle: ['bg-slate-500', 'bg-slate-700/40 text-slate-400 border-slate-600/30'],
+                   none: ['bg-slate-500', 'bg-slate-700/40 text-slate-400 border-slate-600/30'] };
+    list.forEach(s => {
+      const [dot, badge] = look[s.status] || look.none;
+      const card = document.createElement('div');
+      card.className = 'p-4 rounded-xl bg-panel/70 border border-border flex items-center justify-between gap-3';
+      card.innerHTML = `<div class="min-w-0"><div class="text-xs font-semibold text-white truncate"></div><div class="text-[11px] text-slate-400 font-mono truncate mt-0.5"></div></div>
+        <span class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${badge}"><span class="w-1.5 h-1.5 rounded-full ${dot}"></span><span class="b"></span></span>`;
+      card.querySelector('.text-white').textContent = s.name;
+      card.querySelector('.font-mono').textContent = s.desc;
+      card.querySelector('.b').textContent = s.badge;
+      grid.appendChild(card);
+    });
+  }
+
+  function runDoctor() {
+    runJob('Kiểm tra tổng thể QLBH', [['Chạy qlbh-doctor', `cd ${q(appDir())} && ${FIXCR}; bash scripts/qlbh-doctor.sh`]], () => refreshStatus(true));
+  }
+  function openWebPreview(path) {
+    if (!ensureConnected()) return;
+    window.open(`https://${state.host}${path}`, '_blank');
+  }
+
+  // ---------- GitHub: khóa, cài mới, cập nhật ----------
+  function generateDeployKey() {
+    runJob('Tạo khóa truy cập GitHub (Deploy Key)', [
+      ['Cài git', 'command -v git >/dev/null || apt-get install -y git'],
+      ['Tạo khóa ed25519', "install -d -m 700 /root/.ssh; [ -f /root/.ssh/qlbh_deploy ] || ssh-keygen -t ed25519 -N '' -C qlbh-server -f /root/.ssh/qlbh_deploy -q; " +
+        "git config --system core.sshCommand 'ssh -i /root/.ssh/qlbh_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new'; echo 'Đã tạo khóa.'"],
+    ], async () => {
+      try { const r = await api('/api/exec', { cmd: 'cat /root/.ssh/qlbh_deploy.pub', sudo: true });
+            $('deploy-pubkey-text').value = r.output.trim(); openModal('modal-key'); }
+      catch (e) { showToast(e.message, 'error'); }
+    });
+  }
+  function copyDeployKey() {
+    navigator.clipboard.writeText($('deploy-pubkey-text').value).then(() => showToast('Đã sao chép khóa công khai!', 'success'));
+  }
+
+  function openInstallModal(source = 'github') {
+    if (!ensureConnected()) return;
+    if (source === 'github' && !$('inp-repo').value.trim()) { showToast('Nhập địa chỉ kho GitHub trước.', 'warn'); return; }
+    $('install-source').value = source;
+    updateInstallSourceUI();
+    openModal('modal-install');
+  }
+  function updateInstallSourceUI() {
+    const fromFile = $('install-source').value === 'file';
+    $('install-file-note').classList.toggle('hidden', !fromFile);
+    $('install-network').disabled = !fromFile;
+  }
+  function chooseDeployPackage() { $('upload-input').click(); }
+  function resumeInstallJob() {
+    if (!ensureConnected()) return;
+    let pending;
+    try { pending = JSON.parse(localStorage.getItem('qlbh-pending-install') || 'null'); } catch (_) { pending = null; }
+    if (!pending) {
+      if (!confirm('Không còn thông tin lần cài trước (ứng dụng có thể đã được mở lại).\n\nTiếp tục cài trên mã nguồn đang có ở ' + appDir() + ' với các tùy chọn hiện chọn trong hộp "Cài đặt" (database: ' + ($('install-db-engine').value || 'mariadb') + ', tài khoản: ' + ($('install-db-user').value.trim() || 'qlbh') + ')?\n\nBấm Hủy nếu muốn tự chọn lại bằng "Cài từ GitHub".')) return;
+      const eng = $('install-db-engine').value, fl = [];
+      if ($('opt-https').checked) fl.push('--https');
+      if (!$('opt-cam').checked) fl.push('--no-camera');
+      if ($('opt-ts').checked) fl.push('--tailscale');
+      pending = { source: 'github', repo: $('inp-repo').value.trim(), branch: $('inp-branch').value.trim() || 'main', mode: 'online', flags: fl,
+        dbFlag: ({ mysql: '--with-mysql', existing: '' }[eng] ?? '--with-mariadb'), dbUser: $('install-db-user').value.trim() || 'qlbh' };
+    }
+    const A=q(appDir()), flags=(pending.flags||[]).join(' ');
+    let resumeOffline=pending.mode==='offline';
+    if (pending.source==='file' && resumeOffline) resumeOffline=!confirm('Chuyển sang cài online để tải thành phần còn thiếu? Bấm Hủy để tiếp tục chế độ offline.');
+    const mode=resumeOffline?' --offline':'';
+    const pass = prompt('Có thể nhập mật khẩu database mới nếu muốn đổi. Để trống sẽ giữ mật khẩu đã lưu, hoặc tự tạo mật khẩu nếu bước này chưa chạy:') || '';
+    const db = `${pending.dbFlag||''} --db-user ${q(pending.dbUser||'qlbh')}${pass?` --db-pass ${q(pass)}`:''}`;
+    let restore='';
+    if (pending.source==='github') {
+      const repo=q(pending.repo||$('inp-repo').value.trim()), branch=q(pending.branch||$('inp-branch').value.trim()||'main'), T='/tmp/qlbh-resume-source';
+      restore=`if [ ! -f ${A}/artisan ]; then test -n ${repo} || { echo 'Chưa có mã nguồn hoàn chỉnh và thiếu địa chỉ GitHub.'; exit 2; }; rm -rf ${T} ${A}/.git; git clone --progress --depth 1 --branch ${branch} ${repo} ${T} && mkdir -p ${A} && rsync -a --exclude='.env' --exclude='storage/' ${T}/ ${A}/ && rm -rf ${T}; fi;`;
+    } else {
+      const P=q(pending.packagePath||''), T='/tmp/qlbh-resume-package';
+      restore=`if [ ! -f ${A}/artisan ]; then test -f ${P} || { echo 'Không tìm thấy bộ cài đã tải lên. Hãy tải lại file.'; exit 2; }; rm -rf ${T}; mkdir -p ${T}; case ${P} in *.zip) unzip -q ${P} -d ${T};; *.tar|*.tar.gz|*.tgz) tar -xf ${P} -C ${T} --no-same-owner;; *) echo 'Định dạng gói không hỗ trợ'; exit 2;; esac; SRC=$(find ${T} -type f -name artisan -printf '%h\\n' | head -1); [ -n "$SRC" ] || { echo 'Gói thiếu artisan'; exit 2; }; mkdir -p ${A}; rsync -a --exclude='.env' --exclude='storage/' "$SRC/" ${A}/; rm -rf ${T}; fi;`;
+    }
+    const steps=[
+      ['Khôi phục mã nguồn nếu lần trước bị gián đoạn', `set -e; ${restore} cd ${A} && test -f artisan && test -f scripts/install-ubuntu.sh && echo 'Mã nguồn đã sẵn sàng; cấu hình .env và storage được giữ nguyên.'`],
+      ['Tiếp tục cài các thành phần còn thiếu', `cd ${A} && ${FIXCR}; bash scripts/install-ubuntu.sh ${flags} ${db} --no-static-ip${mode}`]
+    ];
+    runJob('Tiếp tục cài đặt QLBH', steps, () => { localStorage.removeItem('qlbh-pending-install'); refreshStatus(true); showToast('Đã tiếp tục và hoàn tất cài đặt.', 'success'); });
+  }
+  function randHex(n) { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, '0')).join(''); }
+
+  function startInstallJob() {
+    const repo = $('inp-repo').value.trim(), branch = $('inp-branch').value.trim() || 'main', dir = appDir(), A = q(dir);
+    const source = $('install-source').value, offline = source === 'file' && $('install-network').value === 'offline';
+    const packagePath = state.lastUploadedPackage;
+    if (source === 'file' && !packagePath) { showToast('Hãy tải gói cài đặt lên server trước.', 'warn'); return; }
+    if (source === 'file' && !/\.(zip|tar|tar\.gz|tgz)$/i.test(packagePath)) { showToast('Chỉ hỗ trợ gói .zip, .tar, .tar.gz hoặc .tgz.', 'warn'); return; }
+    const dbUser = $('install-db-user').value.trim() || 'qlbh';
+    if (!/^[A-Za-z0-9_]{1,32}$/.test(dbUser)) { showToast('Tên tài khoản database chỉ gồm chữ, số, gạch dưới (tối đa 32 ký tự).', 'warn'); return; }
+    const pass = $('install-db-pass').value.trim() || randHex(8);
+    if (!/^[A-Za-z0-9_.-]+$/.test(pass)) { showToast('Mật khẩu chỉ được dùng chữ, số và các ký tự _ . -', 'warn'); return; }
+    closeModal('modal-install');
+    const flags = [];
+    if ($('opt-https').checked) flags.push('--https');
+    if (!$('opt-cam').checked) flags.push('--no-camera');
+    if ($('opt-ts').checked) flags.push('--tailscale');
+    const dbFlag = ({ mysql: '--with-mysql', existing: '' }[$('install-db-engine').value] ?? '--with-mariadb');
+    state.pendingInstall = { source, repo, branch, packagePath, mode: offline?'offline':'online', flags, dbFlag, dbUser };
+    localStorage.setItem('qlbh-pending-install', JSON.stringify(state.pendingInstall));
+    let steps;
+    if (source === 'github') {
+      const clone = `if [ -d ${A}/.git ]; then echo 'Đã có mã nguồn, bỏ qua tải mới.'; ` +
+        `elif [ -z "$(ls -A ${A} 2>/dev/null)" ]; then mkdir -p ${A} && git clone --progress --depth 1 --branch ${q(branch)} ${q(repo)} ${A}; ` +
+        `else echo ${q('Thư mục ' + dir + ' đã có dữ liệu nhưng không phải kho Git. Hãy chọn thư mục khác hoặc kiểm tra dữ liệu.')}; exit 1; fi`;
+      steps = [
+        ['Kiểm tra kết nối và công cụ cần thiết', 'getent hosts archive.ubuntu.com >/dev/null && command -v apt-get >/dev/null && echo "Mạng và apt đã sẵn sàng" || { echo "Không ra được Internet/DNS. Kiểm tra mạng hoặc cài từ file offline."; exit 10; }'],
+        ['Cài công cụ cần thiết', 'apt-get update -y && apt-get install -y git unzip curl rsync ca-certificates'],
+        ['Tải mã nguồn từ GitHub', clone],
+        ['Cài đặt QLBH và theo dõi tiến trình', `cd ${A} && ${FIXCR}; bash scripts/install-ubuntu.sh ${flags.join(' ')} ${dbFlag} --db-user ${q(dbUser)} --db-pass ${q(pass)} --no-static-ip`]
+      ];
+    } else {
+      const stage = '/tmp/qlbh-install-package';
+      const extract = `set -e; P=${q(packagePath)}; D=${q(stage)}; rm -rf "$D"; mkdir -p "$D"; ` +
+        `case "$P" in *.zip) unzip -q "$P" -d "$D";; *.tar|*.tar.gz|*.tgz) tar -xf "$P" -C "$D" --no-same-owner;; *) echo 'Định dạng gói không hỗ trợ'; exit 2;; esac; ` +
+        `SRC=$(find "$D" -type f -name artisan -printf '%h\n' | head -1); [ -n "$SRC" ] || { echo 'Gói không có mã QLBH (thiếu artisan). Hãy chọn gói Ubuntu đầy đủ.'; exit 2; }; [ -f "$SRC/scripts/install-ubuntu.sh" ] || { echo 'Gói thiếu scripts/install-ubuntu.sh; cần chọn bản phát hành đầy đủ của QLBH.'; exit 2; }; ` +
+        `mkdir -p ${A}; rsync -a --exclude='.env' --exclude='storage/' --exclude='camera-intelligence/config.yaml' "$SRC/" ${A}/; rm -rf "$D"; echo 'Đã giải nén gói vào ${dir}';`;
+      steps = [
+        ['Kiểm tra gói đã tải lên', `test -f ${q(packagePath)} || { echo 'Không còn thấy gói đã tải lên ở ${packagePath}. Hãy tải lại.'; exit 2; }`],
+        ['Kiểm tra gói và giải nén mã nguồn', extract],
+        ['Cài đặt QLBH ('+(offline?'offline, không tải mạng':'online, có thể tải thành phần còn thiếu')+')', `cd ${A} && ${FIXCR}; bash scripts/install-ubuntu.sh ${flags.join(' ')} ${dbFlag} --db-user ${q(dbUser)} --db-pass ${q(pass)} --no-static-ip${offline?' --offline':''}`]
+      ];
+    }
+    runJob(source === 'github' ? 'Cài mới QLBH từ GitHub' : `Cài mới QLBH từ file (${offline?'offline':'online'})`, steps, () => {
+      localStorage.removeItem('qlbh-pending-install');
+      navigator.clipboard.writeText(pass).catch(() => {});
+      refreshStatus(true);
+      showInfo('Cài đặt xong', `Mở https://${state.host}/setup để tạo tài khoản quản trị.\n\nThông tin database nhập ở trang cài đặt:\n  Máy chủ : 127.0.0.1\n  Tài khoản: ${dbUser}\n  Mật khẩu : ${pass}\n\n(Mật khẩu đã được chép vào clipboard. Hãy lưu lại, sẽ không hiện lần nữa.)`,
+        'Mở trang cài đặt', () => openWebPreview('/setup'));
+    });
+  }
+
+
+  function openWipeModal() {
+    if (!ensureConnected()) return;
+    $('wipe-dir').textContent = appDir();
+    $('wipe-confirm').value = '';
+    openModal('modal-wipe');
+  }
+  function startWipeJob() {
+    if ($('wipe-confirm').value.trim().toUpperCase() !== 'XOA TOAN BO') { showToast('Gõ đúng "XOA TOAN BO" để xác nhận.', 'warn'); return; }
+    const dir = appDir(), A = q(dir), dbUser = $('wipe-db-user').value.trim() || 'qlbh';
+    if (!/^[A-Za-z0-9_]{1,32}$/.test(dbUser)) { showToast('Tên tài khoản database chỉ gồm chữ, số, gạch dưới (tối đa 32 ký tự).', 'warn'); return; }
+    if (!confirm('Lần xác nhận cuối: xóa vĩnh viễn QLBH và dữ liệu trên máy chủ ' + state.host + '?')) return;
+    closeModal('modal-wipe');
+    if ($('wipe-db').checked && $('wipe-prebackup').checked) { wipeWithBackup(() => runWipeSteps(A, dbUser)); return; }
+    runWipeSteps(A, dbUser);
+  }
+
+  const PREWIPE_CMD = `set -o pipefail; ` +
+    `command -v mysql >/dev/null 2>&1 && command -v mysqldump >/dev/null 2>&1 || { echo 'Máy chưa cài MariaDB/MySQL, không có gì để sao lưu.'; exit 0; }; ` +
+    `if ! mysqladmin ping --protocol=socket --silent >/dev/null 2>&1; then install -d -o mysql -g mysql -m 0755 /run/mysqld 2>/dev/null || true; ` +
+      `for s in mariadb mysql; do if systemctl list-unit-files "$s.service" 2>/dev/null | grep -q "^$s.service"; then systemctl start "$s" 2>/dev/null; break; fi; done; ` +
+      `for i in $(seq 1 30); do mysqladmin ping --protocol=socket --silent >/dev/null 2>&1 && break; sleep 1; done; fi; ` +
+    `mysqladmin ping --protocol=socket --silent >/dev/null 2>&1 || { echo 'Database không chạy nên chưa sao lưu được, CHƯA xóa gì. Nếu chắc chắn không cần dữ liệu cũ, bỏ tick "Sao lưu database trước khi xóa" rồi chạy lại.'; exit 3; }; ` +
+    `dbs=$(mysql -N -e "SHOW DATABASES LIKE 'qlbh%'"); [ -n "$dbs" ] || { echo 'Không có database qlbh* nào để sao lưu.'; exit 0; }; ` +
+    `mkdir -p /var/backups; ts=$(date +%F-%H%M%S); ` +
+    `for d in $dbs; do f="/var/backups/pre-wipe-qlbh-$d-$ts.sql.gz"; mysqldump --single-transaction --routines --triggers "$d" | gzip > "$f" || { echo "Sao lưu $d thất bại, CHƯA xóa gì."; rm -f "$f"; exit 4; }; chmod 644 "$f"; echo "Đã lưu: $f ($(du -h "$f" | cut -f1))"; done`;
+
+  function wipeWithBackup(next) {
+    runJob('Sao lưu database trước khi gỡ trắng', [['Sao lưu database', PREWIPE_CMD]], async () => {
+      let files = [];
+      try {
+        const r = await api('/api/exec', { cmd: "find /var/backups -maxdepth 1 -name 'pre-wipe-qlbh-*.sql.gz' -mmin -15 2>/dev/null | sort", sudo: true });
+        files = r.output.trim().split('\n').filter(f => f.startsWith('/var/backups/pre-wipe-qlbh-'));
+      } catch (e) { appendLog('Không liệt kê được file sao lưu: ' + e.message, 'err'); }
+      if (!files.length) {
+        if (!confirm('Không có database nào được sao lưu (máy có thể chưa có dữ liệu). Vẫn tiếp tục xóa?')) { appendLog('Đã dừng trước khi xóa theo yêu cầu.', 'step'); return; }
+        next(); return;
+      }
+      files.forEach((f, i) => setTimeout(() => downloadRemote(f), i * 800));
+      if (!confirm('Đã sao lưu và đang tải ' + files.length + ' file về máy của bạn (bản gốc nằm ở /var/backups trên máy chủ).\n\nKiểm tra file đã tải xong, rồi bấm OK để tiếp tục xóa. Bấm Hủy để dừng, chưa xóa gì.')) { appendLog('Đã dừng trước khi xóa theo yêu cầu. Chưa có gì bị xóa.', 'step'); return; }
+      next();
+    }, { autoDiagnose: false });
+  }
+
+  function runWipeSteps(A, dbUser) {
+    const steps = [];
+    steps.push(['Dừng dịch vụ QLBH', "rm -f /run/qlbh-wipe-db-failed; for u in /etc/systemd/system/qlbh-*.service; do [ -e \"$u\" ] && systemctl stop \"$(basename \"$u\")\" 2>/dev/null; done; rm -f /etc/nginx/sites-enabled/qlbh; (nginx -t >/dev/null 2>&1 && systemctl reload nginx) || true; echo 'Đã dừng.'"]);
+    if ($('wipe-cam').checked) steps.push(['Gỡ nền tảng camera', "command -v docker >/dev/null 2>&1 || { echo 'Không có Docker, bỏ qua.'; exit 0; }; " +
+      "[ -f /etc/qlbh/camera-platform/docker-compose.yml ] && docker compose -p qlbh-camera -f /etc/qlbh/camera-platform/docker-compose.yml down -v --remove-orphans 2>&1; " +
+      "ids=$(docker ps -aq --filter label=com.docker.compose.project=qlbh-camera --filter label=com.docker.compose.project=camera-platform 2>/dev/null); [ -z \"$ids\" ] || docker rm -f $ids; " +
+      "docker images --format '{{.Repository}}:{{.Tag}}' | grep -i 'qlbh' | xargs -r docker rmi -f; echo 'Đã gỡ camera.'"]);
+    if ($('wipe-db').checked && $('wipe-pkg').checked) steps.push(['Xóa database cùng gói MariaDB/MySQL',
+      "echo 'Đã chọn gỡ gói database. Dừng dịch vụ và xóa datadir ở bước gỡ gói; bỏ qua kết nối SQL vì MariaDB hiện không khởi động được.'"]);
+    else if ($('wipe-db').checked) steps.push(['Xóa database & tài khoản database',
+      "set -e; command -v mysql >/dev/null 2>&1 || { echo 'Không có mysql client; không thể xóa database.'; exit 2; }; " +
+      "install -d -o mysql -g mysql -m 0755 /run/mysqld 2>/dev/null || true; if [ ! -x /etc/mysql/debian-start ] && systemctl list-unit-files mariadb.service 2>/dev/null | grep -q '^mariadb.service'; then mkdir -p /run/systemd/system/mariadb.service.d; printf '[Service]\\nExecStartPost=\\nExecStartPost=/bin/rm -f /run/mysqld/wsrep-start-position /run/mysqld/wsrep-new-cluster\\n' > /run/systemd/system/mariadb.service.d/qlbh-missing-debian-start.conf; fi; systemctl daemon-reload; " +
+      "DB_READY=0; for s in mariadb mysql; do if systemctl list-unit-files \"$s.service\" 2>/dev/null | grep -q \"^$s.service\"; then systemctl start \"$s\" || true; for i in $(seq 1 45); do mysqladmin ping --protocol=socket --silent >/dev/null 2>&1 && { DB_READY=1; break; }; sleep 1; done; [ \"$DB_READY\" = 1 ] && break; fi; done; " +
+      "[ \"$DB_READY\" = 1 ] || { echo 'MariaDB/MySQL chưa khởi động được. Database chưa bị xóa. Xem trạng thái và nhật ký service bên dưới.'; systemctl --no-pager -l status mariadb mysql 2>&1 | tail -n 25; echo '--- Nhật ký MariaDB/MySQL gần nhất ---'; journalctl -u mariadb -u mysql --no-pager -n 50 2>&1 | tail -n 50; exit 3; }; " +
+      "for d in $(mysql -N -e 'SHOW DATABASES LIKE \"qlbh%\"'); do mysql -e \"DROP DATABASE \\`$d\\`\" && echo \"Đã xóa database $d\"; done; " +
+      `mysql -e "DROP USER IF EXISTS '${dbUser}'@'localhost'; DROP USER IF EXISTS '${dbUser}'@'127.0.0.1'; FLUSH PRIVILEGES" && echo "Đã xóa tài khoản ${dbUser}"`]);
+    steps.push(['Xóa mã nguồn & dữ liệu ứng dụng',
+      `D=${A}; case "$D" in ""|/|/var|/var/www|/home|/root|/etc|/usr|/opt|/srv|/tmp) echo "Từ chối xóa thư mục hệ thống: $D"; exit 1;; esac; ` +
+      `if [ -e "$D" ] && [ ! -f "$D/artisan" ]; then echo "$D không giống thư mục QLBH (thiếu artisan), từ chối xóa. Kiểm tra lại ô 'Thư mục cài đặt'."; exit 1; fi; ` +
+      `rm -rf "$D" && echo "Đã xóa $D"`]);
+    steps.push(['Gỡ cấu hình hệ thống của QLBH',
+      "rm -f /etc/nginx/sites-available/qlbh /etc/nginx/sites-enabled/qlbh /etc/cron.d/qlbh-scheduler /etc/cron.d/qlbh-disk-health /etc/sudoers.d/qlbh-network /etc/sudoers.d/qlbh-camera /etc/systemd/logind.conf.d/qlbh-laptop.conf /etc/systemd/system/qlbh-*.service /usr/local/sbin/qlbh-*; " +
+      "rm -rf /etc/ssl/qlbh /etc/qlbh /var/lib/qlbh; systemctl daemon-reload; (nginx -t >/dev/null 2>&1 && systemctl reload nginx) || true; echo 'Đã gỡ cấu hình.'"]);
+    if ($('wipe-key').checked) steps.push(['Xóa khóa GitHub & file thông tin database', "rm -f /root/.ssh/qlbh_deploy /root/.ssh/qlbh_deploy.pub /root/qlbh-db-credentials.txt; echo 'Đã xóa.'"]);
+    if ($('wipe-bak').checked) steps.push(['Xóa bản sao lưu SQL', "rm -f /var/backups/qlbh-*.sql.gz; echo 'Đã xóa.'"]);
+    if ($('wipe-pkg').checked) steps.push(['Gỡ MariaDB, Nginx, PHP',
+      "export DEBIAN_FRONTEND=noninteractive; systemctl stop mariadb mysql nginx 2>/dev/null || true; apt-get purge -y 'mariadb-*' 'mysql-*' 'nginx*' 'php*' && apt-get autoremove -y --purge && rm -rf /var/lib/mysql /var/lib/mariadb /etc/mysql && echo 'Đã gỡ gói và dữ liệu database.'"]);
+    runJob('Gỡ trắng dự án QLBH', steps, () => {
+      refreshStatus(true);
+      showInfo('Đã gỡ trắng', 'QLBH đã được gỡ khỏi máy chủ. Muốn dùng lại, bấm "Cài mới QLBH từ GitHub".');
+    }, { autoDiagnose: false });
+  }
+
+  const BACKUP_CMD = `set -o pipefail; mkdir -p /var/backups && f=/var/backups/qlbh-$(date +%F-%H%M).sql.gz && mysqldump qlbh | gzip > "$f" && chmod 644 "$f" && echo "Đã lưu: $f ($(du -h "$f" | cut -f1))"`;
+
+  // Đồng bộ địa chỉ kho + nhánh từ ô nhập vào git của server, chuyển file untracked trùng tên sang thư mục backup
+  function gitSyncCmd() {
+    const repo = $('inp-repo').value.trim(), br = q($('inp-branch').value.trim() || 'main');
+    const setUrl = repo ? `git remote set-url origin ${q(repo)} && echo "Địa chỉ kho: ${repo.replace(/["$`\\]/g, '')}"; ` : '';
+    return setUrl + `git remote set-branches origin ${br} && git fetch --progress origin ${br} && ` +
+      `git diff --name-only --diff-filter=A HEAD FETCH_HEAD | while IFS= read -r f; do ` +
+      `if [ -e "$f" ] && ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then ` +
+      `d=/var/backups/untracked-$(date +%F-%H%M); mkdir -p "$d/$(dirname "$f")" && mv "$f" "$d/$f" && echo "Đã chuyển file trùng sang $d/$f"; fi; done; ` +
+      `[ "$(git rev-parse --abbrev-ref HEAD)" = ${br} ] || git checkout -B ${br} origin/${br}`;
+  }
+
+  function applyRepo() {
+    if (!ensureConnected()) return;
+    if (!$('inp-repo').value.trim()) { showToast('Nhập địa chỉ kho GitHub trước.', 'warn'); return; }
+    saveSettings();
+    const A = q(appDir());
+    runJob('Đổi địa chỉ kho GitHub', [
+      ['Áp dụng địa chỉ & nhánh', `[ -d ${A}/.git ] || { echo 'Server chưa có mã nguồn, hãy dùng "Cài mới QLBH từ GitHub".'; exit 1; }; cd ${A} && git config --global --add safe.directory ${A}; ${$('inp-repo').value.trim() ? `git remote set-url origin ${q($('inp-repo').value.trim())}; ` : ''}git remote -v`],
+      ['Kiểm tra kết nối tới kho', `cd ${A} && git ls-remote --heads origin ${q($('inp-branch').value.trim() || 'main')} | head -3 && echo 'Kết nối kho OK.'`]
+    ], () => refreshStatus(true));
+  }
+
+  // Pull nhanh; nếu lịch sử kho đã bị viết lại (force-push / đổi kho) thì lưu bản cũ vào nhánh backup rồi đồng bộ cứng theo GitHub
+  function gitPullCmd() {
+    const br = $('inp-branch').value.trim() || 'main', qb = q(br);
+    return `git pull --progress --ff-only || { echo '⚠ Lịch sử kho khác với server (kho bị viết lại hoặc đổi sang kho khác). Đang lưu bản cũ rồi đồng bộ theo GitHub...'; ` +
+      `b=backup-$(date +%F-%H%M); git branch "$b" HEAD && git diff HEAD > "/var/backups/local-changes-$b.patch" 2>/dev/null; ` +
+      `git reset --hard origin/${br.replace(/[^A-Za-z0-9._\/-]/g, '')} && echo "Đã đồng bộ theo origin/"${qb}". Bản cũ lưu ở nhánh $b (và /var/backups/local-changes-$b.patch nếu có sửa đổi cục bộ)."; }`;
+  }
+
+  function runUpdateJob(source = 'github') {
+    if (!ensureConnected()) return;
+    const A = q(appDir()), steps = [];
+    const packagePath = state.lastUploadedPackage;
+    if (source === 'file' && !packagePath) { showToast('Hãy tải gói cập nhật lên server trước.', 'warn'); return; }
+    if (source === 'file') steps.push(['Kiểm tra gói đã tải lên', `test -f ${q(packagePath)} || { echo 'Không còn thấy gói đã tải lên ở ${packagePath}. Hãy tải lại.'; exit 2; }`]);
+    if (source === 'file' && !/\.(zip|tar|tar\.gz|tgz)$/i.test(packagePath)) { showToast('Chỉ hỗ trợ gói .zip, .tar, .tar.gz hoặc .tgz.', 'warn'); return; }
+    if ($('opt-bk').checked) steps.push(['Sao lưu database', BACKUP_CMD]);
+    if (source === 'github') {
+      const repo = q($('inp-repo').value.trim()), branch = $('inp-branch').value.trim() || 'main', qb = q(branch), T = '/tmp/qlbh-github-update';
+      if (!repo) { showToast('Nhập URL kho GitHub trước.', 'warn'); return; }
+      const download = `set -e; A=${A}; R=${repo}; B=${qb}; ` +
+        `if [ -d "$A/.git" ]; then cd "$A"; git config --global --add safe.directory "$A"; ` +
+        `if git ls-files --error-unmatch public/build >/dev/null 2>&1; then git checkout -- public/build 2>/dev/null || true; fi; ${gitSyncCmd()}; GIT_PROGRESS=true; ${gitPullCmd()}; ` +
+        `else rm -rf ${q(T)}; git clone --progress --depth 1 --branch "$B" "$R" ${q(T)}; ` +
+        `rsync -a --exclude='.git/' --exclude='.env' --exclude='storage/' --exclude='bootstrap/cache/' --exclude='camera-intelligence/config.yaml' --exclude='public/certs/' --exclude='public/storage' --exclude='tests/' --exclude='node_modules/' --exclude='resources/js/' --exclude='resources/css/' --exclude='resources/sass/' --exclude='resources/ts/' --exclude='package.json' --exclude='package-lock.json' --exclude='vite.config.*' --exclude='tailwind.config.*' --exclude='postcss.config.*' --exclude='phpunit.xml*' --exclude='.github/' --exclude='.editorconfig' --exclude='.gitattributes' --exclude='.gitignore' ${q(T)}/ "$A/"; rm -rf ${q(T)}; echo 'Đã cập nhật gói runtime và giữ nguyên cấu hình/dữ liệu.'; fi`;
+      steps.push(['Tải bản mới từ GitHub', download]);
+    } else {
+      const stage='/tmp/qlbh-update-package';
+      steps.push(['Kiểm tra và giải nén gói cập nhật', `set -e; P=${q(packagePath)}; D=${q(stage)}; rm -rf "$D"; mkdir -p "$D"; case "$P" in *.zip) unzip -q "$P" -d "$D";; *.tar|*.tar.gz|*.tgz) tar -xf "$P" -C "$D" --no-same-owner;; *) echo 'Định dạng gói không hỗ trợ'; exit 2;; esac; SRC=$(find "$D" -type f -name artisan -printf '%h\n' | head -1); [ -n "$SRC" ] || { echo 'Gói thiếu artisan; không cập nhật.'; exit 2; }; rsync -a --exclude='.env' --exclude='storage/' --exclude='bootstrap/cache/' --exclude='camera-intelligence/config.yaml' "$SRC/" ${A}/; rm -rf "$D"; echo 'Đã cập nhật mã; giữ nguyên .env, storage và cấu hình camera.'`]);
+    }
+    const flag = source === 'file' ? "FLAG='--offline'; " : ($('opt-build').checked ? '' : `[ -n "$(ls -A public/build 2>/dev/null)" ] && FLAG='--no-build'; `);
+    steps.push(['Cài thư viện, cập nhật database, xóa cache', `cd ${A} && ${FIXCR}; FLAG=''; ${flag}bash scripts/update.sh --no-pull $FLAG`]);
+    runJob(source === 'github' ? 'Cập nhật QLBH từ GitHub' : 'Cập nhật QLBH từ file', steps, () => {
+      refreshStatus(true);
+      showToast('Đã cập nhật. Nhấn Ctrl+Shift+R trên trình duyệt để thấy giao diện mới.', 'success');
+    });
+  }
+
+  // ---------- Camera & AI ----------
+  function controlCamera(action) {
+    const names = { start: 'Bật Camera AI', stop: 'Tắt Camera AI', restart: 'Khởi động lại Camera AI', refresh: 'Áp dụng cấu hình camera mới' };
+    const steps = [];
+    if (action === 'start' || action === 'restart' || action === 'refresh') {
+      const D = q(appDir() + '/camera-intelligence');
+      // Tự khôi phục config.yaml nếu thiếu: (1) dựng lại từ Cài đặt trong database, (2) nhánh backup gần nhất, (3) file mẫu
+      const fix = `D=${D}; R=0; if [ -f "$D/config.yaml" ]; then echo 'config.yaml: có sẵn.'; else ` +
+        `cd ${q(appDir())}; PHP=$(command -v php || true); W=$(stat -c %U storage 2>/dev/null); case "$W" in root|UNKNOWN|"") W=www-data;; esac; ` +
+        `if [ -n "$PHP" ] && [ -f artisan ]; then echo 'Đang tạo config.yaml từ Cài đặt (camera-intelligence:configure)...'; runuser -u "$W" -- "$PHP" artisan camera-intelligence:configure || true; fi; ` +
+        `if [ ! -f "$D/config.yaml" ]; then for b in $(git branch --list 'backup-*' --sort=-committerdate | sed 's/^[* ]*//'); do ` +
+        `if git cat-file -e "$b:camera-intelligence/config.yaml" 2>/dev/null; then mkdir -p "$D" && git show "$b:camera-intelligence/config.yaml" > "$D/config.yaml" && echo "Đã khôi phục config.yaml từ nhánh $b" && R=1 && break; fi; done; fi; ` +
+        `if [ ! -f "$D/config.yaml" ]; then for e in config.example.yaml config.sample.yaml config.yaml.example config.yml.example; do ` +
+        `if [ -f "$D/$e" ]; then cp "$D/$e" "$D/config.yaml" && echo "Đã tạo config.yaml từ file mẫu $e. HÃY KIỂM TRA/SỬA danh sách camera, mật khẩu trước khi dùng." && R=1 && break; fi; done; fi; ` +
+        `if [ ! -f "$D/config.yaml" ]; then echo "Không tạo được config.yaml. Nội dung thư mục:"; ls -la "$D" 2>&1 | head -30; exit 3; fi; if [ "$R" = 1 ] && [ -n "$PHP" ] && [ -f artisan ]; then echo 'Làm mới khóa camera và địa chỉ gọi về QLBH trong config.yaml...'; runuser -u "$W" -- "$PHP" artisan camera-intelligence:configure || true; fi; chown "$W" "$D/config.yaml" 2>/dev/null || true; fi`;
+      steps.push(['Kiểm tra camera-intelligence/config.yaml', fix]);
+    }
+    if (action === 'restart') {
+      // Khởi động lại = nạp lại cấu hình từ Cài đặt trước (khóa camera, địa chỉ gọi về QLBH) để worker và QLBH luôn khớp nhau
+      steps.unshift(['Nạp lại cấu hình camera từ Cài đặt', `cd ${q(appDir())} && PHP=$(command -v php || true); W=$(stat -c %U storage 2>/dev/null); case "$W" in root|UNKNOWN|"") W=www-data;; esac; ` +
+        `if [ -n "$PHP" ] && [ -f artisan ]; then runuser -u "$W" -- "$PHP" artisan camera-intelligence:configure; else echo 'Không thấy php/artisan, bỏ qua.'; fi`]);
+    }
+    steps.push([`qlbh-camera-platform ${action}`, `${CAM} ${action}`]);
+    runJob(names[action], steps, () => setTimeout(() => refreshStatus(true), 1500));
+  }
+  // Dò địa chỉ loopback mà nginx thật sự phục vụ API QLBH, ghi lại config.yaml (khóa mới + địa chỉ đúng), restart và đọc log
+  function fixCameraLink() {
+    if (!ensureConnected()) return;
+    const A = q(appDir());
+    const detect = `cd ${A} && OK=''; ` +
+      `for base in http://127.0.0.1 https://127.0.0.1; do ` +
+      `code=$(curl -sk -m 6 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' "$base/api/camera-intelligence/heartbeat"); ` +
+      `echo "$base/api/camera-intelligence/heartbeat -> HTTP $code"; ` +
+      `case "$code" in 200|401|422|503) [ -z "$OK" ] && OK="$base";; esac; done; ` +
+      `if [ -z "$OK" ]; then echo; echo 'KHÔNG địa chỉ loopback nào trả đúng route QLBH (cần 401/422/503/200, không phải 301/404).'; ` +
+      `echo 'Kiểm tra nginx (nginx -T | grep -n server_name), APP_URL trong .env và thư mục public của site.'; ` +
+      `echo "APP_URL: $(grep -E '^APP_URL=' .env | head -1)"; ` +
+      `nginx -T 2>/dev/null | grep -n -E 'server_name|root |listen ' | head -12; exit 1; fi; ` +
+      `echo "Dùng: $OK/api"; echo "$OK/api" > /tmp/qlbh-camera-api-url`;
+    const conf = `cd ${A} && U=$(cat /tmp/qlbh-camera-api-url) && PHP=$(command -v php); W=$(stat -c %U storage 2>/dev/null); case "$W" in root|UNKNOWN|"") W=www-data;; esac; ` +
+      `if [ -f camera-intelligence/config.yaml ]; then chown "$W" camera-intelligence/config.yaml; else chown "$W" camera-intelligence; fi; ` +
+      `runuser -u "$W" -- "$PHP" artisan camera-intelligence:configure --api-url="$U" && grep -E '^  (event_url|event_host):' camera-intelligence/config.yaml`;
+    const logs = `sleep 12; docker compose -p qlbh-camera -f /etc/qlbh/camera-platform/docker-compose.yml logs --tail 8 intelligence 2>&1 | grep -E 'heartbeat|ERROR|Traceback|startup' || true; ` +
+      `echo; echo '(Không còn dòng "heartbeat failed" ở trên = đã nối được. Sau đó bấm Kiểm tra camera trong Cài đặt.)'`;
+    runJob('Sửa kết nối Camera AI → QLBH', [
+      ['Dò địa chỉ API QLBH trên server', detect],
+      ['Ghi lại config.yaml (khóa + địa chỉ)', conf],
+      [`qlbh-camera-platform restart`, `${CAM} restart`],
+      ['Kiểm tra nhật ký worker', logs]
+    ], () => setTimeout(() => refreshStatus(true), 1500));
+  }
+
+  function checkAiHealth() {
+    runJob('Kiểm tra dịch vụ AI (cổng 9070)', [['healthz', "curl -s -m 5 http://127.0.0.1:9070/healthz || echo 'AI không trả lời ở cổng 9070'; echo; ss -ltnp | grep 9070 || echo 'Cổng 9070 chưa mở'"]], () => refreshStatus(true));
+  }
+  function viewAiLogs() {
+    runJob('Nhật ký container AI', [['docker compose logs', 'docker compose -p qlbh-camera -f /etc/qlbh/camera-platform/docker-compose.yml logs --tail 80 intelligence 2>&1']]);
+  }
+
+  // ---------- Bảo trì ----------
+  // ---------- Truy cập từ xa (Tailscale Funnel) ----------
+  // Chạy thẳng trên server qua SSH. Funnel trỏ vào nginx của QLBH (HTTPS cổng 443, chứng chỉ nội bộ nên dùng https+insecure).
+  const REMOTE_CMD = {
+    enable: String.raw`TARGET="https+insecure://127.0.0.1:443"
+if ! command -v tailscale >/dev/null 2>&1; then
+  echo "Đang cài Tailscale (cần Internet, vài phút)..."
+  curl -fsSL https://tailscale.com/install.sh | sh || { echo "Không cài được Tailscale. Kiểm tra server có Internet."; exit 1; }
+fi
+systemctl enable --now tailscaled >/dev/null 2>&1 || true
+for i in 1 2 3 4 5 6 7 8; do tailscale status --json >/dev/null 2>&1 && break; sleep 1; done
+backend() { tailscale status --json 2>/dev/null | grep -oE '"BackendState": *"[A-Za-z]+"' | head -n1 | sed 's/.*: *"\(.*\)"/\1/'; }
+if [ "$(backend)" != "Running" ]; then
+  echo "Cần đăng nhập Tailscale (một lần). Mở liên kết hiện ra bên dưới trên trình duyệt, đăng nhập, rồi đợi ở đây:"
+  tailscale up --timeout=240s 2>&1 || { echo "Chưa đăng nhập Tailscale (hết 4 phút). Bấm Bật lại rồi đăng nhập."; exit 1; }
+  echo "Đã đăng nhập Tailscale."
+fi
+echo "Đang bật Funnel..."
+SHOWN=""
+for i in $(seq 1 48); do
+  OUT=$(timeout 25 tailscale funnel --bg "$TARGET" 2>&1); CODE=$?
+  if echo "$OUT" | grep -qi 'Available on the internet'; then break; fi
+  URL=$(echo "$OUT" | grep -oE 'https://login\.tailscale\.com/[A-Za-z0-9/_?=&.-]+' | head -n1)
+  if [ -n "$URL" ]; then
+    if [ "$SHOWN" != "$URL" ]; then echo "Tailscale cần bạn bật/duyệt Funnel (một lần). Mở liên kết này, duyệt, rồi đợi ở đây: $URL"; SHOWN="$URL"; fi
+    sleep 5; continue
+  fi
+  [ "$CODE" -eq 0 ] && break
+  echo "$OUT" | tail -n 3; sleep 5
+done
+PUBLIC=$(timeout 15 tailscale funnel status 2>&1 | grep -oE 'https://[a-zA-Z0-9.-]+\.ts\.net' | head -n1)
+if [ -n "$PUBLIC" ]; then echo; echo "✔ Truy cập từ xa đã bật: $PUBLIC"; else echo "Không bật được Funnel. Vào login.tailscale.com/admin, bật MagicDNS và HTTPS Certificates, rồi thử lại."; exit 1; fi`,
+    disable: String.raw`command -v tailscale >/dev/null 2>&1 || { echo "Chưa cài Tailscale, không có gì để tắt."; exit 0; }
+timeout 30 tailscale funnel reset 2>&1 || timeout 30 tailscale serve reset 2>&1 || true
+echo "Đã tắt truy cập từ xa (Funnel)."`,
+    status: String.raw`command -v tailscale >/dev/null 2>&1 || { echo "Chưa cài Tailscale (bấm Bật truy cập từ xa để tự cài)."; exit 0; }
+echo "Dịch vụ tailscaled: $(systemctl is-active tailscaled 2>&1)"
+tailscale status 2>&1 | head -n 6
+echo; echo "Funnel:"; timeout 15 tailscale funnel status 2>&1`
+  };
+  function remoteAccess(action) {
+    if (!ensureConnected()) return;
+    const names = { enable: 'Bật truy cập từ xa (Tailscale Funnel)', disable: 'Tắt truy cập từ xa', status: 'Trạng thái truy cập từ xa' };
+    runJob(names[action], [[names[action], REMOTE_CMD[action]]], () => {
+      if (action === 'enable') showToast('Đã bật truy cập từ xa. Địa chỉ nằm ở khung nhật ký.', 'success');
+      if (action === 'disable') showToast('Đã tắt truy cập từ xa.', 'success');
+    });
+  }
+
+  function runMaintTask(type) {
+    const A = q(appDir());
+    const t = {
+      logs: ['Xem lỗi gần nhất (Laravel & Nginx)', `tail -n 60 ${A}/storage/logs/laravel.log 2>&1; echo; echo '--- nginx ---'; tail -n 30 /var/log/nginx/error.log 2>&1`],
+      cache: ['Xóa bộ nhớ đệm Laravel', `cd ${A} && sudo -u www-data php artisan optimize:clear`],
+      chown: ['Sửa lỗi phân quyền thư mục', `chown -R www-data:www-data ${A}/storage ${A}/bootstrap/cache && echo 'Đã cấp lại quyền cho www-data.'`],
+      restart_web: ['Khởi động lại Web Stack', "systemctl restart 'php*-fpm.service' nginx && { systemctl restart mariadb 2>/dev/null || systemctl restart mysql; } && echo 'Đã khởi động lại PHP-FPM, Nginx, cơ sở dữ liệu.'"],
+      backup: ['Sao lưu Cơ sở dữ liệu QLBH', BACKUP_CMD],
+      cron: ['Cài lại lịch chạy nền (Cron)', `cd ${A} && ${FIXCR}; bash scripts/install-ubuntu-scheduler.sh`],
+      scan_free_ip: ['Quét IP còn trống trong mạng LAN', `cd ${A} && ${FIXCR}; bash scripts/set-static-ip.sh --list`],
+    }[type];
+    runJob(t[0], [[t[0], t[1]]], () => { if (type === 'restart_web') refreshStatus(true); });
+  }
+
+  async function downloadBackup() {
+    if (!ensureConnected()) return;
+    try {
+      const r = await api('/api/exec', { cmd: 'f=$(ls -t /var/backups/qlbh-*.sql.gz 2>/dev/null | head -1); [ -n "$f" ] && chmod 644 "$f" && echo "$f"', sudo: true });
+      const path = r.output.trim().split('\n').pop();
+      if (!path.startsWith('/var/backups/')) { showToast("Chưa có bản sao lưu. Hãy bấm 'Sao lưu Database' trước.", 'warn'); return; }
+      downloadRemote(path);
+    } catch (e) { showToast(e.message, 'error'); }
+  }
+  function downloadRemote(path) {
+    const a = document.createElement('a');
+    a.href = `/api/fs/download?t=${encodeURIComponent(TOKEN)}&path=${encodeURIComponent(path)}`;
+    a.download = ''; document.body.appendChild(a); a.click(); a.remove();
+    appendLog(`⬇ Đang tải ${path} về máy của bạn...`, 'ok');
+  }
+
+  function openStaticIpModal() {
+    if (!ensureConnected()) return;
+    $('static-ip-prefix').textContent = state.host.split('.').slice(0, 3).join('.') + '.';
+    openModal('modal-ip');
+  }
+  function applyStaticIp() {
+    const o = parseInt($('static-ip-octet').value, 10);
+    if (!(o >= 2 && o <= 254)) { showToast('Số cuối IP phải từ 2 đến 254', 'warn'); return; }
+    closeModal('modal-ip');
+    const ip = state.host.split('.').slice(0, 3).join('.') + '.' + o;
+    runJob(`Cố định địa chỉ IP (${ip})`, [['Đổi IP', `cd ${q(appDir())} && ${FIXCR}; bash scripts/set-static-ip.sh --ip ${o} --yes`]], async () => {
+      try { await api('/api/disconnect', {}); } catch (e) {}
+      state.connected = false; updateConnUI();
+      showInfo('Đã đổi IP', `IP mới: ${ip}\n\nPhiên SSH đã ngắt. Bấm "Quét mạng LAN" hoặc nhập IP mới để kết nối lại.`, 'Quét mạng LAN', openScanModal);
+    });
+  }
+
+  let pendingPower = null;
+  function openPowerModal(mode) {
+    if (!ensureConnected()) return;
+    pendingPower = mode;
+    const rb = mode === 'reboot';
+    $('power-modal-title').textContent = rb ? 'Xác nhận khởi động lại máy chủ Ubuntu' : 'Cảnh báo: Tắt hẳn nguồn máy chủ Ubuntu';
+    $('power-modal-desc').textContent = rb
+      ? 'Máy chủ sẽ khởi động lại. Website QLBH và Camera AI gián đoạn khoảng 1 phút.'
+      : 'Máy chủ sẽ tắt hẳn (shutdown -h now). Bạn phải bấm nút nguồn vật lý để bật lại. Bạn có chắc chắn không?';
+    $('power-modal-confirm').className = 'px-4 py-2 rounded-xl text-xs font-semibold text-white ' + (rb ? 'bg-amber-600 hover:bg-amber-500' : 'bg-rose-600 hover:bg-rose-500');
+    $('power-modal-confirm').onclick = () => {
+      closeModal('modal-power');
+      const cmd = rb ? 'reboot' : 'shutdown -h now';
+      runJob(rb ? 'Khởi động lại máy chủ' : 'Tắt máy chủ', [['Gửi lệnh nguồn', `nohup sh -c 'sleep 2; ${cmd}' >/dev/null 2>&1 & echo 'Đã gửi lệnh ${cmd}.'`]], async () => {
+        try { await api('/api/disconnect', {}); } catch (e) {}
+        state.connected = false; updateConnUI();
+        showToast(rb ? 'Máy đang khởi động lại, hãy kết nối lại sau khoảng 1 phút.' : 'Đã gửi lệnh tắt máy.', 'warn');
+      });
+    };
+    openModal('modal-power');
+  }
+
+  // ---------- SFTP ----------
+  async function sftpCd(path, fallback) {
+    if (!state.connected) return;
+    let r;
+    try { r = await api('/api/fs/list?path=' + encodeURIComponent(path)); }
+    catch (e) {
+      if (fallback) return sftpCd(fallback);
+      showToast('Không mở được thư mục: ' + e.message, 'error'); return;
+    }
+    state.cwd = r.path;
+    renderBreadcrumb();
+    const tbody = $('sftp-list'); tbody.innerHTML = '';
+    if (!r.items.length) { tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-500">Thư mục trống</td></tr>'; return; }
+    r.items.forEach(it => tbody.appendChild(sftpRow(it)));
+  }
+
+  function renderBreadcrumb() {
+    const bc = $('sftp-breadcrumb'); bc.innerHTML = '';
+    const add = (label, target, sep) => {
+      if (sep) { const s = document.createElement('span'); s.className = 'text-slate-600'; s.textContent = '/'; bc.appendChild(s); }
+      const b = document.createElement('button'); b.className = 'hover:text-blue-400 transition'; b.textContent = label; b.onclick = () => sftpCd(target); bc.appendChild(b);
+    };
+    add('/', '/', false);
+    let acc = '';
+    state.cwd.split('/').filter(Boolean).forEach(p => { acc += '/' + p; add(p, acc, true); });
+  }
+
+  const joinPath = (d, n) => (d === '/' ? '' : d) + '/' + n;
+
+  function sftpRow(it) {
+    const isDir = it.type === 'dir', full = joinPath(state.cwd, it.name);
+    const tr = document.createElement('tr');
+    tr.className = 'hover:bg-panel/60 transition cursor-pointer group';
+    const td = (txt, cls) => { const c = document.createElement('td'); c.className = 'py-3 px-4 ' + cls; c.textContent = txt; return c; };
+    tr.appendChild(td((isDir ? '📁 ' : '📄 ') + it.name, 'font-mono text-slate-200 group-hover:text-white'));
+    tr.appendChild(td(it.size, 'text-right font-mono text-slate-400'));
+    tr.appendChild(td(it.perm, 'font-mono text-slate-500'));
+    tr.appendChild(td(it.mtime, 'font-mono text-slate-400'));
+    const act = document.createElement('td'); act.className = 'py-3 px-4 text-right space-x-3';
+    const link = (txt, cls, fn) => { const b = document.createElement('button'); b.textContent = txt; b.className = cls + ' hover:underline'; b.onclick = e => { e.stopPropagation(); fn(); }; act.appendChild(b); };
+    if (!isDir) { link('Sửa', 'text-blue-400', () => sftpEditFile(full)); link('Tải', 'text-emerald-400', () => downloadRemote(full)); }
+    link('Đổi tên', 'text-amber-400', () => sftpRename(it.name));
+    link('Xóa', 'text-rose-400', () => sftpDeleteItem(it.name, isDir));
+    tr.appendChild(act);
+    tr.ondblclick = () => isDir ? sftpCd(full) : sftpEditFile(full);
+    return tr;
+  }
+
+  function sftpUp() { if (state.cwd !== '/') sftpCd(state.cwd.substring(0, state.cwd.lastIndexOf('/')) || '/'); }
+
+  async function sftpEditFile(path) {
+    try {
+      const r = await api('/api/fs/read', { path });
+      state.editingPath = path; $('editor-filepath').textContent = path; $('editor-content').value = r.content; openModal('modal-editor');
+    } catch (e) { showToast(e.message, 'error'); }
+  }
+  async function saveEditedFile() {
+    try {
+      await api('/api/fs/write', { path: state.editingPath, content: $('editor-content').value });
+      closeModal('modal-editor'); appendLog(`✔ SFTP: đã lưu ${state.editingPath}`, 'ok'); showToast('Đã lưu file lên server', 'success'); sftpCd(state.cwd);
+    } catch (e) { showToast('Không lưu được (thiếu quyền?): ' + e.message, 'error'); }
+  }
+
+  function openNewFolderModal() { if (!ensureConnected()) return; $('mkdir-name').value = ''; openModal('modal-mkdir'); $('mkdir-name').focus(); }
+  async function createNewFolder() {
+    const n = $('mkdir-name').value.trim(); if (!n) return;
+    try { await api('/api/fs/mkdir', { path: joinPath(state.cwd, n) }); closeModal('modal-mkdir'); showToast(`Đã tạo thư mục "${n}"`, 'success'); sftpCd(state.cwd); }
+    catch (e) { showToast(e.message, 'error'); }
+  }
+  async function sftpRename(old) {
+    const n = prompt('Tên mới:', old);
+    if (!n || n === old) return;
+    try { await api('/api/fs/rename', { old: joinPath(state.cwd, old), new: joinPath(state.cwd, n) }); sftpCd(state.cwd); }
+    catch (e) { showToast(e.message, 'error'); }
+  }
+  async function sftpDeleteItem(name, isDir) {
+    if (!confirm(`Xóa ${isDir ? 'thư mục (cả nội dung bên trong)' : 'file'} "${name}"? Không thể hoàn tác.`)) return;
+    try { await api('/api/fs/delete', { path: joinPath(state.cwd, name) }); appendLog(`✔ SFTP: đã xóa ${joinPath(state.cwd, name)}`, 'warn'); sftpCd(state.cwd); }
+    catch (e) { showToast(e.message, 'error'); }
+  }
+
+  $('upload-input').addEventListener('change', async ev => {
+    if (!ensureConnected()) return;
+    for (const f of ev.target.files) {
+      try {
+        const remoteName = /\.(zip|tar|tar\.gz|tgz)$/i.test(f.name) ? f.name : f.name;
+        const remotePath = /\.(zip|tar|tar\.gz|tgz)$/i.test(remoteName) ? '/tmp' : state.cwd;
+        showToast(`Đang tải ${f.name}: 0%`, 'info');
+        const j = await new Promise((resolve,reject) => {
+          const x = new XMLHttpRequest(); x.open('POST', `/api/fs/upload?path=${encodeURIComponent(remotePath)}&name=${encodeURIComponent(remoteName)}`);
+          x.setRequestHeader('X-Token', TOKEN); x.upload.onprogress = e => { if(e.lengthComputable) { const pct=Math.floor(e.loaded/e.total*100); showToast(pct>=100?`Đã gửi ${f.name} · đang chép lên Ubuntu...`:`Đang tải ${f.name}: ${pct}%`, 'info'); } };
+          x.onerror = () => reject(new Error('Mất kết nối khi tải file lên. Thử lại hoặc kiểm tra mạng.'));
+          x.onload = () => { try { const d=JSON.parse(x.responseText); if(x.status>=200&&x.status<300&&d.ok) resolve(d); else reject(new Error(d.error||`HTTP ${x.status}`)); } catch(e){ reject(e); } };
+          x.send(f);
+        });
+        if (/\.(zip|tar|tar\.gz|tgz)$/i.test(f.name)) { state.lastUploadedPackage = j.path; localStorage.setItem('qlbh-last-package', j.path); }
+        appendLog(`✔ SFTP: đã tải lên ${j.path}` + (state.lastUploadedPackage===j.path?' · sẵn sàng cài/cập nhật':''), 'ok');
+        showToast(`Đã tải ${f.name} lên (${(f.size/1048576).toFixed(1)} MB).`, 'success');
+      } catch (e) { showToast(`Lỗi tải lên ${f.name}: ${e.message}`, 'error'); }
+    }
+    ev.target.value = ''; sftpCd(state.cwd);
+  });
+
+  // ---------- Cài đặt nhớ lại + vòng đời ----------
+  function saveSettings() { api('/api/settings', { repo: $('inp-repo').value, branch: $('inp-branch').value, appdir: $('inp-appdir').value }).catch(() => {}); }
+  ['inp-repo', 'inp-branch', 'inp-appdir'].forEach(id => $(id).addEventListener('change', saveSettings));
+
+  async function heartbeat() {
+    try {
+      const r = await api('/api/ping');
+      if (state.connected && !r.connected) { state.connected = false; updateConnUI(); showToast('Phiên SSH đã bị ngắt và chưa nối lại được. Đang thử lại...', 'warn'); }
+      else if (!state.connected && r.connected) {
+        // Máy chủ tự nối lại được sau khi rớt mạng / máy ngủ.
+        const st = await api('/api/state');
+        Object.assign(state, { connected: true, host: st.host, port: String(st.port), user: st.user });
+        updateConnUI(); showToast('Đã tự nối lại SSH.', 'info');
+      }
+    } catch (e) {}
+  }
+  window.addEventListener('beforeunload', () => navigator.sendBeacon('/api/bye?t=' + encodeURIComponent(TOKEN)));
+
+  window.addEventListener('DOMContentLoaded', async () => {
+    renderServices();
+    try {
+      const s = await api('/api/settings');
+      $('inp-repo').value = s.settings.repo || ''; $('inp-branch').value = s.settings.branch || 'main'; $('inp-appdir').value = s.settings.appdir || '/var/www/qlbh';
+      const st = await api('/api/state');
+      if (st.connected) {
+        Object.assign(state, { connected: true, host: st.host, port: String(st.port), user: st.user });
+        updateConnUI(); refreshStatus(true); checkGithubUpdate(true); sftpCd(appDir(), '/');
+      } else openConnModal();
+    } catch (e) { openConnModal(); }
+    heartbeat(); setInterval(heartbeat, 4000); setInterval(() => checkGithubUpdate(true), 15 * 60 * 1000);
+  });
+</script>
+</body>
+</html>
+
+
+
+
+
+

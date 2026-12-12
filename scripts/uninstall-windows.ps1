@@ -7,6 +7,7 @@ $runtimeRoot = 'C:\ProgramData\QLBH'
 $mysqlData = Join-Path $runtimeRoot 'mysql\data'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $preserveRoot = Join-Path 'C:\ProgramData\QLBH-Data' "uninstall-$stamp"
+$script:PreserveFailures = @()
 
 function Preserve-Path([string] $Source, [string] $Relative) {
     if (-not (Test-Path -LiteralPath $Source)) { return }
@@ -17,6 +18,7 @@ function Preserve-Path([string] $Source, [string] $Relative) {
         Move-Item -LiteralPath $Source -Destination $target -Force -ErrorAction Stop
         Write-Host "Đã giữ dữ liệu: $target"
     } catch {
+        $script:PreserveFailures += $Source
         Write-Warning "Không di chuyển được dữ liệu ${Source}: $($_.Exception.Message). Giữ nguyên để tránh mất dữ liệu."
     }
 }
@@ -65,6 +67,10 @@ if ($hasMysqlData -or $hasStorage -or $hasEnv -or $hasSqlite.Count -gt 0) {
     foreach ($dbFile in $hasSqlite) { Preserve-Path $dbFile.FullName (Join-Path 'sqlite' $dbFile.Name) }
     Write-Host "Dữ liệu được giữ tại: $preserveRoot"
 }
+if ($script:PreserveFailures.Count -gt 0) {
+    Write-Error ('Chưa gỡ runtime để tránh mất dữ liệu. Kiểm tra các đường dẫn chưa di chuyển: ' + ($script:PreserveFailures -join ', '))
+    exit 2
+}
 
 try { Remove-MpPreference -ExclusionPath $frankenRoot -ErrorAction SilentlyContinue } catch { }
 try { Get-NetFirewallRule -DisplayName 'QLBH Web *' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue } catch { }
@@ -73,7 +79,7 @@ try { Get-NetFirewallRule -DisplayName 'QLBH Web *' -ErrorAction SilentlyContinu
 if (Test-Path -LiteralPath $runtimeRoot) {
     $resolved = [IO.Path]::GetFullPath($runtimeRoot)
     if ($resolved -eq 'C:\ProgramData\QLBH') {
-        Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction Stop
     }
 }
 Write-Host 'Đã dừng và gỡ các tác vụ, service và runtime riêng của QLBH.'
