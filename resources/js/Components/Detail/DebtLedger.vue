@@ -1,6 +1,6 @@
 <script setup>
 // Công nợ của một khách hàng / nhà cung cấp: số dư, các đơn còn nợ (kèm nút thu/trả) và lịch sử phát sinh.
-import { ArrowDownLeft, ArrowUpRight, HandCoins } from 'lucide-vue-next'
+import { ArrowDownLeft, ArrowUpRight, HandCoins, Pencil } from 'lucide-vue-next'
 import { formatMoney } from '@/utils/format'
 
 const props = defineProps({
@@ -54,21 +54,21 @@ const percentPaid = order => order.total > 0 ? Math.min(100, Math.round((order.p
             <h3 class="text-xs font-bold uppercase tracking-wide text-slate-500">Lịch sử công nợ</h3>
             <ul v-if="history.length" class="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
                 <li v-for="entry in history" :key="entry.id" class="flex items-start gap-3 px-4 py-3">
-                    <span class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full" :class="entry.type === 'increase' ? 'bg-rose-100 text-rose-600' : 'bg-emerald-100 text-emerald-600'">
-                        <ArrowUpRight v-if="entry.type === 'increase'" :size="16" /><ArrowDownLeft v-else :size="16" />
+                    <span class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full" :class="entry.type === 'increase' ? 'bg-rose-100 text-rose-600' : entry.type === 'info' ? 'bg-slate-100 text-slate-500' : 'bg-emerald-100 text-emerald-600'">
+                        <ArrowUpRight v-if="entry.type === 'increase'" :size="16" /><Pencil v-else-if="entry.type === 'info'" :size="14" /><ArrowDownLeft v-else :size="16" />
                     </span>
                     <div class="min-w-0 flex-1">
                         <div class="text-sm font-semibold text-slate-800">
-                            {{ entry.type === 'increase' ? 'Phát sinh nợ' : (isCustomer ? 'Khách đã trả' : 'Đã thanh toán') }}
+                            {{ entry.title || (entry.type === 'increase' ? 'Phát sinh nợ' : (isCustomer ? 'Khách đã trả' : 'Đã thanh toán')) }}
                             <span v-if="entry.code" class="font-normal text-slate-500">· {{ entry.code }}</span>
                         </div>
                         <div class="text-xs text-slate-500">
                             {{ entry.date }}<template v-if="entry.method"> · {{ methodLabels[entry.method] || entry.method }}</template><template v-if="entry.by"> · {{ entry.by }}</template>
                         </div>
-                        <div v-if="entry.note" class="mt-0.5 text-xs text-slate-500">{{ entry.note }}</div>
+                        <div v-if="entry.note" class="mt-0.5 whitespace-pre-line break-words text-xs text-slate-500">{{ entry.note }}</div>
                     </div>
-                    <div class="shrink-0 text-sm font-black" :class="entry.type === 'increase' ? 'text-rose-600' : 'text-emerald-600'">
-                        {{ entry.type === 'increase' ? '+' : '−' }}{{ formatMoney(entry.amount) }}
+                    <div class="shrink-0 text-sm font-black" :class="entry.type === 'increase' ? 'text-rose-600' : entry.type === 'info' ? 'text-slate-400' : 'text-emerald-600'">
+                        {{ entry.type === 'info' ? 'Nợ không đổi' : (entry.type === 'increase' ? '+' : '−') + formatMoney(entry.amount) }}
                     </div>
                 </li>
             </ul>

@@ -122,11 +122,27 @@ class RecordDetailController extends Controller
             $profit = ($profit ?? 0.0) + (float) $repairRevenue - (float) $repairCost;
         }
 
-        $sales = $viewer->can('sales.view')
-            ? Sale::query()->where('customer_id', $id)->where('status', '!=', 'cancelled')
-                ->latest()->limit(10)->get($saleColumns)
-                ->map(fn (Sale $sale) => $this->saleRow($sale))->values()->all()
-            : null;
+        $history = app(\App\Services\SaleHistoryService::class);
+        $sales = null;
+        if ($viewer->can('sales.view')) {
+            // Gồm cả đơn đã hủy và đơn đã chuyển sang khách khác để không mất dấu lịch sử.
+            $records = Sale::query()
+                ->where(fn ($query) => $query->where('customer_id', $id)
+                    ->orWhereIn('id', \App\Models\SaleHistory::query()->where('customer_id', $id)->select('sale_id')))
+                ->latest()->limit(20)->get();
+            $events = $history->eventsBySale($id, $records);
+            $sales = $records->map(function (Sale $sale) use ($id, $events) {
+                $row = $this->saleRow($sale);
+                if ((int) $sale->customer_id !== $id) {
+                    $row['status'] = 'transferred';
+                }
+                if ($row['status'] !== 'completed') {
+                    $row['due'] = 0;
+                }
+
+                return $row + ['history' => $events[$sale->id] ?? []];
+            })->values()->all();
+        }
 
         $debt = null;
         if ($viewer->can('customer_debts.view')) {
@@ -134,17 +150,7 @@ class RecordDetailController extends Controller
                 'orders' => Sale::query()->where('customer_id', $id)->where('status', 'completed')
                     ->whereRaw('grand_total > paid_amount')->orderByDesc('created_at')->orderByDesc('id')->get($saleColumns)
                     ->map(fn (Sale $sale) => $this->saleRow($sale))->values()->all(),
-                'history' => CustomerDebt::query()->with('source')->where('customer_id', $id)
-                    ->latest()->limit(20)->get()
-                    ->map(fn (CustomerDebt $entry) => [
-                        'id' => $entry->id,
-                        'type' => $entry->type,
-                        'amount' => (float) $entry->amount,
-                        'method' => $entry->payment_method,
-                        'note' => $entry->note,
-                        'code' => $entry->source?->code,
-                        'date' => $this->date($entry->created_at),
-                    ])->values()->all(),
+                'history' => $history->debtTimeline($id),
             ];
         }
 

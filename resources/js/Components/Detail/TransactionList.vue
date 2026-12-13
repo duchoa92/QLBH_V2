@@ -10,7 +10,7 @@ defineProps({
 const emit = defineEmits(['view'])
 
 const statusMap = {
-    sale: { completed: ['Hoàn tất', 'bg-emerald-50 text-emerald-700'], unpaid: ['Chưa thanh toán', 'bg-amber-50 text-amber-700'], cancelled: ['Đã hủy', 'bg-slate-100 text-slate-500'] },
+    sale: { completed: ['Hoàn tất', 'bg-emerald-50 text-emerald-700'], unpaid: ['Chưa thanh toán', 'bg-amber-50 text-amber-700'], cancelled: ['Đã hủy', 'bg-slate-100 text-slate-500'], transferred: ['Đã chuyển khách khác', 'bg-slate-100 text-slate-500'] },
     import: { completed: ['Đã nhập', 'bg-emerald-50 text-emerald-700'], draft: ['Nháp', 'bg-amber-50 text-amber-700'], cancelled: ['Đã hủy', 'bg-slate-100 text-slate-500'] },
 }
 const statusOf = (kind, status) => statusMap[kind]?.[status] || [status || '—', 'bg-slate-100 text-slate-600']
@@ -28,11 +28,19 @@ const percentPaid = row => row.total > 0 ? Math.min(100, Math.round((row.paid / 
                 <div class="mt-0.5 text-xs text-slate-500">{{ row.date }}<template v-if="row.customer"> · {{ row.customer }}</template></div>
             </div>
             <div class="text-right">
-                <div class="text-sm font-black text-slate-900">{{ formatMoney(row.total) }}</div>
-                <div v-if="row.due > 0" class="text-xs font-semibold text-rose-600">Còn nợ {{ formatMoney(row.due) }}</div>
+                <div class="text-sm font-black" :class="row.status === 'cancelled' ? 'text-slate-400 line-through' : 'text-slate-900'">{{ formatMoney(row.total) }}</div>
+                <template v-if="['cancelled', 'transferred'].includes(row.status)"></template>
+                <div v-else-if="row.due > 0" class="text-xs font-semibold text-rose-600">Còn nợ {{ formatMoney(row.due) }}</div>
                 <div v-else class="text-xs font-semibold text-emerald-600">Đã thanh toán đủ</div>
                 <div v-if="row.due > 0" class="mt-1 h-1 w-28 overflow-hidden rounded-full bg-slate-100"><div class="h-full rounded-full bg-emerald-500" :style="{ width: percentPaid(row) + '%' }"></div></div>
             </div>
+            <ul v-if="row.history?.length" class="w-full space-y-1.5 border-l-2 border-amber-200 pl-3">
+                <li v-for="(event, index) in row.history" :key="index" class="break-words text-xs text-slate-500">
+                    <div><b class="text-slate-700">{{ event.label }}</b> · {{ event.at }}<template v-if="event.by"> · {{ event.by }}</template></div>
+                    <div v-for="(change, i) in event.changes" :key="i">{{ change }}</div>
+                    <div v-if="event.reason" class="text-amber-700">Lý do: {{ event.reason }}</div>
+                </li>
+            </ul>
         </li>
     </ul>
     <div v-else class="rounded-xl border border-dashed border-slate-200 py-8 text-center text-sm text-slate-500">{{ emptyText }}</div>

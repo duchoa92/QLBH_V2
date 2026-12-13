@@ -51,6 +51,7 @@ class DataVersion
         'sale_item_gifts' => ['sales'],
         'sale_item_stock_batches' => ['sales', 'products'],
         'order_item_cancellations' => ['sales', 'stock_imports'],
+        'sale_histories' => ['sales', 'customers'],
 
         'repairs' => ['repairs', 'customers'],
         'repair_images' => ['repairs'],

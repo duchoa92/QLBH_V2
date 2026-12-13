@@ -212,6 +212,22 @@ const disableRemainingQr = () => {
     mixedPayment.value = false
 }
 
+// Nút "Ghi nợ": không thu tiền lần này, phần còn thiếu vào công nợ của khách.
+const isDebtSelected = computed(() => !usesBankPayment.value && paidAmount.value === 0)
+const toggleDebt = async () => {
+    if (isDebtSelected.value) {
+        paidAmount.value = ''
+        return
+    }
+    payOldDebt.value = false
+    mixedPayment.value = false
+    cashReceivedAmount.value = 0
+    bankError.value = ''
+    paymentMethod.value = 'cash'
+    await nextTick() // đổi phương thức sẽ xóa ô tiền, nên đặt 0 sau đó
+    paidAmount.value = 0
+}
+
 const resetPaymentFields = () => {
     initializingPaymentFields = true
     const initialAccount = bankAccounts.value.find(account => String(account.bank_account) === String(props.initialPayment.bank_account))
@@ -475,7 +491,8 @@ const submit = () => {
 
                 <!-- SỐ TIỀN MẶT KHÁCH ĐƯA VÀ NÚT TẠO QR PHẦN CÒN LẠI -->
                 <div v-if="paymentMethod === 'cash' || paymentMethod === 'card'">
-                    <div class="relative">
+                    <div class="flex items-end gap-2">
+                    <div class="relative min-w-0 flex-1">
                         <label for="checkout-cash-amount" class="block text-xs font-semibold text-slate-600">
                             {{ editMode ? (paymentMethod === 'card' ? 'Tiền thẻ thu thêm' : 'Khách đưa') : 'Số tiền khách đưa' }}
                             <input
@@ -507,6 +524,18 @@ const submit = () => {
                             @click="disableRemainingQr"
                         >Chỉ nhận tiền mặt</button>
                     </div>
+                    <!-- GHI NỢ: cùng hàng với ô nhập tiền, chỉ hiện ở Tiền mặt / Thẻ -->
+                    <button
+                        v-if="!bankIntent && (!editMode || remainingToCollect > 0)"
+                        type="button"
+                        :disabled="!selectedCustomer"
+                        :aria-pressed="isDebtSelected"
+                        class="h-11 shrink-0 whitespace-nowrap rounded-lg border px-4 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40"
+                        :class="isDebtSelected ? 'border-rose-600 bg-rose-600 text-white shadow-sm' : 'border-slate-200 bg-slate-50 text-slate-400 hover:bg-slate-100 hover:text-slate-500'"
+                        @click="toggleDebt"
+                    >Ghi nợ</button>
+                    </div>
+                    <p v-if="!bankIntent && (!editMode || remainingToCollect > 0) && (!selectedCustomer || isDebtSelected)" class="mt-1 text-[11px] text-slate-500">{{ !selectedCustomer ? 'Chọn khách hàng để ghi nợ.' : 'Phần còn thiếu sẽ ghi vào công nợ của khách.' }}</p>
                     <p v-if="editMode" class="mt-1 text-[11px] text-slate-500">{{ paymentMethod === 'card' ? 'Nhập khoản thanh toán mới qua thẻ; số đã nhận trước đó được giữ nguyên.' : 'Nhập khoản tiền mặt thu thêm; số đã nhận trước đó được giữ nguyên.' }}</p>
                     <p v-if="bankError" class="mt-1 text-xs font-semibold text-rose-600">{{ bankError }}</p>
                 </div>

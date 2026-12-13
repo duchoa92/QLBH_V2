@@ -15,8 +15,12 @@ const props = defineProps({
 })
 const emit = defineEmits(['close', 'updated'])
 const paymentMethod = ref(props.initialPayment.payment_method || 'cash')
-const tenderedAmount = ref(Number(props.initialPayment.tendered_amount ?? props.initialPayment.paid_amount ?? 0) || '')
-const autoFillTendered = ref(false)
+// null = chưa nhập: ô tiền tự mặc định bằng tổng cần thanh toán. Sửa phiếu thì giữ số đã trả (0 = đang nợ).
+const savedAmount = props.editMode && Object.keys(props.initialPayment).length
+    ? Number(props.initialPayment.tendered_amount) || Number(props.initialPayment.paid_amount) || 0
+    : null
+const typedAmount = ref(savedAmount)
+const tenderedAmount = computed(() => typedAmount.value ?? totalDueNow.value)
 const payOldDebt = ref(false)
 const oldDebtMode = ref('aggregate')
 const oldDebtOrders = ref([])
@@ -51,10 +55,15 @@ const selectedBankAccount = ref(bankAccounts.value.find(account => account.is_de
 const bankQrReady = computed(() => /^\d{6}$/.test(String(selectedBankAccount.value?.bank_bin || '')) && /^[a-zA-Z0-9]{1,50}$/.test(String(selectedBankAccount.value?.bank_account || '')))
 
 const parseAmount = value => Number(String(value || '').replace(/\D/g, '') || 0)
-const updateTendered = event => { autoFillTendered.value = false; tenderedAmount.value = parseAmount(event.target.value) }
-const toggleAutoFillTendered = checked => {
-    autoFillTendered.value = checked
-    if (checked) tenderedAmount.value = totalDueNow.value
+const updateTendered = event => { typedAmount.value = parseAmount(event.target.value) }
+const isDebtSelected = computed(() => typedAmount.value === 0)
+const toggleDebt = () => {
+    if (isDebtSelected.value) {
+        typedAmount.value = null
+        return
+    }
+    payOldDebt.value = false
+    typedAmount.value = 0
 }
 
 const loadOldDebtOrders = async () => {
@@ -85,6 +94,7 @@ const selectAllOldDebtOrders = () => {
 }
 const toggleOldDebt = async checked => {
     payOldDebt.value = checked
+    typedAmount.value = null
     if (!checked) return
     oldDebtMode.value = 'aggregate'
     await loadOldDebtOrders()
@@ -94,6 +104,7 @@ const toggleGroupedDebt = async () => {
     if (allOldDebtSelected.value) {
         oldDebtOrders.value.forEach(order => { order.selected = false; order.payment_amount = 0 })
         payOldDebt.value = false
+        typedAmount.value = null
         return
     }
     await toggleOldDebt(true)
@@ -113,8 +124,7 @@ const updateSpecificDebt = (order, event) => {
 const toggleSpecificOrder = order => {
     order.payment_amount = order.selected ? Number(order.remaining || 0) : 0
 }
-watch(paymentMethod, () => { tenderedAmount.value = ''; autoFillTendered.value = false })
-watch(totalDueNow, value => { if (autoFillTendered.value) tenderedAmount.value = value })
+watch(paymentMethod, () => { if (!isDebtSelected.value) typedAmount.value = savedAmount })
 const submit = () => {
     emit('updated', {
         payment_method: paymentMethod.value,
@@ -148,10 +158,10 @@ const submit = () => {
         </div>
 
         <FloatingInput :model-value="tenderedDisplay" type="text" inputmode="numeric" :label="paymentMethod === 'bank' ? 'Số tiền chuyển khoản' : 'Số tiền đưa'" @input="updateTendered" />
-        <label class="-mt-2 inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-600">
-            <input :checked="autoFillTendered" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" @change="toggleAutoFillTendered($event.target.checked)" />
-            Đưa đủ <span class="text-blue-600">{{ formatCurrency(totalDueNow) }}</span>
-        </label>
+        <div class="-mt-2 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] text-slate-500">{{ isDebtSelected ? 'Cả phiếu này sẽ ghi vào công nợ nhà cung cấp.' : '' }}</span>
+            <button type="button" :aria-pressed="isDebtSelected" class="ml-auto min-h-9 rounded-lg border px-4 py-1.5 text-xs font-bold transition" :class="isDebtSelected ? 'border-rose-600 bg-rose-600 text-white' : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'" @click="toggleDebt">{{ isDebtSelected ? 'Đang ghi nợ · bấm để trả đủ' : 'Ghi nợ' }}</button>
+        </div>
 
         <div v-if="paymentMethod === 'bank'" class="rounded-xl border border-blue-100 bg-blue-50/40 p-3">
             <select v-if="bankAccounts.length > 1" v-model="selectedBankAccount" class="mb-2 h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800"><option v-for="account in bankAccounts" :key="account.bank_account" :value="account">{{ account.bank_name || 'Ngân hàng' }} · {{ account.bank_account }}</option></select>

@@ -37,6 +37,17 @@ class Sale extends Model
 
     ];
 
+    /** Mọi thay đổi hóa đơn (bán, sửa, đổi khách, hủy) đều tính lại số liệu khách hàng. */
+    protected static function booted(): void
+    {
+        $sync = fn (Sale $sale) => \App\Services\CustomerStatsService::sync(
+            $sale->customer_id,
+            $sale->getOriginal('customer_id'),
+        );
+        static::saved($sync);
+        static::deleted($sync);
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(

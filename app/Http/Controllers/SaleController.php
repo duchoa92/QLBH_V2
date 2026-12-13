@@ -207,6 +207,7 @@ class SaleController extends Controller
         $data = $request->validate([
             'customer_id' => ['nullable', 'exists:customers,id'],
             'note' => ['nullable', 'string', 'max:2000'],
+            'edit_reason' => ['nullable', 'string', 'max:500'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
             'items.*.variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
@@ -266,6 +267,21 @@ class SaleController extends Controller
             $oldRecognizedPaid = min($oldInvoiceTotal, $oldPaidAfterRefund);
             $oldDebt = max(0, $oldInvoiceTotal - $oldRecognizedPaid);
             $oldCustomerId = $sale->customer_id;
+            $before = [
+                'customer_id' => $oldCustomerId,
+                'total' => $oldInvoiceTotal,
+                'debt' => $oldDebt,
+                'paid' => $oldRecognizedPaid,
+                'discount' => (float) $sale->invoice_discount,
+                'fee' => (float) $sale->extra_fee,
+                'lines' => $sale->items->map(fn (SaleItem $item) => [
+                    'key' => $item->product_id . '-' . $item->variant_id . '-' . $item->product_imei_id,
+                    'name' => ($item->product?->name ?? 'Sản phẩm') . ($item->productImei ? ' [' . $item->productImei->imei . ']' : ''),
+                    'quantity' => (int) $item->quantity,
+                    'price' => (float) $item->unit_price,
+                    'discount' => (float) $item->discount_amount,
+                ])->all(),
+            ];
             $oldImeiIds = collect();
             $imeiProductIds = collect();
             foreach ($sale->items as $oldItem) {
@@ -541,7 +557,8 @@ class SaleController extends Controller
                 if ($debtEntry) {
                     Customer::query()->whereKey($oldCustomerId)->decrement('debt_balance', $oldDebt);
                     if ($newCustomerId) Customer::query()->whereKey($newCustomerId)->increment('debt_balance', $newDebt);
-                    if ($newCustomerId) $debtEntry->update(['customer_id' => $newCustomerId, 'amount' => $newDebt]);
+                    // Không còn nợ thì bỏ dòng ghi nợ, tránh lịch sử công nợ hiện dòng 0 đ.
+                    if ($newCustomerId && $newDebt > 0) $debtEntry->update(['customer_id' => $newCustomerId, 'amount' => $newDebt]);
                     else $debtEntry->delete();
                 } elseif ($oldDebt > 0 || $newDebt > 0) {
                     if ($oldCustomerId) Customer::query()->whereKey($oldCustomerId)->decrement('debt_balance', $oldDebt);
@@ -552,10 +569,34 @@ class SaleController extends Controller
                 }
             }
 
-            app(\App\Services\CustomerPointService::class)->syncSale($sale);
+            app(\App\Services\CustomerPointService::class)->syncSale($sale, recalculateHistoricalPromotions: true, reason: 'sửa đơn hàng' . $this->totalChangeText($oldInvoiceTotal, $newTotal));
+
+            app(\App\Services\SaleHistoryService::class)->recordEdit($sale, $before, [
+                'customer_id' => $newCustomerId,
+                'total' => $newTotal,
+                'debt' => $newCustomerId ? $newDebt : 0,
+                'paid' => min($newTotal, $paidAmount),
+                'discount' => (float) $invoiceDiscount,
+                'fee' => (float) $extraFee,
+                'lines' => array_map(fn (array $item) => [
+                    'key' => $item['product']->id . '-' . $item['variant']?->id . '-' . $item['imei']?->id,
+                    'name' => $item['product']->name . ($item['imei'] ? ' [' . $item['imei']->imei . ']' : ''),
+                    'quantity' => $item['quantity'],
+                    'price' => $item['price'],
+                    'discount' => $item['lineDiscount'],
+                ], $newItems),
+            ], $data['edit_reason'] ?? null);
         });
 
         return back()->with('success', 'Đã cập nhật hóa đơn.');
+    }
+
+    private function totalChangeText(float $old, float $new): string
+    {
+        if (abs($old - $new) < 0.01) return '';
+        $money = fn (float $value) => number_format($value, 0, ',', '.') . ' đ';
+
+        return ' (tổng tiền ' . $money($old) . ' → ' . $money($new) . ')';
     }
 
     private function markEditedImeiSold(ProductImei $imei, \Illuminate\Support\Carbon $soldAt, int $warrantyDays): void
@@ -741,6 +782,18 @@ class SaleController extends Controller
                 return;
             }
 
+            $total = max(0, (float) $sale->grand_total);
+            $debtBeforeCancel = $sale->customer_id
+                ? max(0, $total - min($total, max(0, (float) $sale->paid_amount - (float) $sale->change_amount)))
+                : 0;
+            app(\App\Services\SaleHistoryService::class)->record($sale, 'cancel', [
+                'reason' => filled($reason) ? mb_substr(trim($reason), 0, 500) : null,
+                'old_total' => $total,
+                'new_total' => 0,
+                'old_debt' => $debtBeforeCancel,
+                'new_debt' => 0,
+            ]);
+
             // Cập nhật thông tin hủy hóa đơn
             $sale->update([
                 'status' => 'cancelled',
@@ -748,7 +801,7 @@ class SaleController extends Controller
                 'cancelled_at' => now(),
             ]);
 
-            app(\App\Services\CustomerPointService::class)->syncSale($sale);
+            app(\App\Services\CustomerPointService::class)->syncSale($sale, reason: 'hủy hóa đơn' . (filled($reason) ? ' (' . trim($reason) . ')' : ''));
 
             $this->reverseCancelledSaleDebt($sale);
 
@@ -973,7 +1026,7 @@ class SaleController extends Controller
                         ->where('type', 'increase')
                         ->first();
                     if ($debtEntry) {
-                        $debtEntry->update(['amount' => $newDebt]);
+                        $newDebt > 0 ? $debtEntry->update(['amount' => $newDebt]) : $debtEntry->delete();
                     } elseif ($newDebt > 0) {
                         CustomerDebt::query()->create([
                             'customer_id' => $customer->id,
@@ -987,7 +1040,18 @@ class SaleController extends Controller
                 }
             }
 
-            app(\App\Services\CustomerPointService::class)->syncSale($sale);
+            app(\App\Services\CustomerPointService::class)->syncSale($sale, recalculateHistoricalPromotions: true, reason: 'hủy bớt sản phẩm trong đơn' . $this->totalChangeText($oldTotal, $newTotal));
+
+            app(\App\Services\SaleHistoryService::class)->record($sale, 'cancel_items', [
+                'reason' => trim((string) ($data['reason'] ?? '')) ?: null,
+                'changes' => collect($plan)->map(fn (array $step) => 'Hủy ' . ($step['line']->product?->name ?? 'sản phẩm') . ' (SL ' . $step['qty'] . ')')
+                    ->when(abs($oldTotal - $newTotal) >= 0.01, fn ($rows) => $rows->push('Tổng tiền: ' . number_format($oldTotal, 0, ',', '.') . ' đ → ' . number_format($newTotal, 0, ',', '.') . ' đ'))
+                    ->all(),
+                'old_total' => $oldTotal,
+                'new_total' => $newTotal,
+                'old_debt' => $sale->customer_id ? $oldDebt : 0,
+                'new_debt' => $sale->customer_id ? $newDebt : 0,
+            ]);
         });
 
         $message = 'Đã hủy sản phẩm đã chọn khỏi hóa đơn và hoàn kho.';

@@ -115,7 +115,7 @@ const pay = (order) => {
                     <li v-for="point in data.points" :key="point.id" class="flex items-center justify-between gap-3 px-4 py-3">
                         <div class="min-w-0">
                             <div class="text-sm font-semibold text-slate-800">{{ point.type === 'earn' ? 'Tích điểm' : 'Đổi / trừ điểm' }}</div>
-                            <div class="truncate text-xs text-slate-500">{{ point.date }}<template v-if="point.note"> · {{ point.note }}</template></div>
+                            <div class="break-words text-xs text-slate-500">{{ point.date }}<template v-if="point.note"> · {{ point.note }}</template></div>
                         </div>
                         <span class="shrink-0 text-sm font-black" :class="point.type === 'earn' ? 'text-emerald-600' : 'text-amber-600'">{{ point.type === 'earn' ? '+' : '−' }}{{ Math.abs(point.points).toLocaleString('vi-VN') }}</span>
                     </li>

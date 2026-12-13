@@ -333,6 +333,12 @@ const applyIdCard = async details => {
     }
 }
 onMounted(async () => {
+    // Thêm khách mới: đưa con trỏ vào modal, không để lại ở ô phía sau (ví dụ tìm khách trong POS).
+    if (!props.customer?.id) {
+        document.activeElement?.blur()
+        nextTick(() => document.getElementById('customer-full-name')?.focus())
+    }
+
     provincesLoading.value = true
     try {
         const { data } = await api.get('/api/administrative-units/provinces')
@@ -420,6 +426,7 @@ const submit = async () => {
         <div class="grid gap-4 md:grid-cols-2">
             <FloatingInput
                 v-model="form.full_name"
+                id="customer-full-name"
                 label="Họ tên"
                 :error="form.errors.full_name"
             />

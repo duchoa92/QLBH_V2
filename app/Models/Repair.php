@@ -14,6 +14,17 @@ class Repair extends Model
 {
     use SoftDeletes;
 
+    /** Doanh thu sửa chữa nằm trong tổng chi tiêu của khách nên phải tính lại khi phiếu thay đổi. */
+    protected static function booted(): void
+    {
+        $sync = fn (Repair $repair) => \App\Services\CustomerStatsService::sync(
+            $repair->customer_id,
+            $repair->getOriginal('customer_id'),
+        );
+        static::saved($sync);
+        static::deleted($sync);
+    }
+
     /** @var array<int, string> */
     protected $hidden = [
         'screen_password',

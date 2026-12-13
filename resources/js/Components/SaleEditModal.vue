@@ -70,6 +70,7 @@ const loadedSaleVariantProducts = new Set((props.sale.items || [])
 const form = useForm({
     customer_id: props.sale.customer_id ?? '',
     note: props.sale.note || '',
+    edit_reason: '',
     paid_amount: previouslyPaidAmount,
     payment_method: initialPaymentMethod,
     bank_account: props.sale.bank_account || '',
@@ -441,6 +442,10 @@ const confirmCheckoutPayment = (payment) => {
     form.bank_account = payment.bank_account || ''
     persistSaleEdit()
 }
+// `price` (khung sửa dùng chung) và `unit_price` (ô Đơn giá) phải luôn bằng nhau, nếu không giá cũ sẽ được gửi đi khi lưu.
+const setUnitPrice = (item, value) => {
+    item.unit_price = item.price = Number(value || 0)
+}
 const syncSharedCartEditor = ({ item }) => {
     item.unit_price = Number(item.price ?? item.unit_price ?? 0)
     item.warranty_days = item.customer_warranty_days ?? item.warranty_days ?? 0
@@ -653,7 +658,7 @@ const confirmItemOptions = ({ variant, imei }) => {
                             <div class="min-w-0">
                                 <span class="mb-1 block text-right text-[10px] font-bold uppercase tracking-wide text-slate-400">Đơn giá</span>
                                 <div class="flex items-center justify-end gap-1.5">
-                                    <FloatingInput v-model.number="item.unit_price" class="w-32" label="Đơn giá" :floating-label="false" format-thousands min="0" step="100" input-class="!h-10 !rounded-lg !px-2.5 !py-1 !text-right !text-sm" />
+                                    <FloatingInput :model-value="item.unit_price" @update:model-value="setUnitPrice(item, $event)" class="w-32" label="Đơn giá" :floating-label="false" format-thousands min="0" step="100" input-class="!h-10 !rounded-lg !px-2.5 !py-1 !text-right !text-sm" />
                                     <button type="button" role="checkbox" :aria-checked="Boolean(item.apply_vat)" :disabled="Boolean(item.is_used) && !usedVatEnabled" class="inline-flex h-10 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg border px-2 text-[9px] font-bold leading-none transition disabled:cursor-not-allowed disabled:opacity-40" :class="item.apply_vat ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-slate-200 bg-slate-50 text-slate-400'" :title="item.is_used && !usedVatEnabled ? 'Sản phẩm cũ không áp dụng VAT' : (item.apply_vat ? 'Bỏ tính VAT cho sản phẩm này' : 'Tính VAT cho sản phẩm này')" @click="(!item.is_used || usedVatEnabled) && (item.apply_vat = !item.apply_vat)"><Receipt class="h-3.5 w-3.5" />VAT</button>
                                 </div>
                             </div>
@@ -695,7 +700,7 @@ const confirmItemOptions = ({ variant, imei }) => {
                                     <CartItem :item="item" editor-only hide-vat :show-remove="false" :clickable-variant="!item.is_imei && Boolean(item.variant_id || item.variant_name)" :clickable-imei="item.is_imei" @editor-saved="syncSharedCartEditor" @select-variant="openItemOptions(index)" @select-imei="openItemOptions(index)" />
                                 </td>
                                 <td class="p-1.5 m-input-cell"><FloatingInput v-if="!item.is_imei" v-model.number="item.quantity" label="Số lượng" :floating-label="false" type="number" min="1" input-class="!h-9 !rounded-md !px-1 !py-1 !text-center !text-xs" /><span v-else class="block text-center text-xs text-slate-600">1</span></td>
-                                <td class="p-1.5 m-input-cell"><div class="flex items-center gap-1"><FloatingInput v-model.number="item.unit_price" class="min-w-0 flex-1" label="Đơn giá" :floating-label="false" format-thousands min="0" step="100" input-class="!h-9 !rounded-md !px-2 !py-1 !text-right !text-xs" /><button type="button" role="checkbox" :aria-checked="Boolean(item.apply_vat)" :disabled="Boolean(item.is_used) && !usedVatEnabled" class="inline-flex h-9 shrink-0 items-center gap-0.5 rounded px-1.5 text-[9px] font-bold leading-none transition disabled:cursor-not-allowed disabled:opacity-40" :class="item.apply_vat ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-400 hover:bg-slate-200'" :title="item.is_used && !usedVatEnabled ? 'Sản phẩm cũ không áp dụng VAT' : (item.apply_vat ? 'Bỏ tính VAT cho sản phẩm này' : 'Tính VAT cho sản phẩm này')" @click="(!item.is_used || usedVatEnabled) && (item.apply_vat = !item.apply_vat)"><Receipt class="h-3 w-3" />VAT</button></div></td>
+                                <td class="p-1.5 m-input-cell"><div class="flex items-center gap-1"><FloatingInput :model-value="item.unit_price" @update:model-value="setUnitPrice(item, $event)" class="min-w-0 flex-1" label="Đơn giá" :floating-label="false" format-thousands min="0" step="100" input-class="!h-9 !rounded-md !px-2 !py-1 !text-right !text-xs" /><button type="button" role="checkbox" :aria-checked="Boolean(item.apply_vat)" :disabled="Boolean(item.is_used) && !usedVatEnabled" class="inline-flex h-9 shrink-0 items-center gap-0.5 rounded px-1.5 text-[9px] font-bold leading-none transition disabled:cursor-not-allowed disabled:opacity-40" :class="item.apply_vat ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-400 hover:bg-slate-200'" :title="item.is_used && !usedVatEnabled ? 'Sản phẩm cũ không áp dụng VAT' : (item.apply_vat ? 'Bỏ tính VAT cho sản phẩm này' : 'Tính VAT cho sản phẩm này')" @click="(!item.is_used || usedVatEnabled) && (item.apply_vat = !item.apply_vat)"><Receipt class="h-3 w-3" />VAT</button></div></td>
                                 <td class="p-2 text-right"><div class="font-bold">{{ formatMoney(lineTotal(item)) }}</div><div v-if="Number(item.discount_value || 0)" class="mt-0.5 text-[10px] font-semibold text-amber-700">Giảm {{ item.discount_type === 'percent' ? `${item.discount_value}%` : formatMoney(item.discount_value) }}</div></td>
                                 <td v-if="showVatColumn" class="p-2 text-right text-xs font-bold" :class="lineVats[index] > 0 ? 'text-emerald-700' : 'text-slate-300'" :data-m-hide="lineVats[index] > 0 ? null : ''">{{ lineVats[index] > 0 ? formatMoney(lineVats[index]) : '—' }}</td>
                                 <td class="p-1"><button type="button" @click="removeItem(index)" class="rounded p-1.5 text-rose-600 hover:bg-rose-50" title="Xóa mặt hàng" aria-label="Xóa mặt hàng"><Trash2 :size="15" /></button></td>
@@ -720,6 +725,8 @@ const confirmItemOptions = ({ variant, imei }) => {
                     <div class="rounded-lg border border-slate-200 bg-slate-50/50 p-3">
                         <label for="sale-edit-order-note" class="mb-1.5 flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400"><MessageSquare :size="12" /> Ghi chú đơn hàng</label>
                         <textarea id="sale-edit-order-note" v-model="form.note" rows="3" maxlength="2000" placeholder="Nhập ghi chú cho toàn đơn hàng…" class="w-full resize-y rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 outline-none placeholder:italic placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100" />
+                        <label for="sale-edit-reason" class="mb-1.5 mt-2 block text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Lý do sửa đơn (không bắt buộc)</label>
+                        <input id="sale-edit-reason" v-model="form.edit_reason" maxlength="500" placeholder="Ví dụ: khách đổi sản phẩm, nhập sai giá…" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 outline-none placeholder:italic placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100">
                     </div>
                     <div class="space-y-1.5 rounded-lg border border-slate-200 bg-white p-3 text-xs">
                         <div class="flex justify-between text-slate-500"><span>Tiền hàng</span><b class="text-slate-800">{{ formatMoney(subtotal) }}</b></div>

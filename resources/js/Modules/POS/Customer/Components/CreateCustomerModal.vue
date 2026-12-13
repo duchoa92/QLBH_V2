@@ -1,6 +1,6 @@
 <script setup>
 
-import { ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import BaseModal from '@/Components/UI/BaseModal.vue'
 
 const props = defineProps({
@@ -32,12 +32,13 @@ const emit = defineEmits([
 const fullName = ref('')
 const phone = ref('')
 const faceConsent = ref(true) // DEMO: mặc định đồng ý, sửa lại thành false khi chạy thật
+const nameInput = ref(null)
 
 watch(
 
     () => props.show,
 
-    (value) => {
+    async (value) => {
 
         if (!value) {
 
@@ -47,6 +48,11 @@ watch(
         fullName.value = props.keyword
         phone.value = ''
         faceConsent.value = true // DEMO: mặc định đồng ý
+
+        // Bỏ con trỏ ở ô tìm kiếm phía sau, chuyển vào ô họ tên của modal.
+        document.activeElement?.blur()
+        await nextTick()
+        nameInput.value?.focus()
     }
 )
 
@@ -91,7 +97,7 @@ const openFullDetail = () => {
         </div>
         <label class="block text-sm font-semibold text-slate-700">
             Họ tên
-            <input v-model="fullName" class="mt-1 w-full rounded-lg border border-slate-300 p-3 font-normal">
+            <input ref="nameInput" v-model="fullName" class="mt-1 w-full rounded-lg border border-slate-300 p-3 font-normal">
         </label>
         <label class="block text-sm font-semibold text-slate-700">
             Số điện thoại

@@ -20,7 +20,7 @@ class CustomerPointService
             ->orderBy('id')
             ->chunkById(100, function ($sales) use (&$count): void {
                 foreach ($sales as $sale) {
-                    DB::transaction(fn () => $this->syncSale($sale, recalculateHistoricalPromotions: true));
+                    DB::transaction(fn () => $this->syncSale($sale, recalculateHistoricalPromotions: true, reason: 'thay đổi cách tính điểm'));
                     $count++;
                 }
             });
@@ -28,7 +28,10 @@ class CustomerPointService
         return $count;
     }
 
-    public function syncSale(Sale $sale, bool $recalculateHistoricalPromotions = false): void
+    /**
+     * @param string|null $reason Lý do điều chỉnh, ghi vào lịch sử điểm của khách.
+     */
+    public function syncSale(Sale $sale, bool $recalculateHistoricalPromotions = false, ?string $reason = null): void
     {
         $sale->refresh();
         $threshold = max(1, (int) setting('customer_points_amount_per_point', 10000));
@@ -39,7 +42,7 @@ class CustomerPointService
         $debtPercent = min(100, max(1, (int) setting('customer_points_debt_percent', 50)));
         $recognizedPaid = min(max(0, (float) $sale->grand_total), max(0, (float) $sale->paid_amount - (float) $sale->change_amount));
         $hasDebt = $recognizedPaid + 0.009 < (float) $sale->grand_total
-            || $sale->customerDebtEntries()->where('type', 'increase')->exists();
+            || $sale->customerDebtEntries()->where('type', 'increase')->where('amount', '>', 0)->exists();
         $debtMultiplier = $hasDebt && !$debtPointsEnabled
             ? 0
             : ($hasDebt
@@ -101,6 +104,14 @@ class CustomerPointService
             $customer = Customer::withTrashed()->lockForUpdate()->find($customerId);
             if (!$customer) continue;
 
+            // Đổi khách trên hóa đơn: ghi rõ cho cả người bị trừ lẫn người được cộng.
+            $why = $reason;
+            if ($targetCustomerId && (int) $customerId !== (int) $targetCustomerId) {
+                $why = 'hóa đơn được chuyển sang khách hàng khác';
+            } elseif ($history->isEmpty() && $entries->isNotEmpty()) {
+                $why = 'nhận hóa đơn chuyển từ khách hàng khác';
+            }
+
             $customer->increment('point_balance', $delta);
             CustomerPoint::query()->create([
                 'customer_id' => $customerId,
@@ -108,9 +119,9 @@ class CustomerPointService
                 'points' => abs($delta),
                 'source_type' => Sale::class,
                 'source_id' => $sale->id,
-                'note' => $delta > 0
+                'note' => $why === null && $delta > 0
                     ? 'Tích điểm hóa đơn ' . $sale->code
-                    : 'Điều chỉnh/hoàn tác điểm hóa đơn ' . $sale->code,
+                    : ($delta > 0 ? 'Cộng' : 'Trừ') . ' điểm hóa đơn ' . $sale->code . ': ' . ($why ?? 'điều chỉnh đơn hàng'),
             ]);
         }
     }
