@@ -11,7 +11,8 @@ import CustomerDebtModal from './CustomerDebtModal.vue'
 import { customerDebtService } from '../Services/customerDebtService'
 import { useCustomerSearch } from '@/Modules/POS/Customer/Composables/useCustomerSearch.js'
 import FloatingInput from '@/Components/UI/FloatingInput.vue'
-import { ScanFace, RefreshCw, User, UserRoundPlus, UsersRound } from 'lucide-vue-next'
+import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
+import { ScanFace, RefreshCw, User, UserRoundPlus, UsersRound, Check, Power } from 'lucide-vue-next'
 import api from '@/Services/api'
 import CreateCustomerModal from './CreateCustomerModal.vue'
 import { customerService } from '../Services/customerService'
@@ -59,8 +60,8 @@ const props = defineProps({
     },
 })
 
-// Nguồn nhận diện: đã bật camera cửa thì ưu tiên camera cửa (POS không mở camera, chỉ đọc "ai đang ở cửa");
-// chỉ khi worker không chạy / camera cửa lỗi mới tự mở camera máy làm dự phòng (xem useFaceSource).
+// Nguồn nhận diện: nhân viên bấm icon camera để chọn camera giám sát / cửa hàng hoặc camera thiết bị này.
+// Camera cửa hàng chưa hoạt động thì chỉ báo lỗi, KHÔNG tự bật camera điện thoại (xem useFaceSource).
 // Nhận diện khuôn mặt nằm ngay trong ô nhập tên: bật/tắt bằng nút cạnh nút quét CCCD, khung quét hiện trong ô,
 // bước hỏi xác nhận thay thế ô nhập khi đã nhận ra khách. Tạm dừng khi đã chọn khách hoặc nhân viên đang gõ tìm.
 const {
@@ -80,6 +81,10 @@ const {
     doorVideoOk: faceDoorOk,
     attachPreview: attachFacePreview,
     toggle: toggleFace,
+    sources: faceSources,
+    sourceId: faceSourceId,
+    selectSource: selectFaceSource,
+    hasSourceChoice: faceHasSourceChoice,
     switchCamera: switchFaceCamera,
     confirm: confirmFace,
     dismiss: dismissFace,
@@ -89,6 +94,27 @@ const {
     currentCustomerId: () => props.customer?.id || null,
     onConfirm: customer => selectCustomer(customer),
 })
+
+// Menu chọn nguồn nhận diện (mở khi bấm icon camera nếu đã cấu hình camera cửa hàng)
+const faceMenuOpen = ref(false)
+const faceMenuRef = ref(null)
+const onFaceIconClick = () => {
+    if (faceHasSourceChoice.value) faceMenuOpen.value = !faceMenuOpen.value
+    else toggleFace()
+}
+const chooseFaceSource = (id) => {
+    selectFaceSource(id)
+    faceMenuOpen.value = false
+}
+const turnOffFace = () => {
+    if (faceActive.value) toggleFace()
+    faceMenuOpen.value = false
+}
+const closeFaceMenuOutside = (event) => {
+    if (faceMenuOpen.value && faceMenuRef.value && !faceMenuRef.value.contains(event.target)) faceMenuOpen.value = false
+}
+onMounted(() => document.addEventListener('pointerdown', closeFaceMenuOutside))
+onBeforeUnmount(() => document.removeEventListener('pointerdown', closeFaceMenuOutside))
 
 const facePreviewRing = computed(() => ({
     scanning: 'ring-blue-400 animate-pulse',
@@ -419,19 +445,57 @@ onBeforeUnmount(() => {
 
                         <CustomerIdCardScanner class="absolute right-1 top-1/2 -translate-y-1/2 !h-8 !w-8" @read="onIdentityCardScanned" @search="keyword = $event; onSearchInput()" />
 
-                        <!-- Bật/tắt nhận diện khuôn mặt (chỉ hiện khi chủ cửa hàng đã bật tính năng trong Cài đặt) -->
-                        <button
-                            v-if="faceFeatureOn"
-                            type="button"
-                            role="switch"
-                            :aria-checked="faceActive"
-                            :title="faceActive ? 'Tắt nhận diện khách bằng camera' : 'Bật nhận diện khách bằng camera'"
-                            class="absolute right-10 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg border transition"
-                            :class="faceActive ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700' : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'"
-                            @click="toggleFace"
-                        >
-                            <ScanFace class="h-4 w-4" />
-                        </button>
+                        <!-- Icon camera: bấm để chọn camera nhận diện (hoặc bật/tắt nếu chỉ có camera máy). Chỉ hiện khi chủ cửa hàng đã bật tính năng trong Cài đặt -->
+                        <div v-if="faceFeatureOn" ref="faceMenuRef" class="absolute right-10 top-1/2 -translate-y-1/2">
+                            <button
+                                type="button"
+                                :aria-haspopup="faceHasSourceChoice ? 'menu' : undefined"
+                                :aria-expanded="faceHasSourceChoice ? faceMenuOpen : undefined"
+                                :aria-checked="faceHasSourceChoice ? undefined : faceActive"
+                                :role="faceHasSourceChoice ? undefined : 'switch'"
+                                :title="faceHasSourceChoice ? 'Chọn camera nhận diện khách' : (faceActive ? 'Tắt nhận diện khách bằng camera' : 'Bật nhận diện khách bằng camera')"
+                                class="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition"
+                                :class="faceActive ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700' : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'"
+                                @click="onFaceIconClick"
+                            >
+                                <ScanFace class="h-4 w-4" />
+                            </button>
+
+                            <div
+                                v-if="faceMenuOpen"
+                                role="menu"
+                                class="absolute right-0 top-full z-[60] mt-1 w-72 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 text-left shadow-xl"
+                            >
+                                <div class="px-2.5 pb-1 pt-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">Camera nhận diện khách</div>
+                                <button
+                                    v-for="source in faceSources"
+                                    :key="source.id"
+                                    type="button"
+                                    role="menuitemradio"
+                                    :aria-checked="faceActive && faceSourceId === source.id"
+                                    class="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-50"
+                                    :class="faceActive && faceSourceId === source.id ? 'bg-blue-50' : ''"
+                                    @click="chooseFaceSource(source.id)"
+                                >
+                                    <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full" :class="source.kind === 'local' ? 'bg-slate-300' : (source.ok ? 'bg-emerald-500' : 'bg-rose-500')"></span>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block truncate text-sm font-semibold text-slate-800">{{ source.name }}</span>
+                                        <span v-if="source.kind === 'camera'" class="block truncate text-[11px]" :class="source.ok ? 'text-emerald-600' : 'text-rose-600'">{{ source.ok ? 'Đang hoạt động' : source.message }}</span>
+                                        <span v-else class="block text-[11px] text-slate-500">Chỉ bật khi bạn chọn mục này</span>
+                                    </span>
+                                    <Check v-if="faceActive && faceSourceId === source.id" class="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                                </button>
+                                <button
+                                    v-if="faceActive"
+                                    type="button"
+                                    role="menuitem"
+                                    class="mt-1 flex w-full items-center gap-2 border-t border-slate-100 px-2.5 py-2 text-left text-sm font-semibold text-rose-600 transition hover:bg-rose-50"
+                                    @click="turnOffFace"
+                                >
+                                    <Power class="h-4 w-4" /> Tắt nhận diện
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -456,7 +520,7 @@ onBeforeUnmount(() => {
                         >
                             <div class="flex items-center justify-between gap-2">
                                 <span class="min-w-0 truncate text-sm font-semibold text-slate-900">
-                                    {{ customer.full_name }}
+                                    <SearchHighlight :text="customer.full_name" :keyword="keyword" />
                                 </span>
                                 <span
                                     v-if="Number(customer.debt_balance || 0) > 0"
@@ -466,7 +530,7 @@ onBeforeUnmount(() => {
                                 </span>
                             </div>
                             <div class="mt-0.5 text-xs text-slate-500">
-                                {{ customer.phone }}
+                                <SearchHighlight :text="customer.phone" :keyword="keyword" />
                             </div>
                         </button>
                     </div>

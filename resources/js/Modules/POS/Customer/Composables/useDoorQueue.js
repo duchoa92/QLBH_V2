@@ -19,7 +19,7 @@ const RECOVER_AFTER = 2 // số lần liên tiếp báo ổn lại thì quay v�
 
 const readEnabled = (key) => { try { return localStorage.getItem(key) !== '0' } catch { return true } }
 
-export const useDoorQueue = ({ paused = () => false, onConfirm = () => {}, currentCustomerId = () => null, storageKey = DEFAULT_KEY } = {}) => {
+export const useDoorQueue = ({ paused = () => false, onConfirm = () => {}, currentCustomerId = () => null, storageKey = DEFAULT_KEY, cameraId = () => '' } = {}) => {
     const page = usePage()
     const featureOn = computed(() => !!page.props.settings?.face_recognition_enabled && page.props.settings?.face_pos_enabled !== false && !!page.props.settings?.face_door_camera_enabled)
     const enabled = ref(readEnabled(storageKey))
@@ -29,6 +29,7 @@ export const useDoorQueue = ({ paused = () => false, onConfirm = () => {}, curre
     const workerOnline = ref(true)
     const cameraOk = ref(true)
     const sourceHash = ref('')
+    const cameras = ref([]) // camera nhận diện đã cấu hình + trạng thái từng camera (máy chủ trả về)
     const requestFailed = ref(false)
     const unavailable = ref(false) // camera cửa không dùng được (worker không chạy / camera lỗi), có độ trễ để khỏi nhấp nháy
     let badStreak = 0
@@ -94,10 +95,14 @@ export const useDoorQueue = ({ paused = () => false, onConfirm = () => {}, curre
         if (busy || document.hidden) return
         busy = true
         try {
-            const { data } = await api.get('/api/customers/visits/present')
+            const selectedId = cameraId()
+            const { data } = await api.get('/api/customers/visits/present', { params: selectedId ? { camera: selectedId } : {} })
             present.value = Array.isArray(data?.visits) ? data.visits : []
             workerOnline.value = !!data?.worker_online
-            cameraOk.value = data?.camera_ok !== false
+            cameras.value = Array.isArray(data?.cameras) ? data.cameras : []
+            // Có chọn camera cụ thể thì chỉ xét trạng thái đúng camera đó, không xét camera khác.
+            const chosen = selectedId ? cameras.value.find(camera => camera.id === selectedId) : null
+            cameraOk.value = chosen ? !!chosen.receiving : data?.camera_ok !== false
             sourceHash.value = String(data?.source_hash || '')
             requestFailed.value = false
             // Chỉ tính khi máy chủ trả lời được: mất kết nối tới máy chủ thì camera máy cũng không nhận diện được.
@@ -183,6 +188,7 @@ export const useDoorQueue = ({ paused = () => false, onConfirm = () => {}, curre
         switching: ref(false),
         tone,
         sourceHash,
+        cameras,
         suggestions,
         queue,
         liveFaces: ref([]),

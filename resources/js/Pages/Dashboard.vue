@@ -4,7 +4,6 @@ import { onLiveChange } from '@/Services/liveSync'
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { Link } from '@inertiajs/vue3'
 import AdminLayout from '@/Layouts/AdminLayout.vue'
-import { dashboardNoticeState } from '@/Stores/noticeBanner'
 
 // Icons
 import {
@@ -170,15 +169,8 @@ const notices = computed(() => {
 const taxBarClass = computed(() => props.taxRevenueAlert?.state === 'exceeded' ? 'bg-rose-500' : props.taxRevenueAlert?.state === 'near' ? 'bg-amber-500' : 'bg-blue-500')
 const taxTextClass = computed(() => props.taxRevenueAlert?.state === 'exceeded' ? 'text-rose-600' : props.taxRevenueAlert?.state === 'near' ? 'text-amber-600' : 'text-slate-500')
 
-// Banner gộp chung nằm ở layout (NoticeBanner.vue): trang này chỉ đẩy các thông báo của Tổng quan vào đó.
-const LEVEL_BY_TONE = { rose: 'danger', amber: 'warning' }
-watch(notices, (list) => {
-    dashboardNoticeState.items = list.map(item => ({
-        key: item.key, kind: item.kind, level: LEVEL_BY_TONE[item.tone] || 'info', label: item.label,
-        title: item.title, detail: item.detail, badge: item.badge, url: item.url, cta: item.cta,
-    }))
-}, { immediate: true })
-onBeforeUnmount(() => { dashboardNoticeState.items = [] })
+// Banner gộp chung nằm ở layout (NoticeBanner.vue) và tự lấy thông báo từ page.props.noticeFeed nên hiện ở mọi trang.
+
 
 /*
 |--------------------------------------------------------------------------

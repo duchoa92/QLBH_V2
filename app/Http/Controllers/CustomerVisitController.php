@@ -254,13 +254,17 @@ class CustomerVisitController extends Controller
      * Ai đang đứng ở cửa (camera cửa/worker ghi lượt liên tục): lượt có nhịp trong ít giây gần nhất và chưa quầy nào phục vụ.
      * POS gọi định kỳ thay vì tự mở camera. Không cần camera hay trình duyệt nào khác đang mở.
      */
-    public function present(): JsonResponse
+    public function present(Request $request): JsonResponse
     {
         $since = now()->subSeconds((int) config('door_camera.present_seconds', 20));
+        // POS chọn một camera nhận diện: chỉ lấy lượt khách của camera đó (lượt cũ chưa ghi camera vẫn hiện).
+        $cameraId = (string) $request->query('camera', '');
+        $cameraId = preg_match('/^[a-z][a-z0-9_-]{1,63}$/', $cameraId) === 1 ? $cameraId : '';
 
         $visits = CustomerVisit::query()
             ->where('last_seen_at', '>=', $since)
             ->whereNull('served_at')
+            ->when($cameraId !== '', fn ($query) => $query->where(fn ($q) => $q->where('camera_id', $cameraId)->orWhereNull('camera_id')))
             ->with('customer:id,full_name,phone,cccd,debt_balance')
             ->orderBy('first_seen_at')
             ->limit(12)
@@ -281,6 +285,13 @@ class CustomerVisitController extends Controller
             'worker_online' => $status['online'],
             'camera_ok' => $status['camera_ok'],
             'source_hash' => $status['source_hash'],
+            // Danh sách camera nhận diện đã cấu hình + trạng thái từng camera để POS cho nhân viên chọn.
+            'cameras' => array_map(static fn (array $camera): array => [
+                'id' => $camera['id'],
+                'name' => $camera['name'],
+                'receiving' => (bool) ($camera['receiving'] ?? false),
+                'message' => $camera['message'] ?? null,
+            ], $status['configured_cameras'] ?? []),
         ]);
     }
 

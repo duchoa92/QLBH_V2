@@ -1,9 +1,9 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Link } from '@inertiajs/vue3'
-import { AlertCircle, BellRing, ChevronLeft, ChevronRight, ChevronUp, Wrench } from 'lucide-vue-next'
+import { AlertCircle, BellRing, ChevronLeft, ChevronRight, EyeOff, Wrench, X } from 'lucide-vue-next'
 import { useSystemAlerts } from '@/Composables/useSystemAlerts'
-import { dashboardNoticeState, setNoticeBannerCollapsed, useNoticeBannerCollapsed } from '@/Stores/noticeBanner'
+import { hiddenNoticeKeys, hideNotice, setNoticeBannerCollapsed, useNoticeBannerCollapsed, useNoticeFeedItems } from '@/Stores/noticeBanner'
 
 // Một banner duy nhất: cảnh báo hệ thống + thông báo ở Tổng quan, tự chạy luân phiên, mức khẩn lên trước.
 const RANK = { danger: 0, warning: 1, info: 2 }
@@ -15,14 +15,16 @@ const TONES = {
 
 const systemAlerts = useSystemAlerts()
 const collapsed = useNoticeBannerCollapsed()
+const feedItems = useNoticeFeedItems()
 
 const items = computed(() => {
     const fromSystem = systemAlerts.value.map(alert => ({
         key: alert.id, kind: 'alert', level: alert.level, label: 'Cảnh báo hệ thống',
         title: alert.title, detail: alert.summary, badge: TONES[alert.level].label, url: alert.url, cta: alert.action_label,
     }))
-    const fromPage = dashboardNoticeState.items.map(item => ({ ...item, level: item.level || 'info' }))
+    const fromPage = feedItems.value.map(item => ({ ...item, level: item.level || 'info' }))
     return [...fromSystem, ...fromPage]
+        .filter(item => !hiddenNoticeKeys.value.has(item.key))
         .map((item, index) => ({ item, index }))
         .sort((a, b) => RANK[a.item.level] - RANK[b.item.level] || a.index - b.index)
         .map(({ item }) => item)
@@ -77,11 +79,18 @@ onBeforeUnmount(() => clearInterval(timer))
                     </Link>
                     <button
                         type="button"
-                        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/20 text-white transition hover:bg-white/30"
-                        title="Thu gọn vào quả chuông thông báo"
-                        aria-label="Thu gọn vào quả chuông thông báo"
+                        class="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl bg-white/20 px-2.5 text-xs font-bold text-white transition hover:bg-white/30"
+                        title="Ẩn thông báo này (đến hết hôm nay)"
+                        aria-label="Ẩn thông báo này"
+                        @click="hideNotice(current.key)"
+                    ><EyeOff :size="15" /><span class="hidden sm:inline">Ẩn</span></button>
+                    <button
+                        type="button"
+                        class="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl bg-white/20 px-2.5 text-xs font-bold text-white transition hover:bg-white/30"
+                        title="Tắt toàn bộ banner (vẫn xem được trong quả chuông)"
+                        aria-label="Tắt toàn bộ banner thông báo"
                         @click="setNoticeBannerCollapsed(true)"
-                    ><ChevronUp :size="18" /></button>
+                    ><X :size="15" /><span class="hidden sm:inline">Tắt</span></button>
                 </div>
             </div>
         </Transition>

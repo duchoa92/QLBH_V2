@@ -574,7 +574,7 @@ const highlightedSearchSegments = (value) => {
                                     >
                                         <mark
                                             v-if="segment.match"
-                                            class="rounded bg-amber-200 px-0.5 font-bold text-amber-950"
+                                            class="search-mark"
                                         >{{ segment.text }}</mark>
                                         <span v-else>{{ segment.text }}</span>
                                     </template>
@@ -596,7 +596,7 @@ const highlightedSearchSegments = (value) => {
                                         >
                                             <mark
                                                 v-if="segment.match"
-                                                class="rounded bg-amber-200 px-0.5 font-bold text-amber-950"
+                                                class="search-mark"
                                             >{{ segment.text }}</mark>
                                             <span v-else>{{ segment.text }}</span>
                                         </template>
@@ -617,7 +617,7 @@ const highlightedSearchSegments = (value) => {
                                     >
                                         <mark
                                             v-if="segment.match"
-                                            class="rounded bg-amber-200 px-0.5 font-bold text-amber-950"
+                                            class="search-mark"
                                         >{{ segment.text }}</mark>
                                         <span v-else>{{ segment.text }}</span>
                                     </template>
@@ -625,7 +625,7 @@ const highlightedSearchSegments = (value) => {
                                 <div class="mt-0.5 flex items-center gap-1 text-[10px] font-medium text-slate-400">
                                     <Phone class="h-3 w-3" />
                                     <template v-for="(segment, segmentIndex) in highlightedSearchSegments(getCustomerPhone(sale))" :key="segmentIndex">
-                                        <mark v-if="segment.match" class="rounded bg-amber-200 px-0.5 font-bold text-amber-950">{{ segment.text }}</mark>
+                                        <mark v-if="segment.match" class="search-mark">{{ segment.text }}</mark>
                                         <span v-else>{{ segment.text }}</span>
                                     </template>
                                 </div>
@@ -644,7 +644,7 @@ const highlightedSearchSegments = (value) => {
                                     >
                                         <mark
                                             v-if="segment.match"
-                                            class="rounded bg-amber-200 px-0.5 font-bold text-amber-950"
+                                            class="search-mark"
                                         >{{ segment.text }}</mark>
                                         <span v-else>{{ segment.text }}</span>
                                     </template>
@@ -746,7 +746,7 @@ const highlightedSearchSegments = (value) => {
                         <div class="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2">
                             <div class="text-sm font-bold text-slate-900">
                                 <template v-for="(segment, segmentIndex) in highlightedSearchSegments(`#${sale.code || ''}`)" :key="segmentIndex">
-                                    <mark v-if="segment.match" class="rounded bg-amber-200 px-0.5 font-bold text-amber-950">{{ segment.text }}</mark>
+                                    <mark v-if="segment.match" class="search-mark">{{ segment.text }}</mark>
                                     <span v-else>{{ segment.text }}</span>
                                 </template>
                             </div>
@@ -759,7 +759,7 @@ const highlightedSearchSegments = (value) => {
                             <div class="min-w-0">
                                 <div class="truncate text-sm font-bold text-slate-800">
                                     <template v-for="(segment, segmentIndex) in highlightedSearchSegments(getCustomerName(sale))" :key="segmentIndex">
-                                        <mark v-if="segment.match" class="rounded bg-amber-200 px-0.5 font-bold text-amber-950">{{ segment.text }}</mark>
+                                        <mark v-if="segment.match" class="search-mark">{{ segment.text }}</mark>
                                         <span v-else>{{ segment.text }}</span>
                                     </template>
                                 </div>
@@ -775,7 +775,7 @@ const highlightedSearchSegments = (value) => {
                             <div v-for="match in saleSearchMatches(sale)" :key="`mobile-${match.label}-${match.text}`" class="truncate">
                                 {{ match.label }}:
                                 <template v-for="(segment, segmentIndex) in highlightedSearchSegments(match.text)" :key="segmentIndex">
-                                    <mark v-if="segment.match" class="rounded bg-amber-200 px-0.5 font-bold text-amber-950">{{ segment.text }}</mark>
+                                    <mark v-if="segment.match" class="search-mark">{{ segment.text }}</mark>
                                     <span v-else>{{ segment.text }}</span>
                                 </template>
                             </div>

@@ -1227,8 +1227,9 @@ const submit = async () => {
                 };
             }
             toast.success('Đã cập nhật thông tin phiếu');
-            step.value = 'repair';
             emit('updated');
+            // Sửa thông tin phiếu xong thì tự đóng modal (chỉ phiếu tạo mới mới đi tiếp sang bước sửa chữa).
+            closeRepairModal();
             return;
         }
 

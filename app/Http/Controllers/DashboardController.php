@@ -417,37 +417,6 @@ class DashboardController extends Controller
      */
     private function todos(): array
     {
-        $user = auth()->user();
-        $todos = [];
-
-        if ($user?->can('repairs.view')) {
-            $counts = Repair::query()
-                ->whereIn('status', ['pending', 'repairing', 'done'])
-                ->selectRaw('status, COUNT(*) as total')
-                ->groupBy('status')
-                ->pluck('total', 'status');
-
-            $definitions = [
-                'pending' => ['Đơn sửa đang chờ sửa', 'phiếu mới tiếp nhận, chưa bắt đầu sửa', 'amber'],
-                'repairing' => ['Đơn đang sửa', 'phiếu đang được xử lý', 'blue'],
-                'done' => ['Đơn đã sửa xong, chờ trả khách', 'phiếu hoàn tất, cần liên hệ khách đến lấy', 'emerald'],
-            ];
-
-            foreach ($definitions as $status => [$title, $hint, $tone]) {
-                $count = (int) ($counts[$status] ?? 0);
-                if ($count > 0) {
-                    $todos[] = [
-                        'key' => "repair-{$status}",
-                        'title' => $title,
-                        'hint' => $hint,
-                        'count' => $count,
-                        'tone' => $tone,
-                        'url' => "/repairs?status={$status}",
-                    ];
-                }
-            }
-        }
-
-        return $todos;
+        return \App\Support\NoticeFeed::todos();
     }
 }

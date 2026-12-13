@@ -62,6 +62,9 @@ class HandleInertiaRequests extends Middleware
                 // Hệ điều hành của máy chủ ('windows' | 'linux'): để hiện đúng cách khắc phục theo từng hệ điều hành.
                 'serverOs' => PHP_OS_FAMILY === 'Windows' ? 'windows' : 'linux',
 
+                // Thông báo cho banner/chuông ở MỌI trang (nhắc chi phí, việc cần làm, ngưỡng doanh thu).
+                'noticeFeed' => fn () => $isSetupRequest || ! $request->user() ? null : \App\Support\NoticeFeed::forCurrentUser(),
+
                 // Cảnh báo ổ đĩa: chỉ gửi cho người có quyền quản lý sao lưu và chỉ khi có vấn đề.
                 'diskHealth' => fn () => $this->diskHealthFor($request, $isSetupRequest),
 

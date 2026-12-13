@@ -29,6 +29,7 @@ import CustomerFormModal from '@/Pages/Customers/CustomerFormModal.vue'
 import CustomerIdCardScanner from '@/Components/CustomerIdCardScanner.vue'
 import api from '@/Services/api'
 import { toast } from 'vue-sonner'
+import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
 
 
 /*
@@ -543,8 +544,8 @@ const handleCustomerOutsideClick = event => {
                     <CustomerIdCardScanner class="absolute right-1 top-1/2 z-10 -translate-y-1/2 !h-8 !w-8" @read="onCustomerIdCardRead" @search="customerKeyword = $event" />
                     <div v-if="customerResults.length" class="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-auto rounded-xl border border-slate-200 bg-white shadow-xl">
                         <button v-for="customer in customerResults" :key="customer.id" type="button" class="flex w-full items-center gap-2 overflow-hidden border-b border-slate-100 px-3 py-2 text-left last:border-0 hover:bg-blue-50" @mousedown.prevent="selectCustomer(customer)">
-                            <span class="truncate text-sm font-semibold text-slate-900">{{ customer.full_name }}</span>
-                            <span class="shrink-0 text-xs text-slate-500">{{ customer.phone || 'Chưa có SĐT' }}</span>
+                            <span class="truncate text-sm font-semibold text-slate-900"><SearchHighlight :text="customer.full_name" :keyword="customerKeyword" /></span>
+                            <span class="shrink-0 text-xs text-slate-500"><SearchHighlight :text="customer.phone || 'Chưa có SĐT'" :keyword="customerKeyword" /></span>
                             <span v-if="Number(customer.debt_balance) !== 0" class="shrink-0 text-xs font-bold text-rose-700">(Nợ {{ money(customer.debt_balance) }})</span>
                         </button>
                     </div>
@@ -642,7 +643,7 @@ const handleCustomerOutsideClick = event => {
                                     text-slate-900
                                 "
                             >
-                                {{ supplier.name }}
+                                <SearchHighlight :text="supplier.name" :keyword="keyword" />
                             </div>
 
 
@@ -661,7 +662,7 @@ const handleCustomerOutsideClick = event => {
                                 <span
                                     v-if="supplier.code"
                                 >
-                                    {{ supplier.code }}
+                                    <SearchHighlight :text="supplier.code" :keyword="keyword" />
                                 </span>
 
                                 <span

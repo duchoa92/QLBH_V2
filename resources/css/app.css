@@ -727,3 +727,36 @@ summary,
 
 /* ---- Điện thoại / máy tính bảng: thanh tìm kiếm + nút của bảng trượt theo trang ---- */
 @media (max-width: 1023px) { .app-sticky-toolbar { position: static !important; } }
+
+
+/* ---- Bôi vàng kết quả tìm kiếm / gợi ý (dùng chung, tự đổi màu theo giao diện) ---- */
+mark.search-mark,
+.search-mark {
+    background-color: var(--ui-mark-bg, #fde047);
+    color: var(--ui-mark-fg, #1e293b);
+    font-weight: 700;
+    border-radius: 3px;
+    padding: 0 2px;
+    box-shadow: 0 0 0 1px var(--ui-mark-ring, rgba(161, 98, 7, 0.45));
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
+
+/* Nền cha màu vàng/cam/hổ phách (dòng được chọn, badge...) -> viền đậm để chữ bôi vàng không bị chìm */
+[class*="bg-amber"] .search-mark,
+[class*="bg-yellow"] .search-mark,
+[class*="bg-orange"] .search-mark,
+.search-mark-contrast .search-mark {
+    background-color: var(--ui-mark-bg-contrast, #ffe600);
+    box-shadow: 0 0 0 2px var(--ui-mark-ring-contrast, #78350f);
+}
+
+/* Nền cha tối (sidebar, thẻ tối) -> giữ nền vàng sáng, chữ đen */
+[class*="bg-slate-8"] .search-mark,
+[class*="bg-slate-9"] .search-mark,
+[class*="bg-gray-9"] .search-mark,
+[class*="bg-zinc-9"] .search-mark {
+    background-color: #facc15;
+    color: #0f172a;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
+}

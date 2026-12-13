@@ -20,6 +20,7 @@ import { formatNumber, formatDate, escapeHtml } from '@/utils/format'
 import BaseModal from '@/Components/UI/BaseModal.vue'
 import PrintPreviewModal from '@/Components/PrintPreviewModal.vue'
 import FloatingInput from '@/Components/UI/FloatingInput.vue'
+import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
 import { imageUrl } from '@/utils/imageUrl'
 
 import SupplierSection from './SupplierSection.vue'
@@ -524,11 +525,17 @@ const unitLabel = (unit, fallback = 'Cái') => {
     return unit?.short_name || unit?.name || fallback
 }
 
-const formErrorMessages = computed(() =>
-    Object.values(form.errors || {})
-        .flat()
+// Gộp lỗi từ form.errors và lỗi hành động, loại trùng để chỉ hiện 1 thông báo.
+const formErrorMessages = computed(() => {
+    const messages = [
+        ...Object.values(form.errors || {}).flat(),
+        paymentActionError.value,
+    ]
+        .map(message => String(message || '').trim())
         .filter(Boolean)
-)
+
+    return [...new Set(messages)]
+})
 
 const printPreviewHtml = ref('')
 const defaultContractContent = 'Bên bán cam kết điện thoại ghi trong hợp đồng này thuộc quyền sở hữu hợp pháp của mình hoặc mình được chủ sở hữu ủy quyền hợp pháp để bán; điện thoại không do trộm cắp, cướp giật, lừa đảo, chiếm đoạt hoặc vi phạm pháp luật mà có. Bên bán chịu trách nhiệm trước pháp luật nếu cam kết này không đúng.'
@@ -1385,6 +1392,7 @@ const confirm = (payment = {}) => {
 
             <div
                 v-if="formErrorMessages.length"
+                role="alert"
                 class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
             >
                 <div
@@ -1395,7 +1403,6 @@ const confirm = (payment = {}) => {
                     {{ message }}
                 </div>
             </div>
-            <div v-if="paymentActionError" role="alert" class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{{ paymentActionError }}</div>
 
             <!-- TÌM SẢN PHẨM -->
             <div :class="['relative transition-[z-index]', showResults ? 'z-50' : 'z-0']">
@@ -1442,10 +1449,10 @@ const confirm = (payment = {}) => {
                                     <Package v-else class="h-5 w-5 text-slate-400" />
                                 </div>
                                 <div class="min-w-0 flex-1">
-                                    <div class="truncate text-sm font-semibold text-slate-900">{{ product.name }}</div>
-                                    <div class="mt-0.5 flex gap-3 text-xs text-slate-500">
-                                        <span>SKU: {{ product.sku || '—' }}</span>
-                                        <span v-if="product.model">Model: {{ product.model }}</span>
+                                    <div class="truncate text-sm font-semibold text-slate-900" :title="product.name"><SearchHighlight :text="product.name" :keyword="keyword" /></div>
+                                    <div class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500">
+                                        <span class="truncate">SKU: <SearchHighlight :text="product.sku || '—'" :keyword="keyword" /></span>
+                                        <span v-if="product.model" class="max-w-full truncate">Model: <SearchHighlight :text="product.model" :keyword="keyword" /></span>
                                         <span>Tồn: {{ product.stock ?? 0 }}</span>
                                     </div>
                                 </div>
@@ -1508,7 +1515,7 @@ const confirm = (payment = {}) => {
                         <div class="flex items-start gap-2.5">
                             <Package class="mt-0.5 h-5 w-5 shrink-0 text-blue-600" />
                             <div class="min-w-0 flex-1">
-                                <div class="break-words text-sm font-semibold leading-5 text-slate-900">{{ item.name }}</div>
+                                <div class="truncate text-sm font-semibold leading-5 text-slate-900" :title="item.name">{{ item.name }}</div>
                                 <div v-if="item.model" class="text-xs text-slate-500">Model: {{ item.model }}</div>
                                 <div class="mt-1 flex flex-wrap gap-1.5">
                                     <span v-if="item.type === 'variant' || item.type === 'imei_variant'" class="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">{{ variantCount(item) }} biến thể</span>
@@ -1603,7 +1610,7 @@ const confirm = (payment = {}) => {
                                 class="hover:bg-slate-50/50"
                             >
                                 <td
-                                    class="px-4 py-3"
+                                    class="max-w-[220px] px-4 py-3 md:max-w-[320px] lg:max-w-[420px]"
                                 >
                                     <div
                                         class="flex min-w-0 items-center gap-2.5"
@@ -1617,6 +1624,7 @@ const confirm = (payment = {}) => {
                                         >
                                             <div
                                                 class="truncate font-semibold text-slate-900"
+                                                :title="item.name"
                                             >
                                                 {{
                                                     item.name

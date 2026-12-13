@@ -96,6 +96,7 @@ class SettingController extends Controller
                 'work_shift_opening_count_enabled' => filter_var(setting('work_shift_opening_count_enabled', true), FILTER_VALIDATE_BOOLEAN),
                 'work_shift_auto_open_enabled' => filter_var(setting('work_shift_auto_open_enabled', true), FILTER_VALIDATE_BOOLEAN),
                 'customer_points_enabled' => filter_var(setting('customer_points_enabled', true), FILTER_VALIDATE_BOOLEAN),
+                'customer_points_repair_enabled' => filter_var(setting('customer_points_repair_enabled', false), FILTER_VALIDATE_BOOLEAN),
                 'face_recognition_enabled' => filter_var(setting('face_recognition_enabled', false), FILTER_VALIDATE_BOOLEAN),
                 'face_pos_enabled' => filter_var(setting('face_pos_enabled', true), FILTER_VALIDATE_BOOLEAN),
                 'face_notify_modal_enabled' => filter_var(setting('face_notify_modal_enabled', false), FILTER_VALIDATE_BOOLEAN),
@@ -182,6 +183,7 @@ class SettingController extends Controller
             'work_shift_opening_count_enabled' => ['sometimes', 'boolean'],
             'work_shift_auto_open_enabled' => ['sometimes', 'boolean'],
             'customer_points_enabled' => ['sometimes', 'boolean'],
+            'customer_points_repair_enabled' => ['sometimes', 'boolean'],
             'face_recognition_enabled' => ['sometimes', 'boolean'],
             'face_pos_enabled' => ['sometimes', 'boolean'],
             'face_notify_modal_enabled' => ['sometimes', 'boolean'],
@@ -308,6 +310,7 @@ class SettingController extends Controller
 
         $pointRuleKeys = [
             'customer_points_enabled',
+            'customer_points_repair_enabled',
             'customer_points_amount_per_point',
             'customer_points_basis',
             'customer_points_debt_enabled',
@@ -316,6 +319,7 @@ class SettingController extends Controller
         ];
         $pointRuleDefaults = [
             'customer_points_enabled' => true,
+            'customer_points_repair_enabled' => false,
             'customer_points_amount_per_point' => 10000,
             'customer_points_basis' => 'revenue',
             'customer_points_debt_enabled' => true,
@@ -405,7 +409,8 @@ class SettingController extends Controller
         );
         $recalculatedSales = null;
         if ($pointRulesChanged) {
-            $recalculatedSales = app(\App\Services\CustomerPointService::class)->recalculateAllSales();
+            $pointService = app(\App\Services\CustomerPointService::class);
+            $recalculatedSales = $pointService->recalculateAllSales() + $pointService->recalculateAllRepairs();
         }
 
         $cameraApplied = ! $cameraChanged || $this->applyDoorCameraConfiguration();

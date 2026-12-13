@@ -78,7 +78,7 @@ class StockImportService
             ->lockForUpdate()
             ->get();
         if ($batches->contains(fn (ProductStockBatch $batch) => (int) $batch->remaining_quantity !== (int) $batch->initial_quantity)) {
-            throw ValidationException::withMessages(['import' => 'Không thể sửa phiếu vì một phần hàng trong lô đã được bán.']);
+            throw ValidationException::withMessages(['import' => 'Không thể sửa phiếu vì một phần hàng trong lô đã được bán. Hãy tạo đơn mới.']);
         }
 
         $histories = ProductImeiHistory::query()

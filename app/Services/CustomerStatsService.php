@@ -17,15 +17,19 @@ class CustomerStatsService
     {
         foreach (array_unique(array_filter(array_map('intval', $customerIds))) as $customerId) {
             $sales = Sale::query()->where('customer_id', $customerId)->where('status', 'completed');
-            $repairSpent = (float) Repair::query()
+            // Phiếu sửa đã hoàn tất/trả máy cũng tính là một đơn của khách.
+            $repairs = Repair::query()
                 ->where('customer_id', $customerId)
-                ->whereIn('status', ['done', 'returned'])
-                ->sum(DB::raw('COALESCE(final_cost, estimated_cost, 0)'));
+                ->whereIn('status', ['done', 'returned']);
+            $repairSpent = (float) (clone $repairs)->sum(DB::raw('COALESCE(final_cost, estimated_cost, 0)'));
+            $lastSale = (clone $sales)->max('created_at');
+            $lastRepair = (clone $repairs)->max('updated_at');
+            $lastOrderAt = collect([$lastSale, $lastRepair])->filter()->max();
 
             Customer::withTrashed()->whereKey($customerId)->update([
-                'total_orders' => (clone $sales)->count(),
+                'total_orders' => (clone $sales)->count() + (clone $repairs)->count(),
                 'total_spent' => (float) (clone $sales)->sum('grand_total') + $repairSpent,
-                'last_order_at' => (clone $sales)->max('created_at'),
+                'last_order_at' => $lastOrderAt,
             ]);
         }
     }

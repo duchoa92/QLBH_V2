@@ -7,7 +7,7 @@ import { Bell, Trash2, CheckCheck, ChevronRight, ChevronDown, ExternalLink, Aler
 import BaseModal from '@/Components/UI/BaseModal.vue'
 import { onLiveChange } from '@/Services/liveSync'
 import { useSystemAlerts } from '@/Composables/useSystemAlerts'
-import { dashboardNoticeState, setNoticeBannerCollapsed, useNoticeBannerCollapsed } from '@/Stores/noticeBanner'
+import { hiddenNoticeCount, restoreHiddenNotices, setNoticeBannerCollapsed, useNoticeBannerCollapsed, useNoticeFeedItems } from '@/Stores/noticeBanner'
 
 const isOpen = ref(false)
 const filterMenuOpen = ref(false)
@@ -48,7 +48,8 @@ const toggleDropdown = () => {
 // Cảnh báo hệ thống đang xảy ra (ổ đĩa, lịch chạy nền, mạng): luôn nằm trong chuông cho tới khi được xử lý.
 const systemAlerts = useSystemAlerts()
 const bannerCollapsed = useNoticeBannerCollapsed()
-const bannerHasItems = computed(() => systemAlerts.value.length + dashboardNoticeState.items.length > 0)
+const feedItems = useNoticeFeedItems()
+const bannerHasItems = computed(() => systemAlerts.value.length + feedItems.value.length > 0)
 const notifications = computed(() => [
     ...systemAlerts.value.map(alert => ({ ...alert, live: true, read: false, time: 'Đang xảy ra' })),
     ...storedNotifications.value,
@@ -115,6 +116,7 @@ const openNotificationTarget = () => {
 
 const showBannerAgain = () => {
     isOpen.value = false
+    restoreHiddenNotices()
     setNoticeBannerCollapsed(false)
 }
 
@@ -307,12 +309,12 @@ onBeforeUnmount(() => {
 
             <!-- Banner đã thu gọn: cho phép hiện lại -->
             <button
-                v-if="bannerCollapsed && bannerHasItems"
+                v-if="(bannerCollapsed && bannerHasItems) || hiddenNoticeCount > 0"
                 type="button"
                 class="mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
                 @click="showBannerAgain"
             >
-                <ChevronDown :size="14" />Hiện lại thanh thông báo
+                <ChevronDown :size="14" />Hiện lại thanh thông báo{{ hiddenNoticeCount ? ` (${hiddenNoticeCount} đã ẩn)` : '' }}
             </button>
         </div>
 

@@ -1,4 +1,5 @@
 <script setup>
+import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { usePage } from '@inertiajs/vue3'
 import { useProductSearch } from '@/Modules/POS/Product/Composables/useProductSearch'
@@ -678,7 +679,7 @@ const selectedSortLabel = computed(() => SORT_OPTIONS.find(option => option.valu
                             :class="getDisplayStock(product) > 0 ? 'text-slate-800 group-hover:text-blue-600' : 'text-slate-400'"
                             :title="product.name"
                         >
-                            {{ product.name }}
+                            <SearchHighlight :text="product.name" :keyword="keyword" />
                         </div>
                         <div v-if="compatMatches(product)" class="mt-1 truncate text-[10px] font-semibold text-amber-600 sm:text-[11px]" :title="product.search_keywords">Hợp: {{ compatMatches(product) }}</div>
 

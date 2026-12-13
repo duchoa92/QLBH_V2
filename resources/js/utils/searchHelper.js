@@ -61,5 +61,5 @@ export const highlightText = (text, searchInput) => {
     const regex = new RegExp(`(${patterns.join('|')})`, 'gi')
 
     // Thay thế trực tiếp từ trùng khớp bằng thẻ mark
-    return String(text).replace(regex, '<mark class="bg-yellow-200 text-yellow-900 font-bold rounded px-0.5">$1</mark>')
+    return String(text).replace(regex, '<mark class="search-mark">$1</mark>')
 }

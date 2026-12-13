@@ -21,8 +21,20 @@ class Repair extends Model
             $repair->customer_id,
             $repair->getOriginal('customer_id'),
         );
+        // Điểm thưởng của phiếu sửa phụ thuộc cài đặt "Tích điểm cho đơn sửa"; lỗi tích điểm không được làm hỏng việc lưu phiếu.
+        $points = function (Repair $repair): void {
+            try {
+                \Illuminate\Support\Facades\DB::transaction(fn () => app(\App\Services\CustomerPointService::class)->syncRepair($repair));
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        };
         static::saved($sync);
+        static::saved($points);
         static::deleted($sync);
+        static::deleted($points);
+        static::restored($sync);
+        static::restored($points);
     }
 
     /** @var array<int, string> */

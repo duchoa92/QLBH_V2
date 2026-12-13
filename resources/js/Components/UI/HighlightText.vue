@@ -50,5 +50,5 @@ const segments = computed(() => {
 </script>
 
 <template>
-    <template v-for="(segment, index) in segments" :key="index"><mark v-if="segment.match" class="rounded bg-amber-200 px-0.5 font-bold text-amber-950">{{ segment.text }}</mark><template v-else>{{ segment.text }}</template></template>
+    <template v-for="(segment, index) in segments" :key="index"><mark v-if="segment.match" class="search-mark">{{ segment.text }}</mark><template v-else>{{ segment.text }}</template></template>
 </template>

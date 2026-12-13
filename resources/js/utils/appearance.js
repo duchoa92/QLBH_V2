@@ -131,6 +131,40 @@ export const paletteFromHex = (hex) => {
     return palette
 }
 
+
+/* ------------------------------------------------------------------ màu bôi vàng tự thích ứng */
+const hexHue = (hex) => {
+    const [r, g, b] = hexToRgb(hex).map(c => c / 255)
+    const max = Math.max(r, g, b)
+    const min = Math.min(r, g, b)
+    const d = max - min
+    if (d < 0.08) return { hue: -1, light: (max + min) / 2 } // gần xám: không xung đột với vàng
+    let h
+    if (max === r) h = ((g - b) / d) % 6
+    else if (max === g) h = (b - r) / d + 2
+    else h = (r - g) / d + 4
+    return { hue: (h * 60 + 360) % 360, light: (max + min) / 2 }
+}
+
+// Giao diện ngả vàng/cam (hue 20–70) hoặc nền kem -> bôi vàng dễ chìm, nên đổi sang vàng chanh đậm viền tối.
+const isWarmColor = (hex) => {
+    if (!hex) return false
+    const { hue } = hexHue(hex)
+    return hue >= 20 && hue <= 70
+}
+
+const applyMarkColors = (a, style) => {
+    ;['--ui-mark-bg', '--ui-mark-fg', '--ui-mark-ring', '--ui-mark-bg-contrast', '--ui-mark-ring-contrast']
+        .forEach(name => style.removeProperty(name))
+
+    if (isWarmColor(a.primary) || isWarmColor(a.pageBg)) {
+        style.setProperty('--ui-mark-bg', '#ffe600')
+        style.setProperty('--ui-mark-fg', '#111827')
+        style.setProperty('--ui-mark-ring', 'rgba(120, 53, 15, 0.85)')
+        style.setProperty('--ui-mark-ring-contrast', '#451a03')
+    }
+}
+
 /* ------------------------------------------------------------------ áp dụng lên trang */
 const DEFAULT_THEME_COLOR = '#4f46e5'
 const FLAGS = ['primary', 'sidebar', 'pagebg', 'font', 'input-h', 'input-font', 'space', 'radius']
@@ -152,6 +186,8 @@ export const applyAppearance = (value, target = document.documentElement) => {
         flag('primary', true)
 
     }
+
+    applyMarkColors(a, style)
 
     // Thanh trạng thái của trình duyệt điện thoại theo màu chủ đạo (không đặt thì về màu gốc).
     const themeMeta = document.querySelector('meta[name="theme-color"]')

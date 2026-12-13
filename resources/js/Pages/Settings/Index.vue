@@ -276,7 +276,7 @@ const SECTION_KEYS = {
     printing: ['print_template', 'print_paper_size', 'print_orientation', 'label_template', 'purchase_contract_title', 'purchase_contract_content'],
     inventory: ['allow_negative_stock', 'inventory_alert_enabled', 'inventory_alert_threshold', 'stock_import_vat_default', 'stock_import_vat_rate', 'pos_vat_default_enabled', 'pos_vat_default_scope', 'pos_vat_rate', 'pos_vat_used_enabled', 'pos_vat_used_default', 'pos_cost_price_suggestion_enabled', 'work_shift_opening_count_enabled', 'work_shift_auto_open_enabled'],
     notices: ['tax_revenue_alert_enabled', 'tax_revenue_threshold', 'tax_revenue_warn_percent', 'tax_revenue_period', 'tax_revenue_source', 'tax_revenue_accounts', 'notice_banner_default_collapsed', 'notice_bell_enabled', 'notice_show_expenses', 'notice_show_todos'],
-    loyalty: ['customer_points_enabled', 'customer_points_amount_per_point', 'customer_points_basis', 'customer_points_debt_enabled', 'customer_points_debt_mode', 'customer_points_debt_percent'],
+    loyalty: ['customer_points_enabled', 'customer_points_repair_enabled', 'customer_points_amount_per_point', 'customer_points_basis', 'customer_points_debt_enabled', 'customer_points_debt_mode', 'customer_points_debt_percent'],
     camera: ['face_recognition_enabled', 'face_pos_enabled', 'face_notify_modal_enabled', 'face_visit_tracking_enabled', 'face_door_camera_enabled', 'face_visit_retention_days', 'face_auto_learn_enabled', 'face_auto_learn_min_percent', 'face_auto_learn_margin_percent', 'face_auto_learn_cooldown_minutes'],
     payments: ['bank_accounts', 'bank_qr_theme', 'payment_voice_enabled', 'payment_voice_language'],
 }
@@ -376,6 +376,7 @@ const buildFormValues = () => ({
     work_shift_opening_count_enabled: !flagOff(liveSettings.value.work_shift_opening_count_enabled),
     work_shift_auto_open_enabled: !flagOff(liveSettings.value.work_shift_auto_open_enabled),
     customer_points_enabled: !flagOff(liveSettings.value.customer_points_enabled),
+    customer_points_repair_enabled: liveSettings.value.customer_points_repair_enabled === true || liveSettings.value.customer_points_repair_enabled === 1 || liveSettings.value.customer_points_repair_enabled === '1' || liveSettings.value.customer_points_repair_enabled === 'true',
     customer_points_amount_per_point: Number(liveSettings.value.customer_points_amount_per_point ?? 10000),
     customer_points_basis: liveSettings.value.customer_points_basis || 'revenue',
     customer_points_debt_enabled: !flagOff(liveSettings.value.customer_points_debt_enabled),
@@ -1488,6 +1489,7 @@ const bankLockedText = computed(() =>
                     <div class="space-y-4 p-4">
                         <SettingSwitch v-model="form.customer_points_enabled" title="Bật tích điểm khách hàng" />
                         <template v-if="form.customer_points_enabled">
+                            <SettingSwitch v-model="form.customer_points_repair_enabled" title="Tích điểm cho đơn sửa chữa (khi phiếu sửa hoàn tất)" />
                             <div class="grid gap-3 sm:grid-cols-2">
                                 <FloatingSelect
                                     v-model="form.customer_points_basis"

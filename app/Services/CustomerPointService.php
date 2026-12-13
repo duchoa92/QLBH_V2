@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Customer;
 use App\Models\CustomerPoint;
+use App\Models\Repair;
 use App\Models\Sale;
 use Illuminate\Support\Facades\DB;
 
@@ -26,6 +27,105 @@ class CustomerPointService
             });
 
         return $count;
+    }
+
+    /** Tính lại điểm của các phiếu sửa đã hoàn tất (khi đổi quy tắc tích điểm). */
+    public function recalculateAllRepairs(): int
+    {
+        $count = 0;
+
+        Repair::query()
+            ->whereNotNull('customer_id')
+            ->whereIn('status', ['done', 'returned'])
+            ->orderBy('id')
+            ->chunkById(100, function ($repairs) use (&$count): void {
+                foreach ($repairs as $repair) {
+                    DB::transaction(fn () => $this->syncRepair($repair, recalculateHistoricalPromotions: true, reason: 'thay đổi cách tính điểm'));
+                    $count++;
+                }
+            });
+
+        // Phiếu sửa đã bị hủy/xóa nhưng còn điểm cũ cần được thu hồi khi tắt tính năng.
+        CustomerPoint::query()
+            ->where('source_type', Repair::class)
+            ->distinct()
+            ->pluck('source_id')
+            ->each(function ($repairId) use (&$count): void {
+                $repair = Repair::withTrashed()->find($repairId);
+                if ($repair && ! (in_array($repair->status, ['done', 'returned'], true) && $repair->customer_id)) {
+                    DB::transaction(fn () => $this->syncRepair($repair, reason: 'thay đổi cách tính điểm'));
+                    $count++;
+                }
+            });
+
+        return $count;
+    }
+
+    /**
+     * Tích điểm cho phiếu sửa: chỉ khi bật "Tích điểm cho đơn sửa" và phiếu đã hoàn tất/trả máy.
+     * Idempotent: luôn so sánh điểm mong muốn với điểm đã ghi nhận rồi cộng/trừ phần chênh lệch.
+     */
+    public function syncRepair(Repair $repair, bool $recalculateHistoricalPromotions = false, ?string $reason = null): void
+    {
+        // Đọc lại bản ghi mới nhất (kể cả đã xóa mềm) mà không đụng vào model đang được lưu.
+        $repair = Repair::withTrashed()->find($repair->getKey());
+        if (! $repair) return;
+        $threshold = max(1, (int) setting('customer_points_amount_per_point', 10000));
+        $isEnabled = filter_var(setting('customer_points_enabled', true), FILTER_VALIDATE_BOOLEAN)
+            && filter_var(setting('customer_points_repair_enabled', false), FILTER_VALIDATE_BOOLEAN);
+        $basis = setting('customer_points_basis', 'revenue');
+
+        $eligibleAmount = max(0, (float) ($repair->final_cost ?? $repair->estimated_cost ?? 0));
+        if ($basis === 'profit') {
+            $partsCost = (float) $repair->parts()->get()->sum(fn ($part) => max(0, (float) $part->cost_price) * max(0, (int) $part->quantity));
+            $eligibleAmount = max(0, $eligibleAmount - $partsCost);
+        }
+
+        $isCompleted = in_array($repair->status, ['done', 'returned'], true) && ! $repair->trashed();
+        $targetCustomerId = $isEnabled && $isCompleted ? $repair->customer_id : null;
+        $promoMultiplier = $targetCustomerId
+            ? \App\Services\Portal\PromotionService::earnMultiplier($repair->updated_at ?? now(), $recalculateHistoricalPromotions)
+            : 1.0;
+        $targetPoints = $targetCustomerId ? (int) floor(($eligibleAmount / $threshold) * $promoMultiplier) : 0;
+
+        $entries = CustomerPoint::query()
+            ->where('source_type', Repair::class)
+            ->where('source_id', $repair->id)
+            ->lockForUpdate()
+            ->get()
+            ->groupBy('customer_id');
+        $customerIds = $entries->keys()->map(fn ($id) => (int) $id);
+        if ($targetCustomerId) $customerIds->push((int) $targetCustomerId);
+
+        foreach ($customerIds->unique() as $customerId) {
+            $history = $entries->get($customerId, collect());
+            $currentPoints = (int) $history->sum(fn (CustomerPoint $entry) => $entry->type === 'earn' ? $entry->points : -$entry->points);
+            $desiredPoints = (int) $customerId === (int) $targetCustomerId ? $targetPoints : 0;
+            $delta = $desiredPoints - $currentPoints;
+            if ($delta === 0) continue;
+
+            $customer = Customer::withTrashed()->lockForUpdate()->find($customerId);
+            if (! $customer) continue;
+
+            $why = $reason;
+            if ($targetCustomerId && (int) $customerId !== (int) $targetCustomerId) {
+                $why = 'phiếu sửa được chuyển sang khách hàng khác';
+            } elseif (! $targetCustomerId && $why === null) {
+                $why = $isEnabled ? 'phiếu sửa không còn hiệu lực' : 'tắt tích điểm đơn sửa';
+            }
+
+            $customer->increment('point_balance', $delta);
+            CustomerPoint::query()->create([
+                'customer_id' => $customerId,
+                'type' => $delta > 0 ? 'earn' : 'redeem',
+                'points' => abs($delta),
+                'source_type' => Repair::class,
+                'source_id' => $repair->id,
+                'note' => $delta > 0 && $why === null
+                    ? 'Tích điểm phiếu sửa ' . $repair->code
+                    : ($delta > 0 ? 'Cộng' : 'Trừ') . ' điểm phiếu sửa ' . $repair->code . ': ' . ($why ?? 'điều chỉnh phiếu sửa'),
+            ]);
+        }
     }
 
     /**
