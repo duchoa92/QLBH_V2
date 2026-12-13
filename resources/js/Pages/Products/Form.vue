@@ -876,6 +876,53 @@ watch(
 )
 
 
+// Sửa nhanh: bấm vào tên nhóm / giá trị để sửa ngay tại chỗ (Enter hoặc rời ô để lưu, Esc để huỷ).
+const editingAttr = ref(null) // { variantIndex, attrIndex, valueIndex (null = tên nhóm), text }
+const isEditingAttr = (variantIndex, attrIndex, valueIndex = null) => {
+    const e = editingAttr.value
+    return !!e && e.variantIndex === variantIndex && e.attrIndex === attrIndex && e.valueIndex === valueIndex
+}
+const startEditAttr = async (variantIndex, attrIndex, valueIndex = null) => {
+    const attr = form.variants[variantIndex]?.attributes[attrIndex]
+    if (!attr) return
+    editingAttr.value = { variantIndex, attrIndex, valueIndex, text: valueIndex === null ? attr.name : attr.value[valueIndex] }
+    await nextTick()
+    const input = document.querySelector('.attr-inline-edit')
+    input?.focus()
+    input?.select()
+}
+const cancelEditAttr = () => { editingAttr.value = null }
+const commitEditAttr = () => {
+    const e = editingAttr.value
+    if (!e) return
+    editingAttr.value = null
+    const variant = form.variants[e.variantIndex]
+    const attr = variant?.attributes[e.attrIndex]
+    const text = String(e.text || '').trim()
+    if (!attr || !text) return
+    const current = e.valueIndex === null ? attr.name : attr.value[e.valueIndex]
+    if (text === current) return
+
+    if (e.valueIndex === null) {
+        if (variant.attributes.some((a, i) => i !== e.attrIndex && normalize(a.name) === normalize(text))) return toast.error('Thuộc tính đã tồn tại')
+    } else if (attr.value.some((v, i) => i !== e.valueIndex && normalize(v) === normalize(text))) {
+        return toast.error('Giá trị đã tồn tại')
+    }
+
+    // Giữ lại SKU/giá/tồn đã nhập cho từng biến thể: ánh xạ khoá cũ → khoá mới theo đúng thứ tự dòng.
+    const oldKeys = variantPreviewRows.value.map(row => row.key)
+    if (e.valueIndex === null) attr.name = text
+    else attr.value[e.valueIndex] = text
+    const newKeys = variantPreviewRows.value.map(row => row.key)
+    const draft = form.variants[0]
+    if (draft?.overrides && oldKeys.length === newKeys.length) {
+        const moved = {}
+        oldKeys.forEach((key, i) => { if (key !== newKeys[i] && draft.overrides[key]) moved[newKeys[i]] = draft.overrides[key] })
+        oldKeys.forEach((key, i) => { if (key !== newKeys[i]) delete draft.overrides[key] })
+        Object.assign(draft.overrides, moved)
+    }
+}
+
 // Xóa thuộc tính
 const removeAttribute = (variant, attrIndex) => {
     const variantIndex = form.variants.indexOf(variant)
@@ -1369,11 +1416,15 @@ const submit = () => {
                         <div v-for="(v, i) in form.variants" :key="v.id || i" class="space-y-3">
                             <div v-for="(attr, i2) in v.attributes" :key="attr.id || attr.name" class="relative space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3">
                                 <div class="flex items-center justify-between gap-3">
-                                    <p class="text-sm font-bold text-slate-800">{{ attr.name }}</p>
+                                    <input v-if="isEditingAttr(i, i2)" v-model="editingAttr.text" class="attr-inline-edit h-8 min-w-0 flex-1 rounded-lg border border-blue-400 bg-white px-2 text-sm font-bold text-slate-800 outline-none ring-2 ring-blue-100" @keydown.enter.prevent="commitEditAttr" @keydown.esc.prevent="cancelEditAttr" @blur="commitEditAttr" />
+                                    <button v-else type="button" class="rounded-md px-1 text-left text-sm font-bold text-slate-800 hover:bg-white hover:text-blue-700" title="Bấm để sửa tên nhóm" @click="startEditAttr(i, i2)">{{ attr.name }}</button>
                                     <button type="button" class="rounded-lg p-1.5 text-slate-400 transition hover:bg-red-50 hover:text-red-600" title="Xóa nhóm" aria-label="Xóa nhóm" @click="removeAttribute(v, i2)"><Trash2 :size="16" /></button>
                                 </div>
                                 <div class="flex flex-wrap items-center gap-2">
-                                    <TagBadge v-for="(val, idx) in attr.value" :key="idx" :label="val" removable size="lg" color="blue" @remove="attr.value.splice(idx, 1)" />
+                                    <template v-for="(val, idx) in attr.value" :key="idx">
+                                        <input v-if="isEditingAttr(i, i2, idx)" v-model="editingAttr.text" class="attr-inline-edit h-9 w-32 rounded-md border border-blue-400 bg-white px-2 text-sm font-medium text-blue-700 outline-none ring-2 ring-blue-100" @keydown.enter.prevent="commitEditAttr" @keydown.esc.prevent="cancelEditAttr" @blur="commitEditAttr" />
+                                        <TagBadge v-else :label="val" removable size="lg" color="blue" class="cursor-text" title="Bấm để sửa" @click="startEditAttr(i, i2, idx)" @remove="attr.value.splice(idx, 1)" />
+                                    </template>
                                     <div class="relative" :ref="el => setDropdownRef(el, 'value', i, i2)">
                                         <input
                                             :value="pendingValueDrafts[valueDraftKey(i, attr)] || ''"

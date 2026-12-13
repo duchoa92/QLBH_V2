@@ -68,7 +68,7 @@ const colorClass = computed(() => {
 
         <button
             v-if="removable"
-            @click="emit('remove')"
+            @click.stop="emit('remove')"
             class="
                 absolute
                 -top-1.5

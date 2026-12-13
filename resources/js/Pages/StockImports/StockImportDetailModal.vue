@@ -103,7 +103,7 @@ const detailTendered = (d) => isCustomerImport(d) ? Number(d.grand_total || 0) :
 const detailChange = (d) => Math.max(0, Number(d.change_amount || 0))
 
 
-const paymentMethodLabel = (method) => ({ cash: 'Tiền mặt', bank: 'Chuyển khoản', card: 'Thẻ' })[method] || ''
+const paymentMethodLabel = (method) => ({ cash: 'Tiền mặt', bank: 'Chuyển khoản', card: 'Thẻ', mixed: 'Tiền mặt + chuyển khoản' })[method] || ''
 
 
 const warrantyLabel = (item) => {

@@ -382,7 +382,7 @@ const importDebtAmount = (item) => item?.party_type === 'customer'
     : Math.max(0, Number(item?.grand_total || 0) - Number(item?.paid_amount || 0))
 const importHasDebt = (item) => importDebtAmount(item) > 0
 
-const paymentMethodLabel = (method) => ({ cash: 'Tiền mặt', bank: 'Chuyển khoản', card: 'Thẻ' })[method] || ''
+const paymentMethodLabel = (method) => ({ cash: 'Tiền mặt', bank: 'Chuyển khoản', card: 'Thẻ', mixed: 'Tiền mặt + chuyển khoản' })[method] || ''
 
 const warrantyLabel = (item) => {
     const value = Number(item?.supplier_warranty_value || 0)

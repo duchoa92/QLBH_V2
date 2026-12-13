@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue'
 import { CheckCircle2, Landmark, Banknote, CreditCard, Receipt, X } from 'lucide-vue-next'
 import BaseModal from '@/Components/UI/BaseModal.vue'
-import FloatingInput from '@/Components/UI/FloatingInput.vue'
 import QrPayment from '@/Modules/POS/Payment/Components/QrPayment.vue'
 import { formatCurrency, formatNumber } from '@/utils/format'
 import api from '@/Services/api'
@@ -14,7 +13,10 @@ const props = defineProps({
     initialPayment: { type: Object, default: () => ({}) },
 })
 const emit = defineEmits(['close', 'updated'])
-const paymentMethod = ref(props.initialPayment.payment_method || 'cash')
+const paymentMethod = ref(['cash', 'bank', 'card'].includes(props.initialPayment.payment_method) ? props.initialPayment.payment_method : 'cash')
+// Thanh toán kết hợp: ô tiền = phần tiền mặt, phần còn lại chuyển khoản (QR).
+const mixed = ref(false)
+const bankError = ref('')
 // null = chưa nhập: ô tiền tự mặc định bằng tổng cần thanh toán. Sửa phiếu thì giữ số đã trả (0 = đang nợ).
 const savedAmount = props.editMode && Object.keys(props.initialPayment).length
     ? Number(props.initialPayment.tendered_amount) || Number(props.initialPayment.paid_amount) || 0
@@ -28,7 +30,11 @@ const loadingOldDebtOrders = ref(false)
 
 const oldDebt = computed(() => Math.max(0, Number(props.supplier?.debt_balance || 0)))
 const tendered = computed(() => Math.max(0, Number(tenderedAmount.value || 0)))
-const paidForNewImport = computed(() => Math.min(Number(props.total || 0), tendered.value))
+// Tổng tiền thực chi: kết hợp = tiền mặt + phần chuyển khoản (bằng đúng tổng cần thanh toán).
+const bankPart = computed(() => mixed.value ? Math.max(0, totalDueNow.value - tendered.value) : (paymentMethod.value === 'bank' ? tendered.value : 0))
+const paidTotal = computed(() => mixed.value ? tendered.value + bankPart.value : tendered.value)
+const usesBank = computed(() => paymentMethod.value === 'bank' || mixed.value)
+const paidForNewImport = computed(() => Math.min(Number(props.total || 0), paidTotal.value))
 const selectedOldDebtTarget = computed(() => oldDebtOrders.value
     .filter(order => order.selected)
     .reduce((sum, order) => sum + Math.max(0, Number(order.payment_amount || 0)), 0))
@@ -37,9 +43,9 @@ const totalDueNow = computed(() => Number(props.total || 0) + oldDebtTarget.valu
 const selectedOldDebtCount = computed(() => oldDebtOrders.value.filter(order => order.selected && Number(order.payment_amount || 0) > 0).length)
 const allOldDebtSelected = computed(() => oldDebtOrders.value.length > 0 && selectedOldDebtCount.value === oldDebtOrders.value.length)
 const partialOldDebtSelected = computed(() => selectedOldDebtCount.value > 0 && !allOldDebtSelected.value)
-const availableForOldDebt = computed(() => payOldDebt.value ? Math.max(0, tendered.value - Number(props.total || 0)) : 0)
+const availableForOldDebt = computed(() => payOldDebt.value ? Math.max(0, paidTotal.value - Number(props.total || 0)) : 0)
 const oldDebtPaid = computed(() => Math.min(oldDebtTarget.value, availableForOldDebt.value))
-const changeAmount = computed(() => Math.max(0, tendered.value - Number(props.total || 0) - oldDebtPaid.value))
+const changeAmount = computed(() => Math.max(0, paidTotal.value - Number(props.total || 0) - oldDebtPaid.value))
 // Công nợ của phiếu vừa tạo và công nợ cũ là hai khoản độc lập. Không chọn
 // trả nợ cũ thì việc thanh toán đủ phiếu mới vẫn phải được ghi nhận là đủ.
 const remainingNewImportDebt = computed(() => Math.max(0, Number(props.total || 0) - paidForNewImport.value))
@@ -55,16 +61,33 @@ const selectedBankAccount = ref(bankAccounts.value.find(account => account.is_de
 const bankQrReady = computed(() => /^\d{6}$/.test(String(selectedBankAccount.value?.bank_bin || '')) && /^[a-zA-Z0-9]{1,50}$/.test(String(selectedBankAccount.value?.bank_account || '')))
 
 const parseAmount = value => Number(String(value || '').replace(/\D/g, '') || 0)
-const updateTendered = event => { typedAmount.value = parseAmount(event.target.value) }
-const isDebtSelected = computed(() => typedAmount.value === 0)
+const updateTendered = event => { typedAmount.value = parseAmount(event.target.value); bankError.value = '' }
+const selectAllOnFocus = (event) => {
+    const el = event.target
+    setTimeout(() => { try { el.select() } catch { /* ignore */ } }, 0)
+}
+const isDebtSelected = computed(() => typedAmount.value === 0 && !mixed.value)
+const resetAmount = () => { typedAmount.value = null; mixed.value = false; bankError.value = '' }
 const toggleDebt = () => {
     if (isDebtSelected.value) {
-        typedAmount.value = null
+        resetAmount()
         return
     }
     payOldDebt.value = false
+    mixed.value = false
+    bankError.value = ''
+    if (paymentMethod.value === 'bank') paymentMethod.value = 'cash'
     typedAmount.value = 0
 }
+// "Tạo QR phần còn lại": nhập tiền mặt trước, phần còn lại chuyển khoản.
+const enableRemainingQr = () => {
+    const cash = typedAmount.value ?? 0
+    if (cash <= 0) { bankError.value = 'Nhập số tiền mặt trước để tạo mã QR cho phần còn lại.'; return }
+    if (cash >= totalDueNow.value) { bankError.value = 'Tiền mặt đã đủ tổng cần thanh toán; không còn khoản chuyển khoản để tạo QR.'; return }
+    bankError.value = ''
+    mixed.value = true
+}
+const disableRemainingQr = () => { typedAmount.value = tendered.value; mixed.value = false; bankError.value = '' }
 
 const loadOldDebtOrders = async () => {
     if (loadingOldDebtOrders.value || oldDebtOrders.value.length) return
@@ -94,7 +117,7 @@ const selectAllOldDebtOrders = () => {
 }
 const toggleOldDebt = async checked => {
     payOldDebt.value = checked
-    typedAmount.value = null
+    resetAmount()
     if (!checked) return
     oldDebtMode.value = 'aggregate'
     await loadOldDebtOrders()
@@ -104,7 +127,7 @@ const toggleGroupedDebt = async () => {
     if (allOldDebtSelected.value) {
         oldDebtOrders.value.forEach(order => { order.selected = false; order.payment_amount = 0 })
         payOldDebt.value = false
-        typedAmount.value = null
+        resetAmount()
         return
     }
     await toggleOldDebt(true)
@@ -124,16 +147,16 @@ const updateSpecificDebt = (order, event) => {
 const toggleSpecificOrder = order => {
     order.payment_amount = order.selected ? Number(order.remaining || 0) : 0
 }
-watch(paymentMethod, () => { if (!isDebtSelected.value) typedAmount.value = savedAmount })
+watch(paymentMethod, () => { mixed.value = false; bankError.value = ''; if (!isDebtSelected.value) typedAmount.value = savedAmount })
 const submit = () => {
     emit('updated', {
-        payment_method: paymentMethod.value,
-        tendered_amount: tendered.value,
+        payment_method: mixed.value ? 'mixed' : paymentMethod.value,
+        tendered_amount: paidTotal.value,
         change_amount: changeAmount.value,
         paid_amount: paidForNewImport.value,
         old_debt_paid: oldDebtPaid.value,
         old_debt_allocations: oldDebtAllocations.value,
-        payment_reference: paymentMethod.value === 'bank' ? paymentReference : '',
+        payment_reference: usesBank.value ? paymentReference : '',
     })
     emit('close')
 }
@@ -157,15 +180,38 @@ const submit = () => {
             <button type="button" class="flex flex-col items-center justify-center gap-1.5 rounded-xl border py-3 text-xs font-bold transition" :class="paymentMethod === 'card' ? 'border-blue-600 bg-blue-50 text-blue-600' : 'border-slate-200 text-slate-600 hover:bg-slate-50'" @click="paymentMethod = 'card'"><CreditCard class="h-4 w-4" />Thẻ / POS</button>
         </div>
 
-        <FloatingInput :model-value="tenderedDisplay" type="text" inputmode="numeric" :label="paymentMethod === 'bank' ? 'Số tiền chuyển khoản' : 'Số tiền đưa'" @input="updateTendered" />
-        <div class="-mt-2 flex flex-wrap items-center justify-between gap-2">
-            <span class="text-[11px] text-slate-500">{{ isDebtSelected ? 'Cả phiếu này sẽ ghi vào công nợ nhà cung cấp.' : '' }}</span>
-            <button type="button" :aria-pressed="isDebtSelected" class="ml-auto min-h-9 rounded-lg border px-4 py-1.5 text-xs font-bold transition" :class="isDebtSelected ? 'border-rose-600 bg-rose-600 text-white' : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'" @click="toggleDebt">{{ isDebtSelected ? 'Đang ghi nợ · bấm để trả đủ' : 'Ghi nợ' }}</button>
+        <div>
+            <div class="flex items-end gap-2">
+                <div class="relative min-w-0 flex-1">
+                    <label for="supplier-pay-amount" class="block text-xs font-semibold text-slate-600">
+                        {{ mixed ? 'Tiền mặt' : (paymentMethod === 'bank' ? 'Số tiền chuyển khoản' : (paymentMethod === 'card' ? 'Số tiền thanh toán thẻ' : 'Số tiền đưa')) }}
+                        <input
+                            id="supplier-pay-amount"
+                            :value="tenderedDisplay"
+                            type="text"
+                            inputmode="numeric"
+                            autocomplete="off"
+                            placeholder="0"
+                            class="mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                            :class="paymentMethod === 'cash' ? 'pr-36' : ''"
+                            @focus="selectAllOnFocus"
+                            @input="updateTendered"
+                        />
+                    </label>
+                    <button v-if="paymentMethod === 'cash' && !mixed" type="button" class="absolute bottom-1.5 right-1.5 rounded-md bg-blue-50 px-2 py-1.5 text-[10px] font-bold leading-tight text-blue-700 hover:bg-blue-100" @click="enableRemainingQr">Tạo QR phần còn lại</button>
+                    <button v-else-if="paymentMethod === 'cash'" type="button" class="absolute bottom-1.5 right-1.5 rounded-md bg-slate-100 px-2 py-1.5 text-[10px] font-bold leading-tight text-slate-700 hover:bg-slate-200" @click="disableRemainingQr">Chỉ trả tiền mặt</button>
+                </div>
+                <!-- GHI NỢ: cùng hàng với ô nhập tiền -->
+                <button type="button" :aria-pressed="isDebtSelected" class="h-11 shrink-0 whitespace-nowrap rounded-lg border px-4 text-xs font-bold transition" :class="isDebtSelected ? 'border-rose-600 bg-rose-600 text-white shadow-sm' : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'" @click="toggleDebt">Ghi nợ</button>
+            </div>
+            <p v-if="isDebtSelected" class="mt-1 text-[11px] text-slate-500">Cả phiếu này sẽ ghi vào công nợ nhà cung cấp.</p>
+            <p v-if="mixed" class="mt-1 text-[11px] font-semibold text-blue-700">Thanh toán kết hợp · chuyển khoản phần còn lại {{ formatCurrency(bankPart) }}</p>
+            <p v-if="bankError" class="mt-1 text-xs font-semibold text-rose-600">{{ bankError }}</p>
         </div>
 
-        <div v-if="paymentMethod === 'bank'" class="rounded-xl border border-blue-100 bg-blue-50/40 p-3">
+        <div v-if="usesBank" class="rounded-xl border border-blue-100 bg-blue-50/40 p-3">
             <select v-if="bankAccounts.length > 1" v-model="selectedBankAccount" class="mb-2 h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800"><option v-for="account in bankAccounts" :key="account.bank_account" :value="account">{{ account.bank_name || 'Ngân hàng' }} · {{ account.bank_account }}</option></select>
-            <div v-if="bankQrReady"><QrPayment :bank-bin="String(selectedBankAccount.bank_bin)" :bank-account="String(selectedBankAccount.bank_account)" :amount="tendered" :description="paymentReference" compact /></div>
+            <div v-if="bankQrReady"><QrPayment :bank-bin="String(selectedBankAccount.bank_bin)" :bank-account="String(selectedBankAccount.bank_account)" :amount="bankPart" :description="paymentReference" compact /></div>
             <p v-else class="text-xs text-amber-700">Nhà cung cấp chưa có đủ thông tin tài khoản để tạo QR.</p>
         </div>
 

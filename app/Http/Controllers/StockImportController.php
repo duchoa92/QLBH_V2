@@ -277,7 +277,7 @@ class StockImportController extends Controller
             'old_debt_allocations.*.stock_import_id' => ['required', 'integer', 'distinct', 'exists:stock_imports,id'],
             'old_debt_allocations.*.amount' => ['required', 'numeric', 'gt:0'],
             'payment_reference' => ['nullable', 'string', 'max:80'],
-            'payment_method' => ['nullable', Rule::in(['cash', 'bank', 'card'])],
+            'payment_method' => ['nullable', Rule::in(['cash', 'bank', 'card', 'mixed'])],
 
             'import_date' => [
                 'required',

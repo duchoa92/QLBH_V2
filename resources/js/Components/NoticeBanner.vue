@@ -50,65 +50,49 @@ onBeforeUnmount(() => clearInterval(timer))
     <section
         v-if="current && !collapsed"
         role="alert"
-        class="overflow-hidden rounded-2xl bg-gradient-to-r text-white shadow-lg transition-colors duration-500"
+        class="overflow-hidden rounded-xl bg-gradient-to-r text-white shadow-md transition-colors duration-500"
         :class="tone.bar"
         @mouseenter="paused = true"
         @mouseleave="paused = false"
         @focusin="paused = true"
         @focusout="paused = false"
     >
-        <Transition name="notice" mode="out-in">
-            <div :key="current.key" class="px-4 py-3 sm:flex sm:items-center sm:gap-3">
-                <div class="flex min-w-0 items-start gap-3 sm:flex-1 sm:items-center">
-                    <span class="relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/20 sm:mt-0 sm:h-11 sm:w-11">
-                        <span class="absolute inset-0 animate-ping rounded-full bg-white/25"></span>
-                        <Wrench v-if="current.kind === 'todo'" :size="22" class="relative" />
-                        <AlertCircle v-else-if="current.level === 'danger'" :size="22" class="notice-shake relative" />
-                        <BellRing v-else :size="22" class="notice-shake relative" />
-                    </span>
-                    <div class="min-w-0 flex-1">
-                        <div class="text-[11px] font-bold uppercase tracking-wider text-white/80">{{ current.label }}</div>
-                        <div class="notice-clamp text-[15px] font-extrabold leading-snug sm:truncate sm:text-lg sm:leading-tight">{{ current.title }}</div>
-                        <div v-if="current.detail" class="notice-clamp mt-0.5 text-sm leading-snug text-white/90 sm:truncate">{{ current.detail }}</div>
+        <div class="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:gap-3">
+            <Transition name="notice" mode="out-in">
+                <div :key="current.key" class="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                    <div class="flex min-w-0 flex-1 items-center gap-3">
+                        <span class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/20">
+                            <span class="absolute inset-0 animate-ping rounded-full bg-white/20"></span>
+                            <Wrench v-if="current.kind === 'todo'" :size="18" class="relative" />
+                            <AlertCircle v-else-if="current.level === 'danger'" :size="18" class="notice-shake relative" />
+                            <BellRing v-else :size="18" class="notice-shake relative" />
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-white/75">{{ current.label }}</div>
+                            <div class="notice-clamp text-sm font-extrabold leading-snug sm:truncate sm:text-[15px]">{{ current.title }}</div>
+                            <div v-if="current.detail" class="notice-clamp text-xs leading-snug text-white/90 sm:truncate">{{ current.detail }}</div>
+                        </div>
+                    </div>
+                    <div v-if="current.badge || current.url" class="flex items-center gap-2 sm:shrink-0">
+                        <span v-if="current.badge" class="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold" :class="tone.soft">{{ current.badge }}</span>
+                        <Link v-if="current.url" :href="current.url" class="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-white/95 px-2.5 py-1 text-xs font-bold text-slate-800 shadow-sm transition hover:bg-white">
+                            {{ current.cta || 'Xem' }}<ChevronRight :size="14" />
+                        </Link>
                     </div>
                 </div>
-                <div class="mt-3 flex items-center justify-between gap-2 sm:mt-0 sm:shrink-0 sm:justify-end sm:gap-3">
-                    <span v-if="current.badge" class="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-extrabold" :class="tone.soft">{{ current.badge }}</span>
-                    <Link v-if="current.url" :href="current.url" class="inline-flex shrink-0 items-center gap-1 rounded-xl bg-white/95 px-3 py-1.5 text-sm font-bold text-slate-800 shadow-sm transition hover:bg-white">
-                        {{ current.cta || 'Xem' }}<ChevronRight :size="16" />
-                    </Link>
-                    <button
-                        type="button"
-                        class="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl bg-white/20 px-2.5 text-xs font-bold text-white transition hover:bg-white/30"
-                        title="Ẩn thông báo này (đến hết hôm nay)"
-                        aria-label="Ẩn thông báo này"
-                        @click="hideNotice(current.key)"
-                    ><EyeOff :size="15" /><span class="hidden sm:inline">Ẩn</span></button>
-                    <button
-                        type="button"
-                        class="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl bg-white/20 px-2.5 text-xs font-bold text-white transition hover:bg-white/30"
-                        title="Tắt toàn bộ banner (vẫn xem được trong quả chuông)"
-                        aria-label="Tắt toàn bộ banner thông báo"
-                        @click="setNoticeBannerCollapsed(true)"
-                    ><X :size="15" /><span class="hidden sm:inline">Tắt</span></button>
-                </div>
+            </Transition>
+
+            <!-- Điều khiển gọn một cụm: chuyển thông báo · ẩn · tắt -->
+            <div class="flex shrink-0 items-center gap-0.5 self-end rounded-lg bg-black/15 p-0.5 sm:self-auto">
+                <template v-if="items.length > 1">
+                    <button type="button" class="flex h-7 w-7 items-center justify-center rounded-md text-white/85 transition hover:bg-white/20 hover:text-white" aria-label="Thông báo trước" @click="move(-1)"><ChevronLeft :size="16" /></button>
+                    <span class="min-w-[2.25rem] text-center text-[11px] font-bold tabular-nums text-white/90">{{ (index % items.length) + 1 }}/{{ items.length }}</span>
+                    <button type="button" class="flex h-7 w-7 items-center justify-center rounded-md text-white/85 transition hover:bg-white/20 hover:text-white" aria-label="Thông báo sau" @click="move(1)"><ChevronRight :size="16" /></button>
+                    <span class="mx-0.5 h-4 w-px bg-white/25" aria-hidden="true"></span>
+                </template>
+                <button type="button" class="flex h-7 w-7 items-center justify-center rounded-md text-white/85 transition hover:bg-white/20 hover:text-white" title="Ẩn thông báo này (đến hết hôm nay)" aria-label="Ẩn thông báo này" @click="hideNotice(current.key)"><EyeOff :size="15" /></button>
+                <button type="button" class="flex h-7 w-7 items-center justify-center rounded-md text-white/85 transition hover:bg-white/20 hover:text-white" title="Tắt toàn bộ banner (vẫn xem được trong quả chuông)" aria-label="Tắt toàn bộ banner thông báo" @click="setNoticeBannerCollapsed(true)"><X :size="15" /></button>
             </div>
-        </Transition>
-        <div v-if="items.length > 1" class="flex items-center justify-between gap-2 bg-black/10 px-3 py-1">
-            <button type="button" class="rounded-md p-0.5 text-white/80 hover:bg-white/15 hover:text-white" aria-label="Thông báo trước" @click="move(-1)"><ChevronLeft :size="16" /></button>
-            <div class="flex items-center gap-1.5">
-                <button
-                    v-for="(entry, position) in items"
-                    :key="entry.key"
-                    type="button"
-                    class="hidden h-1.5 rounded-full transition-all sm:block"
-                    :class="position === index % items.length ? 'w-5 bg-white' : 'w-1.5 bg-white/50 hover:bg-white/80'"
-                    :aria-label="`Xem thông báo ${position + 1}`"
-                    @click="index = position"
-                ></button>
-                <span class="ml-1 text-[11px] font-semibold text-white/80">{{ (index % items.length) + 1 }}/{{ items.length }}</span>
-            </div>
-            <button type="button" class="rounded-md p-0.5 text-white/80 hover:bg-white/15 hover:text-white" aria-label="Thông báo sau" @click="move(1)"><ChevronRight :size="16" /></button>
         </div>
     </section>
 </template>
