@@ -877,6 +877,9 @@ watch(
 
 
 // Sửa nhanh: bấm vào tên nhóm / giá trị để sửa ngay tại chỗ (Enter hoặc rời ô để lưu, Esc để huỷ).
+// Biến thể đã lưu đổi tên: { khoá cũ: khoá mới } để server đổi tên đúng biến thể đó (giữ tồn kho/IMEI/lịch sử) thay vì tạo mới.
+const originalVariantKeys = new Set((props.product?.variants || []).map(variant => variantAttributeKey(variant.attributes || [])))
+const variantRenames = ref({})
 const editingAttr = ref(null) // { variantIndex, attrIndex, valueIndex (null = tên nhóm), text }
 const isEditingAttr = (variantIndex, attrIndex, valueIndex = null) => {
     const e = editingAttr.value
@@ -921,6 +924,11 @@ const commitEditAttr = () => {
         oldKeys.forEach((key, i) => { if (key !== newKeys[i]) delete draft.overrides[key] })
         Object.assign(draft.overrides, moved)
     }
+    oldKeys.forEach((oldKey, i) => {
+        if (oldKey === newKeys[i]) return
+        const origin = Object.keys(variantRenames.value).find(key => variantRenames.value[key] === oldKey) ?? oldKey
+        if (originalVariantKeys.has(origin)) variantRenames.value[origin] = newKeys[i]
+    })
 }
 
 // Xóa thuộc tính
@@ -974,6 +982,10 @@ const submit = () => {
 
     const normalizePayload = (data) => {
         const payload = { ...data }
+
+        if (payload.variants?.length && Object.keys(variantRenames.value).length) {
+            payload.variants = payload.variants.map((variant, index) => index === 0 ? { ...variant, renames: { ...variantRenames.value } } : variant)
+        }
 
         // Giá trong sản phẩm được lưu theo đơn vị cơ sở. Nếu người dùng nhập
         // theo đơn vị quy đổi thì chuẩn hóa trước khi gửi lên máy chủ.

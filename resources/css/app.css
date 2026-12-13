@@ -320,11 +320,11 @@ html *:focus-within::-webkit-scrollbar-thumb {
 }
 
 mark {
-    background-color: #fef08a !important;
-    color: #854d0e !important;
-    font-weight: 700 !important;
-    padding: 0 2px !important;
-    border-radius: 2px !important;
+    background-color: #fef9c3;
+    color: inherit;
+    font-weight: inherit;
+    padding: 0 1px;
+    border-radius: 3px;
 }
 
 
@@ -729,34 +729,32 @@ summary,
 @media (max-width: 1023px) { .app-sticky-toolbar { position: static !important; } }
 
 
-/* ---- Bôi vàng kết quả tìm kiếm / gợi ý (dùng chung, tự đổi màu theo giao diện) ---- */
+/* ---- Bôi vàng kết quả tìm kiếm / gợi ý: nền vàng nhạt, không viền, không in đậm - chỉ đủ để phân biệt ---- */
 mark.search-mark,
 .search-mark {
-    background-color: var(--ui-mark-bg, #fde047);
-    color: var(--ui-mark-fg, #1e293b);
-    font-weight: 700;
+    background-color: var(--ui-mark-bg, #fef08a);
+    color: inherit;
+    font-weight: inherit;
     border-radius: 3px;
-    padding: 0 2px;
-    box-shadow: 0 0 0 1px var(--ui-mark-ring, rgba(161, 98, 7, 0.45));
+    padding: 0 1px;
+    box-shadow: none;
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
 }
 
-/* Nền cha màu vàng/cam/hổ phách (dòng được chọn, badge...) -> viền đậm để chữ bôi vàng không bị chìm */
+/* Nền cha vàng/cam/hổ phách (dòng được chọn, badge...) -> vàng đậm hơn một chút để vẫn thấy, vẫn không viền */
 [class*="bg-amber"] .search-mark,
 [class*="bg-yellow"] .search-mark,
 [class*="bg-orange"] .search-mark,
 .search-mark-contrast .search-mark {
-    background-color: var(--ui-mark-bg-contrast, #ffe600);
-    box-shadow: 0 0 0 2px var(--ui-mark-ring-contrast, #78350f);
+    background-color: var(--ui-mark-bg-contrast, #fde047);
 }
 
-/* Nền cha tối (sidebar, thẻ tối) -> giữ nền vàng sáng, chữ đen */
+/* Nền cha tối (sidebar, thẻ tối) -> vàng trong suốt, chữ giữ nguyên */
 [class*="bg-slate-8"] .search-mark,
 [class*="bg-slate-9"] .search-mark,
 [class*="bg-gray-9"] .search-mark,
 [class*="bg-zinc-9"] .search-mark {
-    background-color: #facc15;
-    color: #0f172a;
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
+    background-color: rgba(250, 204, 21, 0.35);
+    color: inherit;
 }

@@ -310,6 +310,11 @@ class ProductService extends BaseService
             ->get()
             ->keyBy(fn (ProductVariant $variant) => $this->variantAttributeKey($variant->attributes ?? []));
 
+        // Biến thể đã lưu được đổi tên trong form: [khoá cũ => khoá mới] → đảo thành [khoá mới => khoá cũ].
+        $renameFrom = collect($variants[0]['renames'] ?? [])
+            ->filter(fn ($new, $old) => is_string($new) && $new !== '' && $new !== $old)
+            ->flip();
+
         foreach ($combinations as $combo) {
 
             // format attributes
@@ -334,6 +339,12 @@ class ProductService extends BaseService
             $costPrice = $override['cost_price'] ?? $variants[0]['cost_price'] ?? 0;
             $sellPrice = $override['sell_price'] ?? $variants[0]['sell_price'] ?? 0;
             $requestedSku = trim((string) ($override['sku'] ?? ''));
+
+            // Đổi tên biến thể đã có (không phải thêm mới): dùng lại đúng bản ghi cũ để giữ tồn kho, IMEI, lịch sử.
+            $oldKey = $renameFrom->get($key);
+            if (! $existingVariants->has($key) && $oldKey !== null && $existingVariants->has($oldKey)) {
+                $existingVariants->put($key, $existingVariants->pull($oldKey));
+            }
 
             if ($existingVariants->has($key)) {
                 $existingVariant = $existingVariants->get($key);

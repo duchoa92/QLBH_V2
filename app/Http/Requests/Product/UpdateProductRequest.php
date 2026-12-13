@@ -127,6 +127,8 @@ class UpdateProductRequest extends FormRequest
             'variants.*.sell_price' => 'nullable|numeric|min:0',
             'variants.*.stock' => 'nullable|integer|min:0',
             'variants.*.imeis' => 'nullable|string',
+            'variants.*.renames' => 'nullable|array',
+            'variants.*.renames.*' => 'nullable|string|max:500',
             'variants.*.overrides' => 'nullable|array',
             'variants.*.overrides.*.sku' => 'nullable|string|max:100',
             'variants.*.overrides.*.cost_price' => 'nullable|numeric|min:0',
