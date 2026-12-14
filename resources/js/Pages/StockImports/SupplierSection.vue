@@ -272,23 +272,12 @@ const handleClickOutside = event => {
 
 }
 
+// Gợi ý nằm ngay dưới ô nhập (absolute, không đổi chiều cao ô nên các nút trong ô không bị lệch); chỉ giới hạn chiều cao theo vùng nhìn thấy.
 const updateSupplierDropdownPosition = () => {
     const rect = supplierSearchRef.value?.getBoundingClientRect()
     if (!rect) return
-    const gap = 6
-    const below = Math.max(0, window.innerHeight - rect.bottom - 12)
-    const above = Math.max(0, rect.top - 12)
-    const openAbove = below < 160 && above > below
-    const maxHeight = Math.max(96, Math.min(256, openAbove ? above : below))
-    supplierDropdownStyle.value = {
-        position: 'fixed',
-        left: `${Math.max(8, rect.left)}px`,
-        width: `${Math.min(rect.width, window.innerWidth - Math.max(8, rect.left) - 8)}px`,
-        maxHeight: `${maxHeight}px`,
-        ...(openAbove
-            ? { bottom: `${Math.max(8, window.innerHeight - rect.top + gap)}px` }
-            : { top: `${rect.bottom + gap}px` }),
-    }
+    const viewport = window.visualViewport?.height || window.innerHeight
+    supplierDropdownStyle.value = { maxHeight: `${Math.round(Math.max(120, Math.min(256, viewport - rect.bottom - 8)))}px` }
 }
 
 watch(suppliers, async results => {
@@ -520,82 +509,12 @@ const handleCustomerOutsideClick = event => {
 
                     <!-- DROPDOWN -->
 
-
-                </div>
-
-            </div>
-
-            <div v-else ref="customerSearchRef" class="relative min-w-0">
-                <div v-if="props.customer" class="flex h-10 items-center justify-between rounded-md border border-blue-200 bg-blue-50 px-3 shadow-sm">
-                    <div class="flex min-w-0 items-center gap-2">
-                        <UserRound class="h-4 w-4 shrink-0 text-blue-700" />
-                        <div class="flex min-w-0 items-center gap-1.5 text-sm">
-                            <span class="truncate font-semibold text-blue-950">{{ props.customer.full_name }}</span>
-                            <span class="shrink-0 text-xs text-blue-700">{{ props.customer.phone || 'Chưa có SĐT' }}</span>
-                            <span v-if="Number(props.customer.debt_balance) !== 0" class="shrink-0 text-xs font-bold text-rose-700">(Nợ {{ money(props.customer.debt_balance) }})</span>
-                        </div>
-                    </div>
-                    <button type="button" title="Bỏ chọn người bán" class="ml-2 rounded-full p-1 text-blue-500 hover:bg-white hover:text-rose-600" @click="clearCustomer"><X :size="15" /></button>
-                </div>
-                <div v-else class="relative">
-                    <FloatingInput v-model="customerKeyword" type="text" autocomplete="off" label="Khách hàng" placeholder-text="Khách lẻ · tên, SĐT" placeholder-class="right-24 overflow-hidden text-ellipsis whitespace-nowrap" input-class="pr-20" />
-                    <LoaderCircle v-if="customerSearchLoading" class="absolute right-20 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-blue-500" />
-                    <button v-if="customerKeyword.trim()" type="button" title="Thêm khách lẻ mới" aria-label="Thêm khách lẻ mới" class="absolute right-10 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-blue-700 transition hover:bg-blue-50" @click="createCustomer"><UserRoundPlus class="h-5 w-5" /></button>
-                    <CustomerIdCardScanner class="absolute right-1 top-1/2 z-10 -translate-y-1/2 !h-8 !w-8" @read="onCustomerIdCardRead" @search="customerKeyword = $event" />
-                    <div v-if="customerResults.length" class="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-auto rounded-xl border border-slate-200 bg-white shadow-xl">
-                        <button v-for="customer in customerResults" :key="customer.id" type="button" class="flex w-full items-center gap-2 overflow-hidden border-b border-slate-100 px-3 py-2 text-left last:border-0 hover:bg-blue-50" @mousedown.prevent="selectCustomer(customer)">
-                            <span class="truncate text-sm font-semibold text-slate-900"><SearchHighlight :text="customer.full_name" :keyword="customerKeyword" /></span>
-                            <span class="shrink-0 text-xs text-slate-500"><SearchHighlight :text="customer.phone || 'Chưa có SĐT'" :keyword="customerKeyword" /></span>
-                            <span v-if="Number(customer.debt_balance) !== 0" class="shrink-0 text-xs font-bold text-rose-700">(Nợ {{ money(customer.debt_balance) }})</span>
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ================================================= -->
-            <!-- NGÀY NHẬP HÀNG -->
-            <!-- ================================================= -->
-
-            <div class="relative min-w-0">
-
-                <!-- Điện thoại: biểu tượng lịch + ngày đang chọn, bấm vào là chọn ngày -->
-                <label class="relative flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-blue-600 sm:hidden" :title="'Ngày nhập: ' + importDate">
-                    <CalendarDays class="h-5 w-5 shrink-0" />
-                    <span class="whitespace-nowrap text-xs font-semibold text-slate-700">{{ formatDate(importDate) }}</span>
-                    <input v-model="importDate" type="date" aria-label="Ngày nhập hàng" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
-                </label>
-                <div class="hidden sm:block">
-                    <FloatingInput
-                        v-model="importDate"
-                        type="date"
-                        label="Ngày nhập hàng"
-                    />
-                </div>
-
-            </div>
-
-        </div>
-
-
-        <!-- ===================================================== -->
-        <!-- ERROR -->
-        <!-- ===================================================== -->
-
-        <p
-            v-if="error"
-            class="mt-1.5 flex items-center gap-1 text-xs font-semibold text-red-600"
-        >
-            {{ error }}
-        </p>
-
-    </div>
-
-    <Teleport to="body">
+    
         <div
             v-if="suppliers.length"
             ref="supplierDropdownRef"
             :style="supplierDropdownStyle"
-            class="z-[1200] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-2xl custom-scrollbar"
+            class="absolute left-0 right-0 top-full z-[60] mt-0.5 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-2xl custom-scrollbar"
         >
 
                         <button
@@ -691,7 +610,77 @@ const handleCustomerOutsideClick = event => {
                         </button>
 
         </div>
-    </Teleport>
+    
+
+
+                </div>
+
+            </div>
+
+            <div v-else ref="customerSearchRef" class="relative min-w-0">
+                <div v-if="props.customer" class="flex h-10 items-center justify-between rounded-md border border-blue-200 bg-blue-50 px-3 shadow-sm">
+                    <div class="flex min-w-0 items-center gap-2">
+                        <UserRound class="h-4 w-4 shrink-0 text-blue-700" />
+                        <div class="flex min-w-0 items-center gap-1.5 text-sm">
+                            <span class="truncate font-semibold text-blue-950">{{ props.customer.full_name }}</span>
+                            <span class="shrink-0 text-xs text-blue-700">{{ props.customer.phone || 'Chưa có SĐT' }}</span>
+                            <span v-if="Number(props.customer.debt_balance) !== 0" class="shrink-0 text-xs font-bold text-rose-700">(Nợ {{ money(props.customer.debt_balance) }})</span>
+                        </div>
+                    </div>
+                    <button type="button" title="Bỏ chọn người bán" class="ml-2 rounded-full p-1 text-blue-500 hover:bg-white hover:text-rose-600" @click="clearCustomer"><X :size="15" /></button>
+                </div>
+                <div v-else class="relative">
+                    <FloatingInput v-model="customerKeyword" type="text" autocomplete="off" label="Khách hàng" placeholder-text="Khách lẻ · tên, SĐT" placeholder-class="right-24 overflow-hidden text-ellipsis whitespace-nowrap" input-class="pr-20" />
+                    <LoaderCircle v-if="customerSearchLoading" class="absolute right-20 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-blue-500" />
+                    <button v-if="customerKeyword.trim()" type="button" title="Thêm khách lẻ mới" aria-label="Thêm khách lẻ mới" class="absolute right-10 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-blue-700 transition hover:bg-blue-50" @click="createCustomer"><UserRoundPlus class="h-5 w-5" /></button>
+                    <CustomerIdCardScanner class="absolute right-1 top-1/2 z-10 -translate-y-1/2 !h-8 !w-8" @read="onCustomerIdCardRead" @search="customerKeyword = $event" />
+                    <div v-if="customerResults.length" class="absolute left-0 right-0 top-full z-50 mt-0.5 max-h-56 overflow-auto rounded-xl border border-slate-200 bg-white shadow-xl">
+                        <button v-for="customer in customerResults" :key="customer.id" type="button" class="flex w-full items-center gap-2 overflow-hidden border-b border-slate-100 px-3 py-2 text-left last:border-0 hover:bg-blue-50" @mousedown.prevent="selectCustomer(customer)">
+                            <span class="truncate text-sm font-semibold text-slate-900"><SearchHighlight :text="customer.full_name" :keyword="customerKeyword" /></span>
+                            <span class="shrink-0 text-xs text-slate-500"><SearchHighlight :text="customer.phone || 'Chưa có SĐT'" :keyword="customerKeyword" /></span>
+                            <span v-if="Number(customer.debt_balance) !== 0" class="shrink-0 text-xs font-bold text-rose-700">(Nợ {{ money(customer.debt_balance) }})</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ================================================= -->
+            <!-- NGÀY NHẬP HÀNG -->
+            <!-- ================================================= -->
+
+            <div class="relative min-w-0">
+
+                <!-- Điện thoại: biểu tượng lịch + ngày đang chọn, bấm vào là chọn ngày -->
+                <label class="relative flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-blue-600 sm:hidden" :title="'Ngày nhập: ' + importDate">
+                    <CalendarDays class="h-5 w-5 shrink-0" />
+                    <span class="whitespace-nowrap text-xs font-semibold text-slate-700">{{ formatDate(importDate) }}</span>
+                    <input v-model="importDate" type="date" aria-label="Ngày nhập hàng" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+                </label>
+                <div class="hidden sm:block">
+                    <FloatingInput
+                        v-model="importDate"
+                        type="date"
+                        label="Ngày nhập hàng"
+                    />
+                </div>
+
+            </div>
+
+        </div>
+
+
+        <!-- ===================================================== -->
+        <!-- ERROR -->
+        <!-- ===================================================== -->
+
+        <p
+            v-if="error"
+            class="mt-1.5 flex items-center gap-1 text-xs font-semibold text-red-600"
+        >
+            {{ error }}
+        </p>
+
+    </div>
 
 </template>
 

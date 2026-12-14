@@ -187,7 +187,7 @@ onBeforeUnmount(stop)
                 <header class="flex items-center justify-between border-b border-slate-200 px-4 py-3">
                     <div>
                         <h2 id="cccd-qr-title" class="font-bold text-slate-900">Quét QR trên CCCD</h2>
-                        <p class="mt-0.5 text-xs text-slate-500">Đưa mã QR ở mặt sau thẻ vào giữa khung hình</p>
+                        <p class="mt-0.5 text-xs text-slate-500">Đưa mã QR mặt sau thẻ vào giữa khung</p>
                     </div>
                     <button type="button" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100" title="Tắt camera" aria-label="Đóng quét CCCD" @click="close"><CameraOff class="h-5 w-5" /></button>
                 </header>

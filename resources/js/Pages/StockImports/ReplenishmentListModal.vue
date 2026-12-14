@@ -555,7 +555,7 @@ onMounted(() => {
                     <div v-else-if="!filteredProducts.length" class="flex min-h-48 flex-col items-center justify-center px-6 text-center">
                         <Check class="h-8 w-8 rounded-full bg-emerald-50 p-1.5 text-emerald-600" />
                         <p class="mt-3 text-sm font-semibold text-slate-800">{{ products.length ? 'Không tìm thấy mặt hàng phù hợp' : 'Kho chưa có mặt hàng cần bổ sung' }}</p>
-                        <p class="mt-1 text-xs text-slate-500">Thử thay đổi từ khóa tìm kiếm hoặc bộ lọc tồn kho.</p>
+                        <p class="mt-1 text-xs text-slate-500">Thử từ khóa hoặc bộ lọc khác.</p>
                     </div>
                     <div v-else class="divide-y divide-slate-100">
                         <div v-for="product in paginatedProducts" :key="product.id" class="px-3 py-2 transition hover:bg-blue-50/50 sm:px-4">
@@ -610,7 +610,7 @@ onMounted(() => {
                 <div class="max-h-[50dvh] min-h-32 flex-1 overflow-y-auto p-3 sm:p-4 lg:max-h-[calc(100dvh-18rem)]">
                     <div v-if="!selectedItems.length" class="flex h-full min-h-28 flex-col items-center justify-center text-center text-slate-400">
                         <ShoppingBasket class="h-8 w-8" />
-                        <p class="mt-2 text-xs">Chọn sản phẩm bên trái để lên danh sách.</p>
+                        <p class="mt-2 text-xs">Chọn sản phẩm bên trái.</p>
                     </div>
                     <div v-else class="overflow-x-auto">
                         <table class="m-cards rep-table w-full min-w-[500px] table-fixed border-collapse text-xs">

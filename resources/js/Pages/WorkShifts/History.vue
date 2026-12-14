@@ -167,7 +167,7 @@ useAutoRefresh({ channels: ['work_shifts', 'users'], keys: ['shifts'] })
             <button type="button" class="flex h-[42px] shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50" title="Xóa bộ lọc nhân viên" aria-label="Xóa bộ lọc nhân viên" @click="clearFilters"><RotateCcw :size="14" /><span class="hidden md:inline">Xóa lọc</span></button>
             </div>
             </div>
-            <p class="mt-2 text-xs text-slate-500">{{ dateOptions.length }} ngày có dữ liệu <span class="text-slate-400">· chỉ xem được tối đa 30 ngày gần nhất</span></p>
+            <p class="mt-2 text-xs text-slate-500">{{ dateOptions.length }} ngày có dữ liệu <span class="text-slate-400">· tối đa 30 ngày gần nhất</span></p>
         </section>
 
         <section class="min-w-0 space-y-3">

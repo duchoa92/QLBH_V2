@@ -41,7 +41,7 @@ const submit = () => {
                 <KeyRound class="h-6 w-6" />
             </div>
             <h1 class="text-xl font-semibold text-gray-900">Tạo mật khẩu mới</h1>
-            <p class="mt-2 text-sm text-gray-600">Chọn mật khẩu mới để tiếp tục sử dụng tài khoản.</p>
+            <p class="mt-2 text-sm text-gray-600">Đặt mật khẩu mới.</p>
         </div>
 
         <form @submit.prevent="submit">

@@ -788,7 +788,7 @@ const historyCount = type => type === 'all'
     <div class="space-y-3">
         <PageHeader
             title="Tra cứu"
-            description="Tìm sản phẩm, IMEI / Serial, bảo hành, khách hàng, nhà cung cấp, hóa đơn, phiếu nhập... — hệ thống gợi ý ngay khi bạn gõ"
+            description="Tìm sản phẩm, IMEI/Serial, bảo hành, khách, nhà cung cấp, hóa đơn, phiếu nhập…"
         />
 
         <DataPanel allow-overflow>
@@ -812,7 +812,7 @@ const historyCount = type => type === 'all'
                         <!-- Danh sách gợi ý khi gõ -->
                         <div
                             v-if="suggestOpen"
-                            class="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-[420px] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl"
+                            class="absolute left-0 right-0 top-full z-30 mt-0.5 max-h-[420px] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl"
                         >
                             <div v-if="suggestLoading && !suggestions.length" class="flex items-center gap-2 px-4 py-3 text-sm text-slate-500">
                                 <span class="h-4 w-4 animate-spin rounded-full border-2 border-indigo-200 border-t-indigo-600"></span>

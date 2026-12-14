@@ -683,7 +683,7 @@ if (props.restore_preview) openRestorePreview(props.restore_preview)
                                 <div class="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"><CalendarClock :size="16" /></div>
                                 <div>
                                     <h2 class="text-sm font-semibold text-slate-800">Lịch sao lưu tự động</h2>
-                                    <p class="text-[11px] text-slate-400">Chạy nền; chỉ sao lưu khi có thay đổi dữ liệu mới</p>
+                                    <p class="text-[11px] text-slate-400">Chạy nền, chỉ sao lưu khi có thay đổi</p>
                                 </div>
                             </div>
                             <label class="relative inline-flex cursor-pointer items-center" title="Bật/tắt sao lưu tự động">
@@ -743,7 +743,7 @@ if (props.restore_preview) openRestorePreview(props.restore_preview)
                         </p>
                         <p class="mt-3 flex items-start gap-1.5 rounded-lg px-2.5 py-2 text-[11px] leading-relaxed" :class="schedule.pending_changes ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'">
                             <Info :size="13" class="mt-0.5 shrink-0" />
-                            <span v-if="schedule.pending_changes">Có thay đổi dữ liệu chưa được sao lưu. Đến giờ chạy, hệ thống sẽ sao lưu.</span>
+                            <span v-if="schedule.pending_changes">Có thay đổi chưa sao lưu; đến giờ sẽ tự sao lưu.</span>
                             <span v-else>Chưa có thay đổi dữ liệu mới nên đến giờ chạy hệ thống sẽ <strong>bỏ qua</strong>, không tạo bản sao lưu trùng.<template v-if="schedule.last_skipped_at"> Lần bỏ qua gần nhất: {{ schedule.last_skipped_at }}.</template></span>
                         </p>
 
@@ -854,7 +854,7 @@ if (props.restore_preview) openRestorePreview(props.restore_preview)
                                         <h2 class="truncate text-xs font-semibold text-slate-800">Bản sao lưu đám mây</h2>
                                         <span v-if="props.cloud_connections.length" class="rounded border border-sky-200 bg-sky-50 px-1.5 text-[10px] font-medium text-sky-700">{{ props.cloud_connections.length }} kho</span>
                                     </div>
-                                    <p class="truncate text-[11px] text-slate-500">Tự động đẩy bản sao lưu lên kho đã kết nối</p>
+                                    <p class="truncate text-[11px] text-slate-500">Tự tải bản sao lưu lên kho đã kết nối</p>
                                 </div>
                             </div>
                             <button type="button" class="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-sky-700" :class="showCloudStorage && 'border-sky-200 bg-sky-50 text-sky-700'" :aria-expanded="showCloudStorage" aria-controls="cloud-backup-storage" @click="showCloudStorage = !showCloudStorage">
@@ -912,7 +912,7 @@ if (props.restore_preview) openRestorePreview(props.restore_preview)
                             <div class="flex items-center gap-3">
                                 <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700"><FileArchive :size="18" /></div>
                                 <div class="min-w-0">
-                                    <div class="text-xs font-bold text-slate-800">Khôi phục từ tệp sao lưu bên ngoài (.ZIP)</div>
+                                    <div class="text-xs font-bold text-slate-800">Khôi phục từ tệp .ZIP</div>
                                     <div class="mt-0.5 break-all text-[11px] text-slate-500">{{ selectedFileName || 'Chọn tệp sao lưu chuẩn định dạng .zip từ máy tính (tối đa 512 MB).' }}</div>
                                 </div>
                             </div>
@@ -1067,7 +1067,7 @@ if (props.restore_preview) openRestorePreview(props.restore_preview)
                                     <span class="mt-1 block text-[11px] leading-4 text-slate-500">Thay dữ liệu hiện tại hoàn toàn.</span>
                                 </button>
                             </div>
-                            <p v-if="!canMergeRestore" class="text-[11px] text-amber-700">Cấu trúc bảng không tương thích nên chỉ có thể thay toàn bộ dữ liệu.</p>
+                            <p v-if="!canMergeRestore" class="text-[11px] text-amber-700">Cấu trúc bảng không tương thích: chỉ thay được toàn bộ dữ liệu.</p>
                         </template>
                         <div v-else class="grid gap-3 sm:grid-cols-2">
                             <FloatingSelect name="restore_mode" v-model="restoreForm.mode" label="Phương thức khôi phục" :options="restoreModeOptions" />

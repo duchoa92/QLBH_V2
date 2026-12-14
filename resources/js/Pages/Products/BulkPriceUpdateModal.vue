@@ -303,7 +303,7 @@ const submit = () => {
                         <template v-else-if="singleMode === 'variant'">Sản phẩm có biến thể</template>
                         <template v-else>Sản phẩm đơn thể / phụ kiện</template>
                     </p>
-                    <p class="mt-0.5 text-[11px] text-slate-500">Chỉ đổi giá bán của hàng còn trong kho, không ảnh hưởng giá vốn.</p>
+                    <p class="mt-0.5 text-[11px] text-slate-500">Chỉ đổi giá bán hàng còn trong kho, không đổi giá vốn.</p>
                 </div>
             </div>
             <button type="button" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white hover:text-slate-700" aria-label="Đóng" @click="emit('close')"><X :size="19" /></button>

@@ -199,7 +199,7 @@ const defaultDate = computed(() => (month.value === localToday().slice(0, 7) ? l
         <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
                 <h1 class="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Chi phí cố định & Vận hành</h1>
-                <p class="mt-0.5 text-sm text-slate-500">Theo dõi các khoản chi thực tế và lịch thanh toán định kỳ tại cửa hàng</p>
+                <p class="mt-0.5 text-sm text-slate-500">Khoản chi thực tế và lịch chi định kỳ</p>
             </div>
             <div class="inline-flex items-center self-start rounded-xl border border-slate-200 bg-white p-1 shadow-sm sm:self-auto">
                 <button type="button" class="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900" title="Tháng trước" @click="changeMonth(-1)"><ChevronLeft :size="16" /></button>
@@ -330,7 +330,7 @@ const defaultDate = computed(() => (month.value === localToday().slice(0, 7) ? l
                     </div>
                 </div>
             </div>
-            <div v-else class="p-8 text-center text-sm text-slate-400">Chưa thiết lập lịch chi phí cố định nào.</div>
+            <div v-else class="p-8 text-center text-sm text-slate-400">Chưa có lịch chi phí cố định.</div>
         </section>
 
         <ExpenseDetailModal

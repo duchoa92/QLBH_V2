@@ -40,7 +40,7 @@ const submit = async () => {
                     <ShieldCheck class="h-6 w-6" />
                 </span>
                 <h1 class="mt-4 text-2xl font-bold tracking-tight text-slate-900">Chào mừng bạn trở lại</h1>
-                <p class="mt-2 text-sm leading-6 text-slate-500">Đăng nhập để tiếp tục quản lý cửa hàng của bạn.</p>
+                <p class="mt-2 text-sm leading-6 text-slate-500">Đăng nhập để quản lý cửa hàng.</p>
             </header>
 
             <div v-if="status" class="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm font-medium text-emerald-800">

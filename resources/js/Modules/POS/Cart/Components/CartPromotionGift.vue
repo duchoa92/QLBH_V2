@@ -54,7 +54,7 @@ onBeforeUnmount(() => document.removeEventListener('click', hideResultsOnOutside
                 item.gift_results &&
                 item.gift_results.length
             "
-            class="absolute left-0 top-full z-[60] mt-1 max-h-60 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl shadow-slate-900/10 ring-1 ring-black/5"
+            class="absolute left-0 top-full z-[60] mt-0.5 max-h-60 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl shadow-slate-900/10 ring-1 ring-black/5"
         >
 
             <button

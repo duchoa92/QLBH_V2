@@ -178,7 +178,7 @@ const submit = () => {
                 </div>
                 <label v-if="!editing" class="flex cursor-pointer select-none items-center gap-2 pt-1">
                     <input v-model="form.save_rate" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-sky-600" />
-                    <span class="text-xs font-medium text-slate-700">Lưu đơn giá này làm mặc định cho lần sau</span>
+                    <span class="text-xs font-medium text-slate-700">Lưu đơn giá làm mặc định</span>
                 </label>
             </div>
 

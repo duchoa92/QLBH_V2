@@ -450,7 +450,7 @@ const confirm = () => {
                                 </span>
                             </div>
                         </button>
-                        <p v-if="!visibleVariants.length" class="col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">Các biến thể của sản phẩm hiện đã hết hàng.</p>
+                        <p v-if="!visibleVariants.length" class="col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">Các biến thể đã hết hàng.</p>
                     </div>
                 </div>
 

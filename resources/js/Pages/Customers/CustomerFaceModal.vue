@@ -474,7 +474,7 @@ const remove = async () => {
                 <div>
                     <div class="mb-1.5 flex items-center justify-between text-xs">
                         <span class="font-bold text-slate-700">Mẫu đã thu thập: {{ samples.length }}/{{ MAX_SAMPLES }}</span>
-                        <span class="text-slate-400">1 ảnh rõ mặt là đủ; thêm ảnh nhiều góc sẽ nhận chính xác hơn</span>
+                        <span class="text-slate-400">1 ảnh rõ mặt là đủ; thêm nhiều góc sẽ chính xác hơn</span>
                     </div>
                     <div v-if="samples.length" class="flex flex-wrap gap-2">
                         <div v-for="sample in samples" :key="sample.id" class="relative">
@@ -484,7 +484,7 @@ const remove = async () => {
                             <button type="button" class="absolute -right-1.5 -top-1.5 rounded-full bg-slate-700 p-0.5 text-white shadow hover:bg-rose-600" aria-label="Bỏ mẫu này" @click="removeSample(sample.id)"><X class="h-3.5 w-3.5" /></button>
                         </div>
                     </div>
-                    <div v-else class="rounded-xl border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-400">Chưa có mẫu nào. Chọn một hoặc nhiều nguồn ở trên để thêm.</div>
+                    <div v-else class="rounded-xl border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-400">Chưa có mẫu. Chọn nguồn ở trên để thêm.</div>
                 </div>
             </template>
 

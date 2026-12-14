@@ -625,7 +625,7 @@ useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments',
                     <div class="flex items-center justify-between mb-4">
                         <div>
                             <h3 class="text-base font-bold text-slate-900">Giao dịch mới nhất</h3>
-                            <p class="text-xs text-slate-500">Các hóa đơn POS và phiếu sửa chữa gần đây</p>
+                            <p class="text-xs text-slate-500">Hóa đơn và phiếu sửa gần đây</p>
                         </div>
                         <Link href="/sales" class="text-xs font-bold text-blue-600 hover:underline">
                             Tất cả hóa đơn
@@ -692,7 +692,7 @@ useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments',
                 <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
                     <div>
                         <h3 class="text-base font-bold text-slate-900 mb-1">Cơ cấu Doanh thu</h3>
-                        <p class="text-xs text-slate-500 mb-4">Tỷ trọng đóng góp theo dịch vụ (tháng này)</p>
+                        <p class="text-xs text-slate-500 mb-4">Tỷ trọng theo dịch vụ (tháng này)</p>
 
                         <div class="h-[200px] relative">
                             <Doughnut :data="doughnutChartData" :options="doughnutChartOptions" />

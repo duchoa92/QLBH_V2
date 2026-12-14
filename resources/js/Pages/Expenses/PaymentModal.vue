@@ -115,7 +115,7 @@ const submit = () => {
                 </div>
                 <label class="flex cursor-pointer select-none items-center gap-2">
                     <input v-model="form.save_rate" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-sky-600" />
-                    <span class="text-xs font-medium text-slate-700">Cập nhật đơn giá & chỉ số mới làm đầu kỳ sau</span>
+                    <span class="text-xs font-medium text-slate-700">Lưu đơn giá & chỉ số làm đầu kỳ sau</span>
                 </label>
                 <p v-if="clientError || form.errors.new_index || form.errors.unit_price" class="text-xs font-semibold text-rose-600">{{ clientError || form.errors.new_index || form.errors.unit_price }}</p>
             </div>

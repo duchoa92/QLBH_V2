@@ -81,9 +81,9 @@ defineExpose({ submit, saving: computed(() => saving.value) })
 
 <template>
     <section class="rounded-xl border border-emerald-200 bg-white p-3">
-        <h3 class="mb-3 text-sm font-bold text-emerald-800">Hoàn tất sửa · chọn loại xử lý và tính chi phí</h3>
+        <h3 class="mb-3 text-sm font-bold text-emerald-800">Hoàn tất sửa · chọn loại xử lý</h3>
         <div class="space-y-4"><div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <div v-if="props.declineWarranty" class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm font-semibold text-rose-800 sm:col-span-2">Đã chọn từ chối bảo hành · phiếu sẽ tính theo sửa dịch vụ.</div>
+                <div v-if="props.declineWarranty" class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm font-semibold text-rose-800 sm:col-span-2">Từ chối bảo hành · tính theo sửa dịch vụ.</div>
                 <button v-else type="button" class="flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm font-semibold transition" :class="billingType === 'service' ? 'border-blue-400 bg-blue-50 text-blue-800 ring-1 ring-blue-200' : 'border-slate-200 bg-white text-slate-600'" @click="selectBillingType('service')"><Wrench class="h-4 w-4" />Sửa dịch vụ</button>
                 <button v-if="!props.declineWarranty" type="button" class="flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50" :class="billingType === 'warranty' ? 'border-emerald-400 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200' : 'border-slate-200 bg-white text-slate-600'" :disabled="!hasWarrantyCandidate" :title="!hasWarrantyCandidate ? 'Phiếu không có căn cứ bảo hành còn hiệu lực' : ''" @click="selectBillingType('warranty')"><ShieldCheck class="h-4 w-4" />Bảo hành</button>
                 <div v-if="!hasWarrantyCandidate && repair.warranty_source_type" class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 sm:col-span-2">
@@ -93,7 +93,7 @@ defineExpose({ submit, saving: computed(() => saving.value) })
             <div v-if="isWarrantyBilling" class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
                 <strong>Phiếu xử lý bảo hành</strong>
                 <span v-if="repair.warranty_expires_at"> · Căn cứ còn hạn đến {{ formatDate(repair.warranty_expires_at) }}</span>
-                <p class="mt-1">Phần chi phí được duyệt bảo hành sẽ trừ khỏi số tiền khách cần thanh toán; phần ngoài phạm vi vẫn tính phí.</p>
+                <p class="mt-1">Phần bảo hành được duyệt trừ vào tiền khách trả; phần ngoài bảo hành vẫn tính phí.</p>
             </div>
             <div class="rounded-xl border border-slate-200 bg-white p-3">
                 <div class="mb-2 text-xs font-bold uppercase tracking-wide text-slate-600">Linh kiện đã chọn ở bước sửa ngay</div>

@@ -106,7 +106,7 @@ const title = computed(() => `Hủy ${props.orderLabel}`)
                     </li>
                 </ul>
                 <div class="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-                    <span class="font-semibold text-slate-500">Giá trị hàng hủy (chưa tính giảm giá/VAT)</span>
+                    <span class="font-semibold text-slate-500">Giá trị hàng hủy (chưa giảm giá/VAT)</span>
                     <span class="font-extrabold text-rose-700">{{ money(pickedAmount) }}</span>
                 </div>
             </div>
@@ -116,7 +116,7 @@ const title = computed(() => `Hủy ${props.orderLabel}`)
                 <textarea
                     v-model="reason"
                     rows="2"
-                    placeholder="Nhập lý do hoặc chọn gợi ý bên dưới..."
+                    placeholder="Nhập lý do hoặc chọn gợi ý…"
                     class="w-full rounded-xl border border-slate-200 p-3 text-xs outline-none transition focus:border-rose-500 focus:ring-2 focus:ring-rose-100"
                 ></textarea>
                 <div class="mt-2 flex flex-wrap gap-1.5">

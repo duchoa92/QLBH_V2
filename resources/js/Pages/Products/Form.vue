@@ -1231,7 +1231,7 @@ const submit = () => {
                             class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-100"
                         />
                         <p v-if="form.errors.search_keywords" class="mt-1 text-xs text-red-500">{{ form.errors.search_keywords }}</p>
-                        <p class="mt-1 text-[11px] italic text-slate-400">Dán thoải mái nhiều mã, cách nhau bằng dấu phẩy. Gõ bất kỳ mã nào ở POS, nhập kho hay tìm sản phẩm đều ra sản phẩm này.</p>
+                        <p class="mt-1 text-[11px] italic text-slate-400">Nhiều mã, cách nhau bằng dấu phẩy. Gõ mã nào ở POS, nhập kho hay tìm kiếm cũng ra sản phẩm này.</p>
                     </div>
 
                     <div>
@@ -1302,7 +1302,7 @@ const submit = () => {
                             Tương đương {{ Math.min(MAX_WARRANTY_DAYS, Number(form.warranty_value) * warrantyUnitDays(form.warranty_unit)) }} ngày
                         </p>
                         <p v-else class="text-xs italic text-slate-400">(Để trống nếu không bảo hành)</p>
-                        <p class="text-[11px] leading-snug text-slate-400">Chỉ là giá trị gợi ý, tự điền khi nhập hàng. Khi bán, bảo hành ghi ở phiếu nhập được ưu tiên.</p>
+                        <p class="text-[11px] leading-snug text-slate-400">Chỉ là gợi ý, tự điền khi nhập hàng. Khi bán ưu tiên bảo hành ghi ở phiếu nhập.</p>
                         <span v-if="form.errors.warranty_days" class="block text-[11px] text-red-600">{{ form.errors.warranty_days }}</span>
                     </div>
                 </div>
@@ -1508,7 +1508,7 @@ const submit = () => {
                                 </table>
                             </div>
                         </div>
-                        <p v-else class="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-4 text-center text-xs text-slate-500">Thêm ít nhất một giá trị cho mỗi nhóm thuộc tính để tạo biến thể.</p>
+                        <p v-else class="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-4 text-center text-xs text-slate-500">Mỗi nhóm cần ít nhất một giá trị để tạo biến thể.</p>
                     </div>
                 </div>
             </section>

@@ -105,6 +105,7 @@ const secretStyle = computed(() => props.secret && !passwordVisible.value ? { We
 
 <template>
 
+    <div class="w-full">
     <div class="relative w-full">
 
         <input
@@ -153,11 +154,6 @@ const secretStyle = computed(() => props.secret && !passwordVisible.value ? { We
             class="pointer-events-none absolute left-3 top-2.5 hidden text-sm text-gray-400 peer-placeholder-shown:block peer-focus:hidden"
             :class="placeholderClass"
         >{{ placeholderText }}</span>
-        <!-- Lỗi-->
-        <p v-if="error" class="text-red-500 text-sm mt-1">
-            {{ error }} 
-        </p>
-
         <label
             v-if="floatingLabel"
             :for="id || name"
@@ -172,6 +168,11 @@ const secretStyle = computed(() => props.secret && !passwordVisible.value ? { We
 
         </label>
 
+    </div>
+        <!-- Lỗi: nằm ngoài khung định vị để các nút trong ô không bị lệch khi có thông báo lỗi -->
+        <p v-if="error" class="text-red-500 text-sm mt-1">
+            {{ error }}
+        </p>
     </div>
 
 </template>

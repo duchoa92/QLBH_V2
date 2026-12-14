@@ -401,7 +401,7 @@ defineExpose({ footerActionLabel, footerActionShort, footerBusy, footerShowCance
                     <input v-model="continueAsService" type="checkbox" class="rounded border-blue-300 text-blue-600 focus:ring-blue-500" />
                     <span>Tiếp tục sửa dịch vụ</span>
                 </label>
-                <p class="text-[11px] text-rose-700">Nếu không chọn sửa dịch vụ, lưu sẽ kết thúc phiếu và vô hiệu hóa căn cứ bảo hành.</p>
+                <p class="text-[11px] text-rose-700">Không chọn sửa dịch vụ: lưu sẽ kết thúc phiếu và hủy căn cứ bảo hành.</p>
             </section>
 
             <template v-if="!declineWarranty || continueAsService">
@@ -441,7 +441,7 @@ defineExpose({ footerActionLabel, footerActionShort, footerBusy, footerShowCance
                         <input ref="progressImageInput" class="hidden" type="file" accept="image/*" multiple @change="updateProgressImages" />
                         <input ref="progressCameraFallbackInput" class="hidden" type="file" accept="image/*" capture="environment" @change="updateProgressImages" />
                     </div>
-                    <p class="text-[10px] text-slate-500">Ảnh đã lưu vẫn được giữ; có thể bổ sung ảnh tiến trình · tối đa 5 MB/ảnh.</p>
+                    <p class="text-[10px] text-slate-500">Ảnh đã lưu được giữ · thêm ảnh tối đa 5 MB/ảnh.</p>
                     <div v-if="savedProgressImages.length || progressImagePreviews.length" class="flex flex-wrap gap-2">
                         <button v-for="(image, index) in savedProgressImages" :key="`saved-${image.id || image.url}-${index}`" type="button" class="group relative h-20 w-20 overflow-hidden rounded-lg border border-slate-200 bg-slate-50" :title="`Xem ${image.group}`" @click="imageViewer = { ...image, saved: true }">
                             <img :src="image.url" :alt="image.group" class="h-full w-full object-cover" />
@@ -521,7 +521,7 @@ defineExpose({ footerActionLabel, footerActionShort, footerBusy, footerShowCance
 
         <BaseModal v-if="progressCameraOpen" title="Chụp ảnh tiến trình" size="lg" @close="stopProgressCamera">
             <div class="space-y-3">
-                <p class="text-xs text-slate-500">Ảnh chụp sẽ được thêm vào tiến trình sửa chữa.</p>
+                <p class="text-xs text-slate-500">Ảnh sẽ thêm vào tiến trình sửa.</p>
                 <div class="relative aspect-video overflow-hidden rounded-xl bg-slate-950">
                     <video ref="progressPhotoVideo" autoplay playsinline class="h-full w-full object-contain" />
                     <div v-if="progressCameraLoading" class="absolute inset-0 flex items-center justify-center bg-slate-950/60 text-sm font-semibold text-white">Đang mở camera…</div>

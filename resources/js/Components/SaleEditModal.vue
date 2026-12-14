@@ -618,7 +618,7 @@ const confirmItemOptions = ({ variant, imei }) => {
                     <div v-else v-click-outside="hideCustomerSearchResults" class="relative">
                         <FloatingInput v-model="customerQuery" label="Khách hàng" placeholder-text="Khách lẻ · tìm theo tên, SĐT hoặc CCCD" input-class="!h-10 !rounded-lg !border-slate-300 !py-2 !pl-3 !pr-12 focus:!border-blue-500" @focus="customerSearchOpen = true" @input="searchCustomers" />
                         <CustomerIdCardScanner class="absolute right-1 top-1/2 -translate-y-1/2 " @search="customerQuery = $event; customerSearchOpen = true; searchCustomers()" />
-                        <div v-if="customerSearchOpen && customerResults.length" class="absolute left-0 right-0 top-full z-20 mt-1 max-h-48 overflow-y-auto rounded-md border bg-white shadow-lg">
+                        <div v-if="customerSearchOpen && customerResults.length" class="absolute left-0 right-0 top-full z-20 mt-0.5 max-h-48 overflow-y-auto rounded-md border bg-white shadow-lg">
                             <button v-for="customer in customerResults" :key="customer.id" type="button" @click="chooseCustomer(customer)" class="block w-full border-b px-3 py-2 text-left text-sm hover:bg-blue-50"><b>{{ customer.full_name }}</b><span class="ml-2 text-xs text-slate-500">{{ customer.phone || customer.code }}</span></button>
                         </div>
                     </div>

@@ -141,13 +141,13 @@ const copyReport = async () => {
         body-class="space-y-3 bg-slate-50/60 p-4"
         @close="closeModal"
     >
-        <p class="text-[11px] text-slate-500">Thử từng chặng: cài đặt → dịch vụ AI → kết nối camera → hình ảnh → nhận diện → xem trực tiếp.</p>
+        <p class="text-[11px] text-slate-500">Kiểm tra lần lượt: cài đặt → AI → camera → hình → nhận diện → xem trực tiếp.</p>
 
         <div v-if="running" class="flex items-start gap-2 rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-900" role="status">
             <Loader2 :size="15" class="mt-px shrink-0 animate-spin" />
             <div>
                 <p class="font-semibold">Đang kiểm tra ... {{ seconds }}s</p>
-                <p class="mt-0.5 text-indigo-800/90">Có thể mất tới 30 giây nếu camera không phản hồi. Muốn thử nhận diện: đứng chính diện trước camera ngay bây giờ.</p>
+                <p class="mt-0.5 text-indigo-800/90">Tối đa 30 giây. Muốn thử nhận diện, hãy đứng chính diện trước camera.</p>
             </div>
         </div>
 

@@ -530,10 +530,10 @@ const submit = async () => {
                 <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-600"><ScanFace class="h-5 w-5" /></span>
                 <div class="min-w-0">
                     <div class="text-sm font-bold text-slate-900">Nhận diện khuôn mặt</div>
-                    <div v-if="!customer?.id" class="text-xs text-slate-500">Lưu khách hàng trước, rồi mở lại để đăng ký khuôn mặt.</div>
-                    <div v-else-if="!faceFeatureOn" class="text-xs text-amber-600">Tính năng đang tắt. Bật tại Cài đặt → Camera & nhận diện.</div>
-                    <div v-else-if="faceRegistered" class="text-xs font-semibold text-emerald-600">Đã đăng ký, POS sẽ gợi ý khách khi đến quầy.</div>
-                    <div v-else class="text-xs text-slate-500">Chưa đăng ký. Cần khách đồng ý trước khi lưu dữ liệu khuôn mặt.</div>
+                    <div v-if="!customer?.id" class="text-xs text-slate-500">Lưu khách trước, rồi mở lại để đăng ký khuôn mặt.</div>
+                    <div v-else-if="!faceFeatureOn" class="text-xs text-amber-600">Đang tắt. Bật tại Cài đặt → Camera & nhận diện.</div>
+                    <div v-else-if="faceRegistered" class="text-xs font-semibold text-emerald-600">Đã đăng ký; POS gợi ý khách khi đến quầy.</div>
+                    <div v-else class="text-xs text-slate-500">Chưa đăng ký. Cần khách đồng ý.</div>
                 </div>
             </div>
             <button v-if="customer?.id" type="button" class="rounded-xl bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700" @click="openFaceModal">
@@ -565,7 +565,7 @@ const submit = async () => {
             <section class="w-full max-w-md overflow-hidden rounded-xl bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="duplicate-customer-phone-title" @keydown.esc.stop.prevent="closePhoneDuplicateModal" tabindex="-1">
                 <header class="flex items-start justify-between gap-3 border-b border-amber-100 bg-amber-50 px-4 py-3">
                     <div>
-                        <h2 id="duplicate-customer-phone-title" class="text-sm font-bold text-amber-950">Số điện thoại đã tồn tại trong hệ thống</h2>
+                        <h2 id="duplicate-customer-phone-title" class="text-sm font-bold text-amber-950">Số điện thoại đã tồn tại</h2>
                     </div>
                     <button type="button" class="rounded-lg px-2 py-1 text-lg leading-none text-amber-700 hover:bg-amber-100" aria-label="Đóng" @click="closePhoneDuplicateModal">×</button>
                 </header>

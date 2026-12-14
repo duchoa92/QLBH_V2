@@ -83,7 +83,7 @@ const setDefault = index => accounts.value.forEach((account, i) => { account.is_
 
         <section class="sm:col-span-2 rounded-xl border border-slate-200 p-3 sm:p-4">
             <div class="mb-3 flex items-center justify-between gap-3">
-                <div><h3 class="font-semibold text-slate-800">Tài khoản ngân hàng nhà cung cấp</h3><p class="text-xs text-slate-500">Chọn tài khoản mặc định dùng khi thanh toán phiếu nhập.</p></div>
+                <div><h3 class="font-semibold text-slate-800">Tài khoản ngân hàng nhà cung cấp</h3><p class="text-xs text-slate-500">Tài khoản mặc định khi thanh toán phiếu nhập.</p></div>
                 <button type="button" class="shrink-0 rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50" :disabled="accounts.length >= 10" @click="addBankAccount">+ Thêm tài khoản</button>
             </div>
             <div v-if="!accounts.length" class="rounded-lg bg-slate-50 px-3 py-4 text-center text-sm text-slate-500">Chưa khai báo tài khoản ngân hàng.</div>

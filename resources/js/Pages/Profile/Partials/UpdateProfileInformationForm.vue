@@ -74,7 +74,7 @@ onBeforeUnmount(clearPreview)
             </span>
             <div>
                 <h2 class="text-base font-bold text-slate-900">Thông tin cá nhân</h2>
-                <p class="text-xs text-slate-500">Cập nhật ảnh đại diện, tên hiển thị và thông tin liên hệ của bạn.</p>
+                <p class="text-xs text-slate-500">Ảnh đại diện, tên hiển thị và liên hệ.</p>
             </div>
         </header>
 
@@ -89,7 +89,7 @@ onBeforeUnmount(clearPreview)
                 <div class="min-w-0 flex-1 space-y-2">
                     <div>
                         <p class="text-xs font-semibold text-slate-800">Ảnh đại diện tài khoản</p>
-                        <p class="text-[11px] text-slate-500">Chấp nhận định dạng JPG, PNG hoặc WebP. Dung lượng tối đa 5 MB.</p>
+                        <p class="text-[11px] text-slate-500">JPG, PNG hoặc WebP · tối đa 5 MB.</p>
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2">
@@ -119,7 +119,7 @@ onBeforeUnmount(clearPreview)
             <div v-if="mustVerifyEmail && user.email_verified_at === null" class="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-900">
                 <MailWarning class="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
                 <div>
-                    <p>Địa chỉ email của bạn hiện chưa được xác minh.</p>
+                    <p>Email chưa xác minh.</p>
                     <Link :href="route('verification.send')" method="post" as="button" class="mt-1 font-semibold text-amber-950 underline hover:text-amber-800">
                         Bấm vào đây để gửi lại email xác minh
                     </Link>

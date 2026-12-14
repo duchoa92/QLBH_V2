@@ -167,7 +167,7 @@ const submit = () => {
                     <ActionButton v-if="canManageRoles" variant="secondary" class="!px-2.5 !py-1.5 text-xs" @click="openRoleManager">
                         <ShieldCheck class="h-3.5 w-3.5" /> Quản lý vai trò
                     </ActionButton>
-                    <p class="text-xs text-slate-500">Tạo hoặc chỉnh sửa vai trò trong cửa sổ quản lý riêng.</p>
+                    <p class="text-xs text-slate-500">Quản lý vai trò ở cửa sổ riêng.</p>
                 </div>
             </div>
         </div>

@@ -542,7 +542,7 @@ const submit = () => {
 
                 <!-- MA QR THANH TOAN -->
                 <div v-if="usesBankPayment && (!editMode || remainingToCollect > 0)">
-                    <p v-if="mixedPayment" class="mb-2 inline-flex rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700">Thanh toán kết hợp · tiền mặt + chuyển khoản</p>
+                    <p v-if="mixedPayment" class="mb-2 inline-flex rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700">Tiền mặt + chuyển khoản</p>
                     <div v-if="bankAccounts.length" class="mb-3">
                         <label for="checkout-bank-account" class="block min-w-0 text-xs font-semibold text-slate-600">
                             Tài khoản nhận tiền
@@ -579,8 +579,8 @@ const submit = () => {
                         v-else-if="!editMode && (bankManualFallback || !hasBankSettings)"
                         class="rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-center text-xs font-semibold text-amber-800"
                     >
-                        <template v-if="bankManualFallback">Không kết nối được dịch vụ đối soát. Bạn vẫn có thể nhập số tiền nhận và xác nhận thanh toán thủ công.</template>
-                        <template v-else>Chưa cấu hình tài khoản ngân hàng trong Cài đặt. Bạn vẫn có thể nhập số tiền nhận và xác nhận thủ công.</template>
+                        <template v-if="bankManualFallback">Không kết nối được đối soát. Nhập số tiền và xác nhận thủ công.</template>
+                        <template v-else>Chưa cấu hình tài khoản ngân hàng. Nhập số tiền và xác nhận thủ công.</template>
                     </div>
                 </div>
 

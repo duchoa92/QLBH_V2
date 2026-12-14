@@ -30,7 +30,7 @@ const updatePassword = () => {
             </span>
             <div>
                 <h2 class="text-base font-bold text-slate-900">Bảo mật tài khoản</h2>
-                <p class="text-xs text-slate-500">Đổi mật khẩu định kỳ để bảo vệ thông tin cá nhân và dữ liệu hệ thống.</p>
+                <p class="text-xs text-slate-500">Nên đổi mật khẩu định kỳ.</p>
             </div>
         </header>
 

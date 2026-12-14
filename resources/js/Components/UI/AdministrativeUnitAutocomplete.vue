@@ -105,7 +105,7 @@ const handleKeydown = event => {
             v-if="isOpen"
             :id="`${id}-options`"
             role="listbox"
-            class="absolute left-0 right-0 z-[80] mt-1 max-h-60 overflow-auto rounded-lg border border-slate-200 bg-white py-1 shadow-xl"
+            class="absolute left-0 right-0 z-[80] mt-0.5 max-h-60 overflow-auto rounded-lg border border-slate-200 bg-white py-1 shadow-xl"
         >
             <li v-if="loading" class="px-3 py-2 text-sm text-slate-500">Đang tải danh sách...</li>
             <li v-else-if="!filteredOptions.length" class="px-3 py-2 text-sm text-slate-500">Không có kết quả phù hợp; bạn vẫn có thể nhập thủ công.</li>

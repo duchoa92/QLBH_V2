@@ -1090,8 +1090,8 @@ const bankLockedText = computed(() =>
                                 </div>
                                 <div v-if="form.tax_revenue_source === 'bank'" class="rounded-lg border border-slate-200 p-3">
                                     <p class="text-xs font-semibold text-slate-700">Tài khoản được tính</p>
-                                    <p class="mb-2 text-[11px] text-slate-500">Không chọn tài khoản nào = tính tất cả. Chọn tài khoản cụ thể thì chỉ tính hóa đơn bán hàng ghi đúng tài khoản đó.</p>
-                                    <p v-if="!taxAccountChoices.length" class="text-xs text-amber-700">Chưa có tài khoản ngân hàng nào trong Cài đặt → Thanh toán.</p>
+                                    <p class="mb-2 text-[11px] text-slate-500">Không chọn = tính tất cả. Chọn tài khoản thì chỉ tính hóa đơn ghi đúng tài khoản đó.</p>
+                                    <p v-if="!taxAccountChoices.length" class="text-xs text-amber-700">Chưa có tài khoản ngân hàng (Cài đặt → Thanh toán).</p>
                                     <label v-for="account in taxAccountChoices" :key="account.number" class="flex cursor-pointer items-center gap-2 py-1 text-sm text-slate-700">
                                         <input v-model="form.tax_revenue_accounts" type="checkbox" :value="account.number" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
                                         <span class="min-w-0 truncate">{{ account.label }}</span>
@@ -1111,7 +1111,7 @@ const bankLockedText = computed(() =>
                             <SettingSwitch
                                 v-model="form.notice_banner_default_collapsed"
                                 title="Thu gọn sẵn thanh thông báo vào quả chuông"
-                                description="Gộp cảnh báo hệ thống, chi phí, ngưỡng doanh thu, việc cần làm. Thu gọn thì mọi thông báo nằm trong quả chuông; mỗi máy vẫn tự đổi được."
+                                description="Thu gọn: mọi thông báo nằm trong quả chuông. Mỗi máy tự đổi được."
                             />
                         </SettingBlock>
                         <SettingBlock title="Chuông thông báo">
@@ -1284,7 +1284,7 @@ const bankLockedText = computed(() =>
                                     <span v-if="item.vat_preferred" class="ml-1 rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">VAT</span>
                                 </button>
                             </div>
-                            <p v-else class="min-w-0 flex-1 text-sm text-slate-500">Chưa có tài khoản nào. Bấm “Thêm tài khoản” để nhập thông tin nhận chuyển khoản.</p>
+                            <p v-else class="min-w-0 flex-1 text-sm text-slate-500">Chưa có tài khoản. Bấm “Thêm tài khoản”.</p>
                             <button
                                 v-if="can_update_bank_settings && form.bank_accounts.length < 10"
                                 type="button"
@@ -1421,8 +1421,8 @@ const bankLockedText = computed(() =>
                             <details class="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
                                 <summary class="cursor-pointer font-semibold text-slate-700">Hướng dẫn cấu hình webhook</summary>
                                 <p class="mt-2">Webhook URL: <code class="select-all break-all font-semibold text-violet-700">{{ bankWebhookEndpoint }}</code></p>
-                                <p v-if="account.payment_provider === 'apipay'" class="mt-1 leading-relaxed">Đăng ký URL này trong ApiPay → Cài đặt → Webhooks (cần HTTPS, truy cập được từ Internet) rồi nhập secret được trả về. QR của ApiPay sẽ hiển thị trên POS và webhook ghép giao dịch theo mã hóa đơn.</p>
-                                <p v-else class="mt-1 leading-relaxed">Dán URL này vào cấu hình webhook của dịch vụ (cần truy cập được từ Internet). POS gửi mã hóa đơn trong nội dung thanh toán để tự đối soát.</p>
+                                <p v-if="account.payment_provider === 'apipay'" class="mt-1 leading-relaxed">Đăng ký URL này trong ApiPay → Cài đặt → Webhooks (HTTPS, truy cập được từ Internet) rồi nhập secret nhận được.</p>
+                                <p v-else class="mt-1 leading-relaxed">Dán URL này vào webhook của dịch vụ (truy cập được từ Internet). POS gửi mã hóa đơn để tự đối soát.</p>
                             </details>
                             </div>
                         </div>
@@ -1545,7 +1545,7 @@ const bankLockedText = computed(() =>
                     <SettingSwitch
                         v-model="form.face_recognition_enabled"
                         title="Nhận diện khuôn mặt và camera"
-                        description="Bật thì hiện các mục bên dưới và dịch vụ camera tự chạy khi bấm Lưu. Tắt thì dịch vụ camera dừng."
+                        description="Bật: hiện các mục bên dưới, camera tự chạy khi Lưu. Tắt: dịch vụ dừng."
                     />
                 </div>
 
@@ -1666,10 +1666,10 @@ const bankLockedText = computed(() =>
                         <h3 class="px-4 pb-1 pt-3 text-sm font-bold text-slate-900">Tùy chọn</h3>
                         <div class="divide-y divide-slate-100 px-4">
                             <div class="py-3">
-                                <SettingSwitch v-model="form.face_door_camera_enabled" title="Camera cửa chạy nền" description="AI chạy liên tục trên máy chủ, kể cả khi không mở POS. Áp dụng khi bấm Lưu cài đặt." />
+                                <SettingSwitch v-model="form.face_door_camera_enabled" title="Camera cửa chạy nền" description="AI chạy nền trên máy chủ, kể cả khi không mở POS. Áp dụng khi Lưu." />
                             </div>
                             <div class="space-y-3 py-3">
-                                <SettingSwitch v-model="form.face_visit_tracking_enabled" title="Ghi nhận lượt khách" description="Đếm khách ra vào, lưu cả khách lạ để thống kê. Chỉ bật khi đã có biển báo camera." />
+                                <SettingSwitch v-model="form.face_visit_tracking_enabled" title="Ghi nhận lượt khách" description="Đếm khách ra vào, lưu cả khách lạ. Chỉ bật khi đã có biển báo camera." />
                                 <div v-if="form.face_visit_tracking_enabled" class="max-w-xs">
                                     <FloatingInput v-model="form.face_visit_retention_days" name="face_visit_retention_days" type="number" min="1" max="365" label="Tự xóa lịch sử khách sau (ngày)" />
                                     <p v-if="form.errors.face_visit_retention_days" class="mt-1 text-xs text-rose-600">{{ form.errors.face_visit_retention_days }}</p>
@@ -1690,7 +1690,7 @@ const bankLockedText = computed(() =>
                         </div>
                     </section>
 
-                    <p class="text-[11px] leading-relaxed text-slate-500">Khuôn mặt là dữ liệu sinh trắc học: chỉ đăng ký khi khách đồng ý. Hệ thống chỉ lưu dữ liệu đặc trưng, không lưu ảnh; xóa được ở trang Khách hàng.</p>
+                    <p class="text-[11px] leading-relaxed text-slate-500">Chỉ đăng ký khi khách đồng ý. Chỉ lưu dữ liệu đặc trưng, không lưu ảnh; xóa được ở trang Khách hàng.</p>
                 </template>
             </template>
         </div>
@@ -1725,7 +1725,7 @@ const bankLockedText = computed(() =>
                 <section class="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
                     <div>
                         <h2 class="text-sm font-bold text-slate-900">File thừa</h2>
-                        <p class="mt-0.5 text-xs text-slate-500">Ảnh sản phẩm, khách hàng, sửa chữa, avatar, IMEI không còn được dữ liệu dùng. File sao lưu không bị quét hay xóa.</p>
+                        <p class="mt-0.5 text-xs text-slate-500">Ảnh sản phẩm, khách hàng, sửa chữa, avatar, IMEI không còn được dùng. Không đụng đến file sao lưu.</p>
                     </div>
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div v-if="cleanupResult" class="text-sm text-slate-700">Tìm thấy <strong>{{ cleanupResult.count }}</strong> file · {{ formatBytes(cleanupResult.bytes) }} có thể giải phóng</div>
@@ -1743,7 +1743,7 @@ const bankLockedText = computed(() =>
                         <label v-for="file in cleanupResult.files" :key="file.path" class="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-slate-50"><input v-model="selectedCleanupPaths" type="checkbox" :value="file.path" class="mt-1" /><span class="min-w-0 flex-1"><span class="block break-all font-mono text-xs text-slate-700">{{ file.path }}</span><span class="mt-1 block text-[11px] text-slate-400">{{ formatBytes(file.size) }} · {{ new Date(file.last_modified * 1000).toLocaleString() }}</span></span></label>
                     </div>
                 </div>
-                <div v-else-if="cleanupResult && !cleanupLoading" class="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">Không tìm thấy file mồ côi trong các thư mục được quét.</div>
+                <div v-else-if="cleanupResult && !cleanupLoading" class="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">Không có file mồ côi.</div>
                 </section>
                 <section v-if="can_manage_backups" class="rounded-xl border border-red-200 bg-red-50/50 p-4">
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1751,7 +1751,7 @@ const bankLockedText = computed(() =>
                             <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-700"><Trash2 :size="19" /></span>
                             <div>
                                 <h2 class="text-sm font-bold text-red-900">Xóa dữ liệu nghiệp vụ</h2>
-                                <p class="mt-1 max-w-3xl text-xs leading-5 text-red-800">Tự sao lưu cứu hộ trước, rồi xóa dữ liệu bán hàng, kho, khách hàng, sửa chữa, chi phí và tệp tải lên. Tài khoản, phân quyền, cấu hình và bản sao lưu được giữ lại.</p>
+                                <p class="mt-1 max-w-3xl text-xs leading-5 text-red-800">Tự sao lưu cứu hộ rồi xóa dữ liệu bán hàng, kho, khách hàng, sửa chữa, chi phí, tệp tải lên. Giữ lại tài khoản, phân quyền, cấu hình, bản sao lưu.</p>
                             </div>
                         </div>
                         <ActionButton variant="danger" :disabled="clearDataForm.processing" @click="clearDataPhrase = ''; showClearDataDialog = true"><Trash2 :size="15" /> Xóa dữ liệu nghiệp vụ</ActionButton>
@@ -1767,7 +1767,7 @@ const bankLockedText = computed(() =>
                         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-700"><Trash2 :size="21" /></div>
                         <div>
                             <h2 id="clear-data-title" class="text-base font-bold text-red-900">Xác nhận xóa sạch dữ liệu nghiệp vụ</h2>
-                            <p class="mt-2 text-sm leading-6 text-slate-600">Thao tác không thể hoàn tác trực tiếp. Hệ thống sẽ tạo bản sao lưu cứu hộ trước khi xóa. Tài khoản, quyền và cấu hình sẽ được giữ lại.</p>
+                            <p class="mt-2 text-sm leading-6 text-slate-600">Không thể hoàn tác trực tiếp. Hệ thống sao lưu cứu hộ trước khi xóa; giữ lại tài khoản, quyền, cấu hình.</p>
                         </div>
                     </div>
                     <label class="mt-5 block text-xs font-semibold text-slate-700">Nhập chính xác <code class="rounded bg-red-50 px-1.5 py-0.5 text-red-700">XOA DU LIEU</code> để xác nhận</label>

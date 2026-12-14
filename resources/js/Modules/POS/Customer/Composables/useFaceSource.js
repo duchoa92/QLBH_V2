@@ -84,7 +84,7 @@ export const useFaceSource = (options = {}) => {
             ok: !!camera.receiving,
             message: camera.receiving ? '' : (camera.message || 'Camera chưa hoạt động'),
         })),
-        { id: 'local', name: 'Camera thiết bị này (điện thoại / máy tính)', kind: 'local', selected: localSelected.value, ok: true, message: '' },
+        { id: 'local', name: 'Camera thiết bị này', kind: 'local', selected: localSelected.value, ok: true, message: '' },
     ])
     const sourceId = computed(() => (usingLocal.value ? 'local' : activeCameraId.value))
     const enable = () => { if (!door.enabled.value) door.toggle() } // chọn nguồn nghĩa là muốn bật nhận diện

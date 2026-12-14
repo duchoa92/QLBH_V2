@@ -48,7 +48,7 @@ const onKeydown = (event) => {
             </div>
             <div class="overflow-y-auto p-1.5">
                 <GlobalSearchResults v-if="hasKeyword" :groups="groups" :more="more" :total="results.length" :loading="loading" :keyword="query" :active-index="activeIndex" @select="select" @expand="expand" @hover="activeIndex = $event" />
-                <p v-else class="px-4 py-6 text-center text-xs font-medium text-slate-400">Nhập ít nhất 2 ký tự để tìm sản phẩm, IMEI, khách hàng, hóa đơn, phiếu sửa...</p>
+                <p v-else class="px-4 py-6 text-center text-xs font-medium text-slate-400">Nhập từ 2 ký tự để tìm sản phẩm, IMEI, khách, hóa đơn, phiếu sửa…</p>
             </div>
         </div>
     </div>

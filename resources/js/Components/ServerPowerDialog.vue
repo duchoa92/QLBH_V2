@@ -116,7 +116,7 @@ const submit = async () => {
     }
     password.value = ''
     if (restart.value) { phase.value = 'restarting'; toast.info('Đang khởi động lại máy chủ...'); watchRestart() }
-    else { phase.value = 'shutdown'; toast.info('Máy chủ đang tắt. Muốn bật lại, bấm nút nguồn trên máy chủ.') }
+    else { phase.value = 'shutdown'; toast.info('Máy chủ đã tắt. Bấm nút nguồn trên máy chủ để bật lại.') }
 }
 
 const watchRestart = () => {
@@ -148,8 +148,8 @@ const close = () => { if (phase.value !== 'backing_up') emit('close') }
             <p class="text-xs text-slate-600">{{ Math.round(backupProgress.percent) }}% · {{ backupProgress.message }}</p>
             <p class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">Vui lòng không đóng trang. Máy chủ chỉ {{ actionLabel }} sau khi sao lưu thành công.</p>
         </div>
-        <p v-else-if="phase === 'restarting'" class="rounded-md bg-blue-50 px-3 py-2 text-xs text-blue-900">Đang khởi động lại... trang sẽ tự tải lại khi máy chủ sẵn sàng.</p>
-        <p v-else-if="phase === 'shutdown'" class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">Máy chủ đang tắt. Muốn bật lại, bấm nút nguồn trên máy chủ.</p>
+        <p v-else-if="phase === 'restarting'" class="rounded-md bg-blue-50 px-3 py-2 text-xs text-blue-900">Đang khởi động lại… trang tự tải lại khi xong.</p>
+        <p v-else-if="phase === 'shutdown'" class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">Máy chủ đã tắt. Bấm nút nguồn trên máy chủ để bật lại.</p>
         <template v-else>
             <p class="text-xs leading-relaxed text-slate-600">
                 <template v-if="restart">Máy chủ ({{ serverOs === 'windows' ? 'Windows' : 'Ubuntu/Linux' }}) sẽ khởi động lại: phần mềm tạm ngừng khoảng 1-3 phút, trang tự tải lại khi sẵn sàng.</template>

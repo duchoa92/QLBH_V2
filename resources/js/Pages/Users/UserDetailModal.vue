@@ -114,7 +114,7 @@ const activeTab = computed(() => tabs.value.some(item => item.key === tab.value)
                         </div>
                     </div>
                 </div>
-                <div v-else class="rounded-xl border border-dashed border-slate-200 py-8 text-center text-sm text-slate-500">Tài khoản này chưa được cấp quyền nào.</div>
+                <div v-else class="rounded-xl border border-dashed border-slate-200 py-8 text-center text-sm text-slate-500">Chưa có quyền nào.</div>
             </template>
         </template>
     </DetailShell>

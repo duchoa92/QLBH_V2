@@ -121,7 +121,7 @@ const submit = () => {
 
             <label v-if="form.interval_months > 1" class="block text-xs font-semibold text-slate-700">Tính chu kỳ từ tháng
                 <input v-model="form.start_month" type="month" class="mt-1 w-full rounded-xl border-slate-200 text-sm" />
-                <small class="text-slate-400">Mốc tháng quyết định tháng bắt đầu tính chu kỳ. Ví dụ hàng quý từ tháng 1 → T1, T4, T7, T10; chu kỳ nhiều năm sẽ lặp đúng tháng này sau mỗi 2, 3 hoặc 4 năm.</small>
+                <small class="text-slate-400">Tháng bắt đầu chu kỳ. VD: hàng quý từ tháng 1 → T1, T4, T7, T10.</small>
                 <small class="block text-rose-600">{{ form.errors.start_month }}</small>
             </label>
 

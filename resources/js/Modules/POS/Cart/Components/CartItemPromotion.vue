@@ -21,6 +21,6 @@ defineProps({
                 <CartPromotionDiscount :item="item" :normalize-discount="normalizeDiscount" />
             </section>
         </div>
-        <p class="text-[10px] leading-4 text-slate-500">Nhập số tiền giảm hoặc đổi sang phần trăm bằng nút bên cạnh.</p>
+        <p class="text-[10px] leading-4 text-slate-500">Nhập số tiền giảm, hoặc đổi sang % bằng nút bên cạnh.</p>
     </div>
 </template>

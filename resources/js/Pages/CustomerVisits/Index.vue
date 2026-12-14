@@ -434,7 +434,7 @@ const remove = (visit) => {
                 Kiểm tra dịch vụ trong <Link href="/settings" class="font-semibold underline">Cài đặt → Khách hàng → Camera cửa</Link>.
             </p>
             <p v-else-if="!doorCamera.camera_ok">Camera Intelligence đang chạy nhưng không lấy được ảnh từ camera{{ doorCamera.message ? ': ' + doorCamera.message : '' }}. Kiểm tra nguồn RTSP trong <Link href="/settings" class="font-semibold underline">Cài đặt → Khách hàng → Camera cửa</Link>.</p>
-            <p v-else>Camera Intelligence và camera cửa đang hoạt động.</p>
+            <p v-else>Camera cửa đang hoạt động.</p>
         </div>
 
         <!-- Camera xem trực tiếp -->
@@ -492,7 +492,7 @@ const remove = (visit) => {
                 </div>
             </div>
 
-            <p v-else-if="!cameraActive" class="p-4 text-sm text-slate-500">Bấm biểu tượng camera để xem trực tiếp và bắt khuôn mặt khách bằng camera của máy này.</p>
+            <p v-else-if="!cameraActive" class="p-4 text-sm text-slate-500">Bấm biểu tượng camera để xem trực tiếp và bắt khuôn mặt bằng camera máy này.</p>
 
             <!-- Camera máy: bắt mặt ngay trên trình duyệt -->
             <div v-else class="bg-slate-900 p-2">
@@ -793,9 +793,9 @@ const remove = (visit) => {
 
                 <label v-if="target.has_face" class="flex min-h-11 items-start gap-2 text-sm text-slate-700">
                     <input v-model="consent" type="checkbox" class="mt-1 h-4 w-4 shrink-0">
-                    <span>Khách đồng ý lưu khuôn mặt để nhận ra lần sau</span>
+                    <span>Khách đồng ý lưu khuôn mặt</span>
                 </label>
-                <p v-else class="text-xs text-slate-400">Dữ liệu khuôn mặt của lượt này đã hết hạn nên chỉ gán tên, không lưu khuôn mặt.</p>
+                <p v-else class="text-xs text-slate-400">Dữ liệu khuôn mặt đã hết hạn, chỉ gán tên.</p>
 
                 <p v-if="error" class="text-sm font-medium text-rose-600">{{ error }}</p>
             </div>

@@ -128,7 +128,7 @@ const qrImage = computed(() => {
             <div v-else class="mt-1 inline-flex items-baseline gap-1 rounded-full border border-emerald-100 bg-white/85 font-black tracking-tight text-emerald-800 shadow-sm" :class="compact ? 'px-3 py-1 text-sm' : 'px-4 py-1.5 text-xl'">
                 {{ $money(amount) }}
             </div>
-            <p v-if="editable && !compact" class="mt-1 text-[11px] text-slate-500">Nhấn vào số tiền để sửa theo số khách thực chuyển</p>
+            <p v-if="editable && !compact" class="mt-1 text-[11px] text-slate-500">Bấm số tiền để sửa theo số khách chuyển</p>
             <p v-if="compact" class="mt-1 text-[9px] leading-4 text-slate-500">Mở ứng dụng ngân hàng để quét mã</p>
             <a v-if="providerPaymentUrl" :href="providerPaymentUrl" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex text-xs font-semibold text-violet-700 underline">Mở trang thanh toán ApiPay</a>
         </div>

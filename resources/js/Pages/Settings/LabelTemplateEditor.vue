@@ -118,7 +118,7 @@ const inputClass = 'mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5
         <div>
             <div class="mb-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">Xem trước (đúng kích thước thật)</div>
             <div class="overflow-auto rounded-xl border border-dashed border-slate-300 bg-slate-100 p-3" v-html="previewHtml"></div>
-            <p class="mt-2 text-xs text-slate-500">Với máy in tem cuộn, hãy chọn đúng khổ giấy trong hộp thoại in của máy và để lề bằng "Không".</p>
+            <p class="mt-2 text-xs text-slate-500">Máy in tem cuộn: chọn đúng khổ giấy, để lề "Không".</p>
         </div>
     </div>
 </template>

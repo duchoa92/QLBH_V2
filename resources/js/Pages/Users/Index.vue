@@ -141,7 +141,7 @@ const destroy = (user) => {
 
             <DataPanel detached>
                 <template #header>
-                    <ListToolbar v-model="searchValue" :loading="loading" placeholder="Tìm tên, tên đăng nhập hoặc điện thoại..." @submit="list.request()">
+                    <ListToolbar v-model="searchValue" :loading="loading" placeholder="Tìm tên, tài khoản, SĐT…" @submit="list.request()">
                         <template #filters>
                             <ListFilterSelect v-model="roleFilter" label="Vai trò" :show-placeholder="false" :options="roleOptions" />
                         </template>

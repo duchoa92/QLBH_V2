@@ -467,7 +467,7 @@ const highlightedSearchSegments = (value) => {
                     :model-value="search"
                     :loading="loadingSales"
                     search-id="sales-search"
-                    placeholder="Tìm Mã HĐ, Tên KH, SĐT, sản phẩm, Serial/IMEI..."
+                    placeholder="Tìm mã HĐ, khách, SĐT, sản phẩm, IMEI…"
                     @update:model-value="onSearchInput"
                     @clear="clearSearch"
                     @submit="applyNow"
@@ -734,7 +734,7 @@ const highlightedSearchSegments = (value) => {
                                     <FileText :size="24" />
                                 </div>
                                 <p class="text-sm font-bold text-slate-700">Không tìm thấy hóa đơn nào</p>
-                                <p class="text-xs text-slate-400 mt-1">Thử thay đổi bộ lọc hoặc từ khóa tìm kiếm</p>
+                                <p class="text-xs text-slate-400 mt-1">Thử bộ lọc hoặc từ khóa khác</p>
                             </td>
                         </tr>
                     </tbody>
@@ -794,7 +794,7 @@ const highlightedSearchSegments = (value) => {
                     <div v-if="!salesData?.data?.length" class="p-10 text-center">
                         <FileText class="mx-auto mb-3 h-9 w-9 text-slate-300" />
                         <p class="text-sm font-bold text-slate-700">Không tìm thấy hóa đơn phù hợp</p>
-                        <p class="mt-1 text-xs text-slate-400">Thử thay đổi từ khóa hoặc điều kiện lọc</p>
+                        <p class="mt-1 text-xs text-slate-400">Thử từ khóa hoặc bộ lọc khác</p>
                     </div>
                 </div>
 

@@ -82,8 +82,8 @@ const toggleDebt = () => {
 // "Tạo QR phần còn lại": nhập tiền mặt trước, phần còn lại chuyển khoản.
 const enableRemainingQr = () => {
     const cash = typedAmount.value ?? 0
-    if (cash <= 0) { bankError.value = 'Nhập số tiền mặt trước để tạo mã QR cho phần còn lại.'; return }
-    if (cash >= totalDueNow.value) { bankError.value = 'Tiền mặt đã đủ tổng cần thanh toán; không còn khoản chuyển khoản để tạo QR.'; return }
+    if (cash <= 0) { bankError.value = 'Nhập tiền mặt trước.'; return }
+    if (cash >= totalDueNow.value) { bankError.value = 'Tiền mặt đã đủ, không còn phần chuyển khoản.'; return }
     bankError.value = ''
     mixed.value = true
 }
@@ -204,15 +204,15 @@ const submit = () => {
                 <!-- GHI NỢ: cùng hàng với ô nhập tiền -->
                 <button type="button" :aria-pressed="isDebtSelected" class="h-11 shrink-0 whitespace-nowrap rounded-lg border px-4 text-xs font-bold transition" :class="isDebtSelected ? 'border-rose-600 bg-rose-600 text-white shadow-sm' : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'" @click="toggleDebt">Ghi nợ</button>
             </div>
-            <p v-if="isDebtSelected" class="mt-1 text-[11px] text-slate-500">Cả phiếu này sẽ ghi vào công nợ nhà cung cấp.</p>
-            <p v-if="mixed" class="mt-1 text-[11px] font-semibold text-blue-700">Thanh toán kết hợp · chuyển khoản phần còn lại {{ formatCurrency(bankPart) }}</p>
+            <p v-if="isDebtSelected" class="mt-1 text-[11px] text-slate-500">Ghi toàn bộ vào công nợ.</p>
+            <p v-if="mixed" class="mt-1 text-[11px] font-semibold text-blue-700">Chuyển khoản phần còn lại: {{ formatCurrency(bankPart) }}</p>
             <p v-if="bankError" class="mt-1 text-xs font-semibold text-rose-600">{{ bankError }}</p>
         </div>
 
         <div v-if="usesBank" class="rounded-xl border border-blue-100 bg-blue-50/40 p-3">
             <select v-if="bankAccounts.length > 1" v-model="selectedBankAccount" class="mb-2 h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800"><option v-for="account in bankAccounts" :key="account.bank_account" :value="account">{{ account.bank_name || 'Ngân hàng' }} · {{ account.bank_account }}</option></select>
             <div v-if="bankQrReady"><QrPayment :bank-bin="String(selectedBankAccount.bank_bin)" :bank-account="String(selectedBankAccount.bank_account)" :amount="bankPart" :description="paymentReference" compact /></div>
-            <p v-else class="text-xs text-amber-700">Nhà cung cấp chưa có đủ thông tin tài khoản để tạo QR.</p>
+            <p v-else class="text-xs text-amber-700">NCC chưa đủ thông tin tài khoản để tạo QR.</p>
         </div>
 
         <div v-if="oldDebt > 0" class="rounded-xl border border-amber-200 bg-amber-50/60 p-3">

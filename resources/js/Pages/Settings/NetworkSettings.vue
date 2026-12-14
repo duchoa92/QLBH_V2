@@ -368,7 +368,7 @@ onBeforeUnmount(() => { stopPolling(); stopRemotePolling(); document.removeEvent
 
 <template>
     <div class="space-y-4">
-        <div v-if="loading" class="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">Đang quét mạng để tìm IP đang được dùng (5-15 giây)...</div>
+        <div v-if="loading" class="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">Đang quét IP đang dùng (5–15 giây)…</div>
 
         <div v-else-if="error" class="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             <p>{{ error }}</p>
@@ -387,7 +387,7 @@ onBeforeUnmount(() => { stopPolling(); stopRemotePolling(); document.removeEvent
                 <p v-else>{{ !remoteAccess?.installed ? 'Chưa cài Tailscale. Bấm “Bật truy cập từ xa” để máy chủ tự cài và bật; điện thoại sau đó mở địa chỉ HTTPS hiện ở đây mà không cần cài gì.' : remoteAccess.state === 'login' ? 'Tailscale đã cài nhưng chưa đăng nhập. Bấm “Bật truy cập từ xa” để lấy liên kết đăng nhập.' : 'Tailscale đã cài nhưng Funnel chưa bật. Bấm “Bật truy cập từ xa”.' }}</p>
 
                 <template v-if="remoteAccess?.os !== 'windows'">
-                    <p v-if="remoteAccess && !remoteAccess.can_manage" class="rounded-lg bg-amber-50 p-2.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200">Máy chủ chưa cài trợ giúp bật/tắt. Chạy một lần trên máy chủ: <code class="font-mono">sudo bash scripts/install-network-helper.sh</code> (hoặc <code class="font-mono">scripts/update.sh</code>), rồi bấm Làm mới.</p>
+                    <p v-if="remoteAccess && !remoteAccess.can_manage" class="rounded-lg bg-amber-50 p-2.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200">Máy chủ chưa cài trợ giúp. Chạy một lần trên máy chủ: <code class="font-mono">sudo bash scripts/install-network-helper.sh</code> (hoặc <code class="font-mono">scripts/update.sh</code>), rồi bấm Làm mới.</p>
                     <div v-if="remoteAccess?.can_manage" class="flex flex-wrap items-center gap-2">
                         <button v-if="!remoteAccess.enabled" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-800 disabled:opacity-50" :disabled="remoteBusy" @click="applyRemoteAccess('enable')"><Loader2 v-if="remoteBusy" :size="13" class="animate-spin" /> Bật truy cập từ xa</button>
                         <button v-else type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50" :disabled="remoteBusy" @click="applyRemoteAccess('disable')"><Loader2 v-if="remoteBusy" :size="13" class="animate-spin" /> Tắt truy cập từ xa</button>
@@ -423,8 +423,8 @@ onBeforeUnmount(() => { stopPolling(); stopRemotePolling(); document.removeEvent
             <div v-if="phase === 'moved'" class="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
                 <p v-if="targetOrigin" class="font-bold">Đã đổi IP. Máy chủ đang dùng {{ targetOrigin.replace(/^https?:\/\//, '') }}.</p>
                 <p v-else class="font-bold">Máy chủ đã chuyển sang IP động.</p>
-                <p v-if="targetOrigin">Nếu trình duyệt báo "không bảo mật", chọn Nâng cao → Tiếp tục. Cần đăng nhập lại ở địa chỉ mới.</p>
-                <p v-else>IP mới do router cấp. Xem trong trang quản trị router (danh sách thiết bị) hoặc trên màn hình máy chủ, rồi mở lại phần mềm bằng địa chỉ đó.</p>
+                <p v-if="targetOrigin">Nếu báo "không bảo mật": Nâng cao → Tiếp tục. Cần đăng nhập lại ở địa chỉ mới.</p>
+                <p v-else>IP mới do router cấp: xem trong trang quản trị router hoặc trên máy chủ, rồi mở lại bằng địa chỉ đó.</p>
                 <a v-if="targetOrigin" :href="`${targetOrigin}/settings?section=network`" class="inline-block rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700">Mở địa chỉ mới</a>
             </div>
             <div v-if="phase === 'failed'" class="space-y-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
@@ -513,7 +513,7 @@ onBeforeUnmount(() => { stopPolling(); stopRemotePolling(); document.removeEvent
                     </div>
                 </div>
 
-                <p class="text-[11px] leading-relaxed text-slate-500">Máy đang tắt sẽ không hiện ở trên. Nên chọn IP ngoài dải DHCP của router để không bị cấp trùng.</p>
+                <p class="text-[11px] leading-relaxed text-slate-500">Máy đang tắt không hiện ở trên. Chọn IP ngoài dải DHCP của router để tránh trùng.</p>
 
                 <button type="button" class="inline-flex w-full items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm font-bold text-blue-800 transition hover:bg-blue-100" :aria-expanded="showAdvanced" @click="showAdvanced = !showAdvanced">
                     <span class="flex items-center gap-2"><Settings2 :size="16" /> Tùy chọn nâng cao <span class="text-xs font-semibold text-blue-700/70">(gateway, DNS)</span></span>
@@ -527,7 +527,7 @@ onBeforeUnmount(() => { stopPolling(); stopRemotePolling(); document.removeEvent
 
                 <template v-else>
                     <div class="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
-                        <p>Máy chủ nhận IP tự động từ router, không cần chọn IP và không lo trùng.</p>
+                        <p>Máy chủ nhận IP tự động từ router, không cần chọn.</p>
                         <p class="text-amber-800">Lưu ý: IP có thể đổi khi router hoặc máy chủ khởi động lại; điện thoại và máy tính tiền sẽ phải mở lại bằng địa chỉ mới. Nên đặt <strong>DHCP reservation</strong> (gán IP theo địa chỉ MAC) cho máy chủ trên router để IP luôn giữ nguyên.</p>
                     </div>
                     <p v-if="!info.is_static" class="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">Máy chủ đang dùng IP động ({{ info.current_ip }}).</p>
@@ -544,7 +544,7 @@ onBeforeUnmount(() => { stopPolling(); stopRemotePolling(); document.removeEvent
                         <li>Tìm mục <strong>Restore on AC Power Loss</strong>, <strong>AC Power Recovery</strong> hoặc <strong>After Power Failure</strong> (thường trong Power Management hoặc Advanced).</li>
                         <li>Chọn <strong>Power On</strong> (không chọn Power Off hay Last State), rồi lưu và thoát (thường phím F10).</li>
                     </ol>
-                    <p>Sau khi máy bật, trợ giúp QLBH và các tác vụ nền đã cài sẽ tự chạy cùng hệ điều hành, không cần ai đăng nhập. Nên gắn thêm bộ lưu điện (UPS) để máy chủ không bị tắt đột ngột làm hỏng dữ liệu.</p>
+                    <p>Máy bật xong, QLBH và tác vụ nền tự chạy, không cần đăng nhập. Nên gắn UPS để tránh hỏng dữ liệu khi mất điện.</p>
                 </div>
             </details>
 

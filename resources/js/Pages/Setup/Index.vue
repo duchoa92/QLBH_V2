@@ -258,7 +258,7 @@ function goLogin() {
                         </template>
                         <div v-if="done.system.disk && done.system.disk.used_percent !== null"><dt>Ổ đĩa</dt><dd :class="done.system.disk.level === 'ok' ? 'good' : 'warn'">Đã dùng {{ done.system.disk.used_percent }}% · còn trống {{ done.system.disk.free_gb }} GB / {{ done.system.disk.total_gb }} GB</dd></div>
                     </dl>
-                    <p class="hint-line">Website sẽ tự cảnh báo trên màn hình quản trị khi ổ đĩa gần đầy hoặc có lỗi ổ đĩa (cần sao lưu ngay).</p>
+                    <p class="hint-line">Tự cảnh báo khi ổ đĩa gần đầy hoặc lỗi (cần sao lưu ngay).</p>
                 </div>
 
                 <p v-if="done.notes" class="note">{{ done.notes }}</p>
@@ -311,12 +311,12 @@ function goLogin() {
                             <label>Tài khoản
                                 <input v-model="form.database_username" placeholder="ví dụ: qlbh">
                                 <small v-if="form.database_driver === 'mysql' && savedDatabase">Bộ cài đã tạo user database “{{ savedDatabase.username }}”. Đây là tài khoản database, khác tài khoản quản trị QLBH ở bước 2.</small>
-                                <small v-else>Đây là user của MySQL/MariaDB, không phải tài khoản quản trị QLBH ở bước 2. Trên máy cài mới, hãy dùng user database do bộ cài tạo.</small>
+                                <small v-else>User MySQL/MariaDB, không phải tài khoản quản trị ở bước 2. Máy cài mới: dùng user do bộ cài tạo.</small>
                                 <small v-if="form.errors.database_username">{{ form.errors.database_username }}</small>
                             </label>
                             <label>Mật khẩu
                                 <span class="password"><input v-model="form.database_password" :type="showDatabasePassword ? 'text' : 'password'" :placeholder="savedHint ? '••••••••  (đã đặt sẵn)' : ''" autocomplete="off"><button type="button" class="eye" :title="showDatabasePassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'" :aria-label="showDatabasePassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'" @click="showDatabasePassword = !showDatabasePassword"><template v-if="showDatabasePassword"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.9 10.9 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94M9.9 4.24A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="m2 2 20 20"/></svg></template><template v-else><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></template></button></span>
-                                <small v-if="savedHint" class="hint">Mật khẩu đã được đặt sẵn khi chạy script cài đặt. Để trống ô này để dùng mật khẩu đó.</small>
+                                <small v-if="savedHint" class="hint">Mật khẩu đã đặt sẵn khi cài. Để trống để dùng mật khẩu đó.</small>
                             </label>
                         </template>
                     </div>
@@ -400,7 +400,7 @@ function goLogin() {
                             <span class="state" :class="{ on: form.install_cron }">{{ form.install_cron ? '✓ BẬT' : '✗ TẮT' }}</span>
                             <b>Lịch chạy nền (cron)</b>
                         </label>
-                        <p class="cron-desc">Máy chủ cần một "đồng hồ" chạy mỗi phút để website tự làm các việc định kỳ mà không cần ai mở trang:</p>
+                        <p class="cron-desc">Máy chủ cần một "đồng hồ" chạy mỗi phút để tự làm việc định kỳ:</p>
                         <ul class="cron-list">
                             <li><b>Sao lưu tự động</b> theo giờ bạn hẹn trong Cài đặt</li>
                             <li><b>Nhắc việc</b> mỗi ngày lúc 08:00 và <b>nhắc công nợ</b> thứ Hai hằng tuần</li>
@@ -415,8 +415,8 @@ function goLogin() {
         </main>
 
         <details v-if="certificateUrl" class="cert">
-            <summary>🔒 Cài chứng chỉ tin cậy để hết cảnh báo "Không bảo mật" và dùng được camera</summary>
-            <p>Làm một lần cho mỗi thiết bị (điện thoại, máy tính). Bấm tải chứng chỉ, rồi cài theo hướng dẫn:</p>
+            <summary>🔒 Cài chứng chỉ để hết cảnh báo "Không bảo mật" và dùng được camera</summary>
+            <p>Làm một lần cho mỗi thiết bị: tải chứng chỉ rồi cài theo hướng dẫn:</p>
             <a :href="certificateUrl" class="btn sm" download="rootCA.crt">Tải chứng chỉ (rootCA.crt)</a>
             <ul>
                 <li><b>Android:</b> Cài đặt → Bảo mật → Cài đặt chứng chỉ → <b>Chứng chỉ CA</b> → chọn file vừa tải.</li>

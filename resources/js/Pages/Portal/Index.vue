@@ -147,7 +147,7 @@ const portalUrl = computed(() => `${location.origin}/khach`)
         </div>
 
         <p v-if="notice.text" class="rounded-lg px-3 py-2 text-sm font-medium" :class="notice.type === 'err' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'" role="status">{{ notice.text }}</p>
-        <p v-if="!canManage" class="rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">Bạn chỉ có quyền xem. Cần quyền sửa khách hàng để duyệt và xác nhận.</p>
+        <p v-if="!canManage" class="rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">Chỉ có quyền xem. Cần quyền sửa khách hàng để duyệt.</p>
 
         <!-- Duyệt đăng ký -->
         <section v-if="tab === 'registrations'" class="space-y-3">
@@ -189,16 +189,16 @@ const portalUrl = computed(() => `${location.origin}/khach`)
                     </div>
                 </div>
                 <div v-if="pickup[r.id]?.open" class="mt-3 space-y-3 rounded-lg bg-slate-50 p-3">
-                    <p class="text-sm font-semibold text-slate-700">Xác minh người nhận trước khi giao quà và trừ điểm</p>
+                    <p class="text-sm font-semibold text-slate-700">Xác minh người nhận trước khi giao quà</p>
                     <div class="flex flex-wrap gap-4 text-sm">
                         <label class="flex items-center gap-2"><input v-model="pickup[r.id].method" type="radio" value="code_phone"> Mã nhận quà + 4 số cuối SĐT</label>
                         <label class="flex items-center gap-2"><input v-model="pickup[r.id].method" type="radio" value="face"> Đối chiếu khuôn mặt</label>
                     </div>
                     <div v-if="pickup[r.id].method === 'code_phone'"><input v-model="pickup[r.id].last4" type="text" inputmode="numeric" maxlength="4" placeholder="4 số cuối SĐT" aria-label="4 số cuối số điện thoại" class="h-9 w-40 rounded-lg border border-slate-200 px-3 text-sm"></div>
                     <div v-else>
-                        <p v-if="!pickup[r.id].samples.length" class="text-sm text-slate-500">Khách chưa có ảnh mẫu khuôn mặt, hãy dùng cách mã + 4 số cuối SĐT.</p>
+                        <p v-if="!pickup[r.id].samples.length" class="text-sm text-slate-500">Chưa có ảnh mẫu khuôn mặt: dùng mã + 4 số cuối SĐT.</p>
                         <div v-else class="flex gap-2"><img v-for="(src, i) in pickup[r.id].samples" :key="i" :src="src" alt="Ảnh mẫu của khách" class="h-28 w-24 rounded-lg border border-slate-200 object-cover"></div>
-                        <p class="mt-1 text-xs text-slate-500">So khuôn mặt người đứng trước quầy với ảnh mẫu rồi mới xác nhận.</p>
+                        <p class="mt-1 text-xs text-slate-500">So khuôn mặt với ảnh mẫu rồi xác nhận.</p>
                     </div>
                     <button type="button" class="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50" :disabled="busy || (pickup[r.id].method === 'code_phone' && pickup[r.id].last4.length !== 4)" @click="fulfil(r)">Giao quà và trừ {{ r.points.toLocaleString('vi-VN') }} điểm</button>
                 </div>
@@ -254,12 +254,12 @@ const portalUrl = computed(() => `${location.origin}/khach`)
                         <tr v-if="!promotions.length"><td colspan="4" class="p-6 text-center text-slate-500">Chưa có chương trình nào.</td></tr>
                     </tbody>
                 </table>
-                <p class="border-t border-slate-100 p-3 text-xs text-slate-500">Chương trình “Nhân điểm” áp dụng tự động cho điểm tích từ hóa đơn bán trong thời gian chương trình đang bật. Chương trình “Đổi quà” quyết định các quà gắn vào có hiện cho khách hay không.</p>
+                <p class="border-t border-slate-100 p-3 text-xs text-slate-500">“Nhân điểm” tự áp dụng cho điểm từ hóa đơn khi đang bật. “Đổi quà” quyết định quà có hiện cho khách hay không.</p>
             </div>
             <form v-if="canManage" class="space-y-3 rounded-xl border border-slate-200 bg-white p-4" @submit.prevent="savePromo">
                 <h2 class="font-bold text-slate-800">{{ promoForm.id ? 'Sửa chương trình' : 'Tạo chương trình mới' }}</h2>
                 <label class="block text-xs font-semibold text-slate-600">Tên chương trình<input v-model="promoForm.name" required maxlength="160" class="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal"></label>
- <label class="block text-xs font-semibold text-slate-600">Nội dung hiển thị cho khách (không bắt buộc)<textarea v-model="promoForm.description" rows="2" maxlength="500" class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal" placeholder="Ví dụ: Cuối tuần này nhân đôi điểm cho mọi hóa đơn"></textarea></label>
+ <label class="block text-xs font-semibold text-slate-600">Nội dung cho khách (tùy chọn)<textarea v-model="promoForm.description" rows="2" maxlength="500" class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal" placeholder="Ví dụ: Cuối tuần này nhân đôi điểm cho mọi hóa đơn"></textarea></label>
                 <label class="flex items-center gap-2 text-sm"><input v-model="promoForm.show_on_portal" type="checkbox"> Thông báo cho khách trên cổng khách hàng khi chương trình đang chạy</label>
                 <label class="block text-xs font-semibold text-slate-600">Loại<select v-model="promoForm.type" class="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm font-normal"><option value="multiplier">Nhân điểm khi mua hàng</option><option value="redeem">Đổi điểm lấy quà</option></select></label>
                 <div class="grid grid-cols-2 gap-3">
@@ -296,7 +296,7 @@ const portalUrl = computed(() => `${location.origin}/khach`)
             </div>
             <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
                 <h2 class="p-4 pb-0 font-bold text-slate-800">Thiết bị đã truy cập</h2>
-                <p class="px-4 text-xs text-slate-500">Mỗi thiết bị được nhận biết bằng một mã ngẫu nhiên lưu trên chính thiết bị đó. Chỉ ghi loại máy, ngôn ngữ, múi giờ, kích thước màn hình và loại kết nối.</p>
+                <p class="px-4 text-xs text-slate-500">Mỗi thiết bị nhận biết bằng mã ngẫu nhiên lưu trên máy đó. Chỉ ghi loại máy, ngôn ngữ, múi giờ, kích thước màn hình, loại kết nối.</p>
                 <table class="mt-2 w-full text-sm">
                     <thead><tr class="border-b border-slate-200 text-left text-xs text-slate-500"><th class="p-3">Thiết bị</th><th class="p-3">Kênh</th><th class="p-3">Màn hình</th><th class="p-3">Ngôn ngữ / múi giờ</th><th class="p-3">Lượt</th><th class="p-3">Khách đã đăng nhập</th><th class="p-3">Lần cuối</th></tr></thead>
                     <tbody>
@@ -334,7 +334,7 @@ const portalUrl = computed(() => `${location.origin}/khach`)
         <!-- Cấu hình -->
         <section v-if="tab === 'settings'" class="max-w-xl space-y-4 rounded-xl border border-slate-200 bg-white p-5">
             <label class="flex items-start gap-3 text-sm"><input v-model="settingsForm.portal_enabled" type="checkbox" class="mt-1"><span><b>Mở cổng khách hàng</b><br><span class="text-slate-500">Tắt để đóng hoàn toàn trang /khach.</span></span></label>
-            <label class="flex items-start gap-3 text-sm"><input v-model="settingsForm.portal_remote_enabled" type="checkbox" class="mt-1"><span><b>Cho phép truy cập từ xa (Internet)</b><br><span class="text-slate-500">Tắt thì chỉ khách ở trong mạng cửa hàng dùng được, dù Tailscale Funnel đang bật.</span></span></label>
+            <label class="flex items-start gap-3 text-sm"><input v-model="settingsForm.portal_remote_enabled" type="checkbox" class="mt-1"><span><b>Cho phép truy cập từ xa (Internet)</b><br><span class="text-slate-500">Tắt: chỉ khách trong mạng cửa hàng dùng được, kể cả khi Tailscale Funnel đang bật.</span></span></label>
             <label class="flex items-start gap-3 text-sm"><input v-model="settingsForm.portal_face_enabled" type="checkbox" class="mt-1"><span><b>Cho phép quét khuôn mặt trên cổng khách</b><br><span class="text-slate-500">Cần bật “Nhận diện khuôn mặt” ở Cài đặt → Khách hàng{{ settings.face_recognition_enabled ? '' : ' (hiện đang tắt)' }}.</span></span></label>
             <label class="block text-sm font-semibold">Số ngày giữ quà<input v-model="settingsForm.portal_hold_days" type="number" min="1" max="60" class="mt-1 block h-10 w-32 rounded-lg border border-slate-200 px-3 font-normal"></label>
             <button v-if="canManage" type="button" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" :disabled="busy" @click="saveSettings">Lưu cấu hình</button>

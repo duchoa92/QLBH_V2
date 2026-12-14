@@ -517,7 +517,7 @@ const selectedSortLabel = computed(() => SORT_OPTIONS.find(option => option.valu
                     <div
                         v-if="openMenu === 'category'"
                         role="listbox"
-                        class="absolute left-0 top-full z-30 mt-1 max-h-64 w-full min-w-[12rem] overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
+                        class="absolute left-0 top-full z-30 mt-0.5 max-h-64 w-full min-w-[12rem] overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
                     >
                         <button
                             v-for="category in categoryOptions"
@@ -718,7 +718,7 @@ const selectedSortLabel = computed(() => SORT_OPTIONS.find(option => option.valu
             >
                 <PackageX class="w-10 h-10 stroke-1 text-slate-300" />
                 <span class="text-sm font-semibold text-slate-600">Không tìm thấy sản phẩm nào</span>
-                <span class="text-xs text-slate-400">Vui lòng thử từ khóa khác hoặc thay đổi danh mục</span>
+                <span class="text-xs text-slate-400">Thử từ khóa hoặc danh mục khác</span>
             </div>
 
         </div>

@@ -706,7 +706,7 @@ watch(() => page.url, openImportFromGlobalSearch, { immediate: true })
 
             <!-- SEARCH -->
 
-            <ListToolbar v-model="search" :loading="loadingImports" placeholder="Tìm mã phiếu, nhà cung cấp / khách, SĐT, sản phẩm, IMEI/Serial..." @submit="submitSearch">
+            <ListToolbar v-model="search" :loading="loadingImports" placeholder="Tìm mã phiếu, NCC/khách, SĐT, sản phẩm, IMEI…" @submit="submitSearch">
                 <template #filters>
                     <ListFilterSelect v-model="partyTypeFilter" label="Loại phiếu" :show-placeholder="false" :options="partyTypeOptions" />
                     <ListFilterSelect v-model="statusFilter" label="Trạng thái" :show-placeholder="false" :options="statusFilterOptions" />
@@ -946,7 +946,7 @@ watch(() => page.url, openImportFromGlobalSearch, { immediate: true })
                         </div>
                     </div>
                 </article>
-                <div v-if="!importsData.data?.length" class="p-10 text-center"><FileText class="mx-auto mb-3 h-9 w-9 text-slate-300" /><p class="text-sm font-bold text-slate-700">{{ search ? 'Không tìm thấy phiếu nhập phù hợp' : 'Chưa có đơn nhập hàng' }}</p><p class="mt-1 text-xs text-slate-400">Thử thay đổi bộ lọc hoặc từ khóa tìm kiếm</p></div>
+                <div v-if="!importsData.data?.length" class="p-10 text-center"><FileText class="mx-auto mb-3 h-9 w-9 text-slate-300" /><p class="text-sm font-bold text-slate-700">{{ search ? 'Không tìm thấy phiếu nhập phù hợp' : 'Chưa có đơn nhập hàng' }}</p><p class="mt-1 text-xs text-slate-400">Thử bộ lọc hoặc từ khóa khác</p></div>
             </div>
             <PaginationBar :data="importsData" :filters="filtersData" />
             </div>

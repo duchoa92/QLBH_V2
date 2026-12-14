@@ -813,7 +813,7 @@ onBeforeUnmount(() => {
                             />
                             <div
                                 v-if="showVariantDropdown"
-                                class="absolute left-0 right-0 top-full z-50 mt-1 max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl"
+                                class="absolute left-0 right-0 top-full z-50 mt-0.5 max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl"
                             >
                                 <div
                                     v-for="variant in filteredVariants"
@@ -1106,7 +1106,7 @@ onBeforeUnmount(() => {
                         <QrCode class="h-5 w-5" />
                     </div>
                     <p class="text-xs font-bold text-slate-700">Chưa có mã IMEI / Serial nào</p>
-                    <p class="mt-3 text-[11px] text-slate-400">Nhập IMEI / Serial hoặc bấm biểu tượng camera trong ô nhập bên dưới.</p>
+                    <p class="mt-3 text-[11px] text-slate-400">Nhập IMEI/Serial hoặc bấm biểu tượng camera ở ô bên dưới.</p>
                 </div>
             </div>
 

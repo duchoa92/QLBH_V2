@@ -93,7 +93,7 @@ const openFullDetail = () => {
         <p v-if="errorText" role="alert" class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{{ errorText }}</p>
         <div v-if="faceThumb" class="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-2">
             <img :src="faceThumb" alt="" class="h-14 w-14 shrink-0 rounded-full object-cover">
-            <p class="text-xs text-amber-800">Khách này chưa có dữ liệu khuôn mặt. Nhập thông tin để lưu khách.</p>
+            <p class="text-xs text-amber-800">Chưa có dữ liệu khuôn mặt. Nhập thông tin để lưu khách.</p>
         </div>
         <label class="block text-sm font-semibold text-slate-700">
             Họ tên
@@ -105,7 +105,7 @@ const openFullDetail = () => {
         </label>
         <label v-if="askFaceConsent" class="flex min-h-11 items-start gap-2 text-sm text-slate-700">
             <input v-model="faceConsent" type="checkbox" class="mt-1 h-4 w-4 shrink-0">
-            <span>Khách đồng ý lưu khuôn mặt để nhận ra lần sau</span>
+            <span>Khách đồng ý lưu khuôn mặt</span>
         </label>
     </div>
     <template #footer>

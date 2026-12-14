@@ -77,18 +77,18 @@ const statusText = (connection) => connection.error
             <details v-if="cards.some(card => card.reason)" class="mx-4 mb-4 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
                 <summary class="cursor-pointer font-semibold text-slate-700">Chưa kết nối được? Xem cách cấu hình</summary>
                 <ol class="mt-2 list-inside list-decimal space-y-1.5 leading-relaxed">
-                    <li>Tạo ứng dụng OAuth trong Google Cloud Console (Google Drive) hoặc Microsoft Entra (OneDrive).</li>
+                    <li>Tạo ứng dụng OAuth trên Google Cloud Console (Drive) hoặc Microsoft Entra (OneDrive).</li>
                     <li>Thêm địa chỉ chuyển hướng:
                         <code v-for="card in cards" :key="card.key" class="mt-1 block break-all rounded bg-white px-2 py-1 text-[11px]">{{ card.label }}: {{ oauth.redirect_uri?.[card.key] || 'chưa tạo được' }}</code>
                     </li>
                     <li>Đặt Client ID / Secret vào cấu hình máy chủ (<code>GOOGLE_DRIVE_CLIENT_ID/SECRET</code>, <code>MICROSOFT_ONEDRIVE_CLIENT_ID/SECRET</code>) rồi chạy <code>php artisan config:clear</code>.</li>
-                    <li>Mở hệ thống bằng đúng địa chỉ gốc ở trên và bấm “Kết nối”. OneDrive cần quyền Files.ReadWrite, User.Read, offline_access.</li>
+                    <li>Mở đúng địa chỉ gốc ở trên rồi bấm “Kết nối”. OneDrive cần quyền Files.ReadWrite, User.Read, offline_access.</li>
                 </ol>
             </details>
         </SettingCollapse>
 
         <SettingCollapse title="Kho đã kết nối" :description="connections.length ? `${connections.length} kho` : 'Chưa có kho nào.'">
-            <p v-if="!connections.length" class="p-4 text-sm text-slate-500">Chưa có kết nối. Bấm “Kết nối” ở trên để thêm Google Drive hoặc OneDrive.</p>
+            <p v-if="!connections.length" class="p-4 text-sm text-slate-500">Chưa có kết nối. Bấm “Kết nối” để thêm.</p>
             <ul v-else class="divide-y divide-slate-100">
                 <li v-for="connection in connections" :key="connection.id" class="flex items-center gap-3 p-4">
                     <SettingSwitch

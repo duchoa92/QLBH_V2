@@ -187,33 +187,13 @@ const searchProducts = async () => {
     }
 }
 
-// Điện thoại: kết quả hiện NGAY DƯỚI ô tìm kiếm trong luồng trang (đẩy phần còn lại xuống), không nổi đè lên.
-// Cách nổi (position: fixed) bị lệch vị trí khi bàn phím mở nên che mất chính ô nhập và các ô bên dưới.
-const inlineResults = ref(typeof window !== 'undefined' && window.innerWidth < 768)
-const updateInlineMode = () => { inlineResults.value = window.innerWidth < 768 }
+// Kết quả nằm ngay dưới ô tìm (position: absolute, không làm đổi chiều cao ô nên các nút trong ô không bị lệch).
+// Chỉ giới hạn chiều cao theo vùng nhìn thấy (trừ bàn phím) để không tràn xuống dưới.
 const updateProductDropdownPosition = () => {
-    if (inlineResults.value) {
-        const viewport = window.visualViewport?.height || window.innerHeight
-        productDropdownStyle.value = { position: 'relative', marginTop: '6px', maxHeight: `${Math.round(Math.max(150, Math.min(320, viewport * 0.38)))}px` }
-        return
-    }
     const rect = productSearchRef.value?.getBoundingClientRect()
     if (!rect) return
-    const gap = 6
-    const below = Math.max(0, window.innerHeight - rect.bottom - 12)
-    const above = Math.max(0, rect.top - 12)
-    const openAbove = below < 180 && above > below
-    const maxHeight = Math.max(120, Math.min(320, openAbove ? above : below))
-    const left = Math.max(8, rect.left)
-    productDropdownStyle.value = {
-        position: 'fixed',
-        left: `${left}px`,
-        width: `${Math.min(rect.width, window.innerWidth - left - 8)}px`,
-        maxHeight: `${maxHeight}px`,
-        ...(openAbove
-            ? { bottom: `${Math.max(8, window.innerHeight - rect.top + gap)}px` }
-            : { top: `${rect.bottom + gap}px` }),
-    }
+    const viewport = window.visualViewport?.height || window.innerHeight
+    productDropdownStyle.value = { maxHeight: `${Math.round(Math.max(140, Math.min(288, viewport - rect.bottom - 8)))}px` }
 }
 
 watch([showResults, searchResults], async ([visible, results]) => {
@@ -297,7 +277,6 @@ const closeResultsOnOutsideClick = (event) => {
     }
 }
 
-const onWindowResize = () => { updateInlineMode(); updateProductDropdownPosition() }
 const onWindowScroll = (event) => {
     if (productSearchDropdownRef.value?.contains(event.target)) return
     updateProductDropdownPosition()
@@ -305,7 +284,7 @@ const onWindowScroll = (event) => {
 
 onMounted(() => {
     document.addEventListener('pointerdown', closeResultsOnOutsideClick)
-    window.addEventListener('resize', onWindowResize)
+    window.addEventListener('resize', updateProductDropdownPosition)
     window.addEventListener('scroll', onWindowScroll, true)
 
     if (!props.initialImport && props.initialReplenishment?.items?.length) {
@@ -317,7 +296,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
     clearTimeout(searchTimeout)
     document.removeEventListener('pointerdown', closeResultsOnOutsideClick)
-    window.removeEventListener('resize', onWindowResize)
+    window.removeEventListener('resize', updateProductDropdownPosition)
     window.removeEventListener('scroll', onWindowScroll, true)
 })
 
@@ -1435,13 +1414,12 @@ const confirm = (payment = {}) => {
                         <BarcodeCameraButton class="absolute right-1 top-1/2 z-10 -translate-y-1/2" @scanned="(code) => { keyword = code; scanProduct() }" />
 
                         <!-- Keep the results attached to the search field and above the import form. -->
-                        <Teleport to="body" :disabled="inlineResults">
                         <div
                             v-if="showResults"
                             ref="productSearchDropdownRef"
                             :style="productDropdownStyle"
                             data-allow-touch-scroll
-                            class="z-[1200] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white shadow-2xl custom-scrollbar [-webkit-overflow-scrolling:touch]"
+                            class="absolute left-0 right-0 top-full z-[60] mt-0.5 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white shadow-2xl custom-scrollbar [-webkit-overflow-scrolling:touch]"
                         >
                             <div v-if="searching" class="px-4 py-4 text-center text-sm text-slate-500">
                                 Đang tìm sản phẩm...
@@ -1484,7 +1462,6 @@ const confirm = (payment = {}) => {
                                 </button>
                             </div>
                         </div>
-                        </Teleport>
                     </div>
                 </div>
 
@@ -1512,7 +1489,7 @@ const confirm = (payment = {}) => {
                 >
                     <div class="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400"><Package class="h-6 w-6" /></div>
                     <span class="font-semibold text-slate-600">Chưa có sản phẩm trong phiếu</span>
-                    <span class="mt-1 text-xs">Tìm sản phẩm đã có trong kho hoặc tạo mới nếu đây là mẫu máy chưa quản lý.</span>
+                    <span class="mt-1 text-xs">Tìm sản phẩm có sẵn hoặc tạo mới.</span>
                 </div>
 
                 <template v-else>

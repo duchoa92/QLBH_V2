@@ -118,7 +118,7 @@ const destroy = (supplier) => {
 
         <DataPanel detached>
             <template #header>
-                <ListToolbar v-model="search" :loading="loading" placeholder="Tìm tên, điện thoại hoặc email nhà cung cấp..." @submit="list.request()">
+                <ListToolbar v-model="search" :loading="loading" placeholder="Tìm tên, SĐT, email…" @submit="list.request()">
                     <template #filters>
                         <ListFilterSelect v-model="debt" label="Công nợ" :show-placeholder="false" :options="debtOptions" />
                         <DateRangeFilter v-model:from="dateFrom" v-model:to="dateTo" />

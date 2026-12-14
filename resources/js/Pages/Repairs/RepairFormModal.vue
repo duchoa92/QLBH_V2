@@ -1384,7 +1384,7 @@ const selectWorkflowStep = (status) => {
         />
         <template v-else>
         <div v-if="credentialsLoadFailed && step === 'intake'" class="mb-3 flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
-            <span>Chưa tải được dữ liệu bảo mật cũ. Lưu phiếu đang tạm khóa để tránh xóa các mật khẩu hiện có.</span>
+            <span>Chưa tải được mật khẩu cũ. Tạm khóa lưu để tránh mất dữ liệu.</span>
             <button type="button" class="shrink-0 font-bold underline" :disabled="credentialsLoading" @click="loadInitialCredentials">{{ credentialsLoading ? 'Đang tải...' : 'Tải lại' }}</button>
         </div>
         <div class="grid grid-cols-1 items-start gap-3 text-xs lg:grid-cols-12 lg:gap-4">
@@ -1404,7 +1404,7 @@ const selectWorkflowStep = (status) => {
                         <input v-model="deviceSearchQuery" id="repair_unified_search" type="text" autocomplete="off" :placeholder="searchPlaceholder" class="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 pr-12 text-sm text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-100" @keydown.enter.prevent="handleDeviceSearchEnter" @focus="deviceFocused = true; searchDeviceCatalog(deviceSearchQuery)" />
                         <BarcodeCameraButton class="absolute right-1 top-1/2 z-10 -translate-y-1/2" @scanned="handleScannedImei" />
                     </div>
-                            <div v-if="!showSelectionSummary && deviceFocused && deviceSearchQuery.trim().length >= 2" class="absolute left-0 right-0 top-full z-[200] mt-1 flex max-h-80 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl ring-1 ring-slate-900/5">
+                            <div v-if="!showSelectionSummary && deviceFocused && deviceSearchQuery.trim().length >= 2" class="absolute left-0 right-0 top-full z-[200] mt-0.5 flex max-h-80 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl ring-1 ring-slate-900/5">
                                 <div class="min-h-0 flex-1 overflow-y-auto py-1.5">
                                 <p v-if="customerSuggestions.length" class="sticky top-0 z-10 flex items-center gap-2 border-b border-blue-100 bg-blue-50/95 px-3.5 py-2 text-[10px] font-extrabold uppercase tracking-wider text-blue-800"><span class="h-1.5 w-1.5 rounded-full bg-blue-600"></span>Khách hàng<span class="rounded-full bg-white px-1.5 py-0.5 text-[9px] text-blue-700">{{ customerSuggestions.length }}</span></p>
                                 <button v-for="customer in customerSuggestions" :key="`customer-${customer.id}`" type="button" class="block w-full border-b border-slate-100 px-3.5 py-2.5 text-left transition hover:bg-blue-50" @mousedown.prevent @click="onSelectCustomer(customer)">
@@ -1545,7 +1545,7 @@ const selectWorkflowStep = (status) => {
                                 </span>
                             </button>
                         </div>
-                        <p v-else-if="!customerDeviceLoading" class="text-[10px] text-slate-500">Khách này chưa mua thiết bị nào. Có thể tìm hoặc nhập máy mới bên dưới.</p>
+                        <p v-else-if="!customerDeviceLoading" class="text-[10px] text-slate-500">Khách chưa có thiết bị. Tìm hoặc nhập máy mới bên dưới.</p>
                     </div>
 
                     <div v-if="selectedDevice" class="flex items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-[10px]">
@@ -1560,7 +1560,7 @@ const selectWorkflowStep = (status) => {
                         <FloatingInput v-model="form.imei" label="Số IMEI / Serial" id="imei" :error="form.errors.imei" />
                     </div>
                     <p v-if="modelNameHint" class="text-[10px] text-emerald-700">{{ modelNameHint }}</p>
-                    <p v-if="newImeiConfirmed" class="text-[10px] text-emerald-700">IMEI chưa có trong hệ thống; bạn có thể nhập tên và các thông tin hiện tại của máy.</p>
+                    <p v-if="newImeiConfirmed" class="text-[10px] text-emerald-700">IMEI chưa có trong hệ thống. Nhập thông tin máy.</p>
                     <p v-if="form.errors.device_name && !selectedDevice" class="text-[11px] font-medium text-rose-500">{{ form.errors.device_name }}</p>
                     <div class="border-t border-slate-100 pt-2.5">
                         <button type="button" class="flex w-full items-center justify-between rounded-lg px-2 py-2 text-left transition hover:bg-slate-50" :aria-expanded="securityExpanded" @click="securityExpanded = !securityExpanded">
@@ -1623,7 +1623,7 @@ const selectWorkflowStep = (status) => {
                                 autocomplete="off"
                                 @keydown.enter.prevent="addIssue(issueInput)"
                             />
-                            <div v-if="filteredIssues.length" class="absolute left-0 right-0 top-full z-[100] mt-1 max-h-36 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
+                            <div v-if="filteredIssues.length" class="absolute left-0 right-0 top-full z-[100] mt-0.5 max-h-36 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
                                 <button
                                     v-for="item in filteredIssues"
                                     :key="item"
@@ -1693,7 +1693,7 @@ const selectWorkflowStep = (status) => {
                     <div class="space-y-2.5 rounded-xl border border-dashed border-blue-300 bg-blue-50/50 p-2.5">
                     <div class="min-w-0">
                         <p class="text-xs font-semibold text-slate-700">Ghi nhận ngoại quan</p>
-                        <p class="mt-0.5 text-[10px] leading-relaxed text-slate-500">Chụp trực tiếp bằng webcam hoặc điện thoại, hoặc chọn ảnh có sẵn · tối đa 5 MB/ảnh.</p>
+                        <p class="mt-0.5 text-[10px] leading-relaxed text-slate-500">Chụp ảnh hoặc chọn ảnh có sẵn · tối đa 5 MB/ảnh.</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                     <button type="button" class="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 shadow-sm transition hover:border-blue-400 hover:bg-blue-50" @click="startPhotoCamera">
@@ -1817,7 +1817,7 @@ const selectWorkflowStep = (status) => {
                     <header class="flex items-start justify-between gap-3 border-b border-amber-100 bg-amber-50 px-4 py-3">
                         <div>
                             <h2 id="repair-customer-phone-conflict-title" class="text-sm font-bold text-amber-950">Số điện thoại đã có trong hệ thống</h2>
-                            <p class="mt-1 text-xs leading-relaxed text-amber-900">Tên hoặc CCCD bạn vừa nhập khác với hồ sơ đang lưu. Chọn cách xử lý trước khi tiếp tục.</p>
+                            <p class="mt-1 text-xs leading-relaxed text-amber-900">Tên hoặc CCCD khác hồ sơ đang lưu. Chọn cách xử lý.</p>
                         </div>
                         <button type="button" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xl text-amber-700 hover:bg-amber-100" aria-label="Đóng thông báo" @click="customerPhoneConflict = null">×</button>
                     </header>

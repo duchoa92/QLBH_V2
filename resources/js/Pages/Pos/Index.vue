@@ -809,7 +809,7 @@ useBarcodeScanner(
                     </section>
 
 
-                    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm"><span>Chênh lệch tiền mặt (thực tế so với dự kiến)</span><strong :class="shiftResult.difference < 0 ? 'text-rose-600' : 'text-emerald-700'">{{ formatMoney(shiftResult.difference) }}</strong></div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm"><span>Chênh lệch tiền mặt (thực tế − dự kiến)</span><strong :class="shiftResult.difference < 0 ? 'text-rose-600' : 'text-emerald-700'">{{ formatMoney(shiftResult.difference) }}</strong></div>
                     <footer class="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"><button class="w-full rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white" @click="shiftModal = false">Hoàn tất</button></footer>
                 </div>
             </template>
@@ -819,12 +819,12 @@ useBarcodeScanner(
     <div v-if="shiftHistoryModal" class="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/50 p-4">
         <section class="flex max-h-[88dvh] w-full max-w-4xl flex-col rounded-2xl bg-white p-4 shadow-2xl sm:p-5">
             <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
-                <div><h2 class="text-lg font-bold text-slate-900">Lịch sử kiểm kê</h2><p class="mt-0.5 text-xs text-slate-500">Các ca đã kết thúc trong 30 ngày gần nhất.</p></div>
+                <div><h2 class="text-lg font-bold text-slate-900">Lịch sử kiểm kê</h2><p class="mt-0.5 text-xs text-slate-500">Các ca kết thúc trong 30 ngày qua.</p></div>
                 <button type="button" class="rounded-lg px-3 py-1.5 text-sm text-slate-500 hover:bg-slate-100" @click="shiftHistoryModal = false">Đóng</button>
             </div>
             <div class="mt-3 min-h-0 space-y-4 overflow-y-auto pr-1">
                 <p v-if="shiftHistoryLoading" class="py-8 text-center text-sm text-slate-500">Đang tải lịch sử…</p>
-                <p v-else-if="!groupedShiftHistory.length" class="py-8 text-center text-sm text-slate-500">Chưa có lịch sử kiểm kê trong 30 ngày gần đây.</p>
+                <p v-else-if="!groupedShiftHistory.length" class="py-8 text-center text-sm text-slate-500">Chưa có kiểm kê trong 30 ngày qua.</p>
                 <section v-for="day in groupedShiftHistory" :key="day.date" class="space-y-2">
                     <h3 class="sticky top-0 rounded-lg bg-slate-100 px-3 py-2 text-sm font-bold capitalize text-slate-700">{{ displayHistoryDate(day.date) }}</h3>
                     <article v-for="item in day.shifts" :key="item.id" class="rounded-xl border border-slate-200 p-3">

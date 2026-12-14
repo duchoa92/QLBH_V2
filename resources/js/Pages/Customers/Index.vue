@@ -175,7 +175,7 @@ watch(() => page.url, openDetailFromGlobalSearch, { immediate: true })
 
         <DataPanel detached>
             <template #header>
-                <ListToolbar v-model="search" :loading="loading" placeholder="Tìm tên, SĐT, mã khách hàng hoặc CCCD..." @submit="list.request()">
+                <ListToolbar v-model="search" :loading="loading" placeholder="Tìm tên, SĐT, mã KH, CCCD…" @submit="list.request()">
                     <template #filters>
                         <ListFilterSelect v-model="debt" label="Công nợ" :show-placeholder="false" :options="debtOptions" />
                         <ListFilterSelect v-model="status" label="Trạng thái" :show-placeholder="false" :options="statusOptions" />
@@ -253,7 +253,7 @@ watch(() => page.url, openDetailFromGlobalSearch, { immediate: true })
                         <button type="button" title="Xóa" aria-label="Xóa" class="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-rose-50 text-rose-700 active:bg-rose-100" :class="row.has_transactions ? 'cursor-not-allowed opacity-40' : ''" :disabled="row.has_transactions" @click="removeCustomer(row)"><Trash2 class="h-5 w-5" /></button>
                     </template>
                 </div>
-                <p v-if="canManageCustomers && row.has_transactions" class="text-right text-[11px] text-slate-400">Khách đã có phát sinh nên không xóa được, hãy dùng Chặn.</p>
+                <p v-if="canManageCustomers && row.has_transactions" class="text-right text-[11px] text-slate-400">Khách đã có giao dịch, không xóa được. Hãy dùng Chặn.</p>
                 </div>
             </template>
             </BaseTable>

@@ -547,7 +547,7 @@ const confirmPayment = async (payment) => {
     <div class="space-y-3 text-slate-800">
         <DataPanel detached>
             <template #header>
-                    <ListToolbar v-model="search" search-id="search_repair" :loading="loadingRepairs" placeholder="Tìm mã phiếu, khách hàng, SĐT, thiết bị hoặc IMEI..." @clear="clearSearch">
+                    <ListToolbar v-model="search" search-id="search_repair" :loading="loadingRepairs" placeholder="Tìm mã phiếu, khách, SĐT, thiết bị, IMEI…" @clear="clearSearch">
                         <template #filters>
                             <ListFilterSelect v-model="status" label="Trạng thái" :show-placeholder="false" :options="statusOptions" />
                             <DateRangeFilter v-model:from="dateFrom" v-model:to="dateTo" />
@@ -625,10 +625,10 @@ const confirmPayment = async (payment) => {
                 <div>
                     <label for="repair_cancel_reason" class="mb-1.5 block text-xs font-bold text-slate-700">Lý do hủy phiếu <span class="text-rose-600">*</span></label>
                     <textarea id="repair_cancel_reason" v-model="cancelReason" rows="3" :disabled="cancelSubmitting" placeholder="Nhập lý do hủy phiếu..." class="w-full resize-none rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-800 outline-none transition focus:border-rose-400 focus:ring-2 focus:ring-rose-100 disabled:bg-slate-50" />
-                    <p class="mt-1 text-[11px] text-slate-500">Tối thiểu 5 ký tự. Lý do được lưu vào lịch sử phiếu.</p>
+                    <p class="mt-1 text-[11px] text-slate-500">Tối thiểu 5 ký tự, lưu vào lịch sử phiếu.</p>
                 </div>
                 <div v-if="cancelReasonOptions.length" class="space-y-1.5">
-                    <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Lý do đã dùng · ưu tiên dùng nhiều nhất</p>
+                    <p class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Lý do hay dùng</p>
                     <div class="flex max-h-32 flex-wrap content-start gap-1.5 overflow-y-auto pr-1">
                         <button v-for="item in cancelReasonOptions" :key="item.reason" type="button" :disabled="cancelSubmitting" class="rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition" :class="cancelReason === item.reason ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-slate-200 bg-white text-slate-600 hover:border-rose-200 hover:bg-rose-50'" @click="cancelReason = item.reason">
                             {{ item.reason }}
