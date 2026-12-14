@@ -187,7 +187,16 @@ const searchProducts = async () => {
     }
 }
 
+// Điện thoại: kết quả hiện NGAY DƯỚI ô tìm kiếm trong luồng trang (đẩy phần còn lại xuống), không nổi đè lên.
+// Cách nổi (position: fixed) bị lệch vị trí khi bàn phím mở nên che mất chính ô nhập và các ô bên dưới.
+const inlineResults = ref(typeof window !== 'undefined' && window.innerWidth < 768)
+const updateInlineMode = () => { inlineResults.value = window.innerWidth < 768 }
 const updateProductDropdownPosition = () => {
+    if (inlineResults.value) {
+        const viewport = window.visualViewport?.height || window.innerHeight
+        productDropdownStyle.value = { position: 'relative', marginTop: '6px', maxHeight: `${Math.round(Math.max(150, Math.min(320, viewport * 0.38)))}px` }
+        return
+    }
     const rect = productSearchRef.value?.getBoundingClientRect()
     if (!rect) return
     const gap = 6
@@ -288,6 +297,7 @@ const closeResultsOnOutsideClick = (event) => {
     }
 }
 
+const onWindowResize = () => { updateInlineMode(); updateProductDropdownPosition() }
 const onWindowScroll = (event) => {
     if (productSearchDropdownRef.value?.contains(event.target)) return
     updateProductDropdownPosition()
@@ -295,7 +305,7 @@ const onWindowScroll = (event) => {
 
 onMounted(() => {
     document.addEventListener('pointerdown', closeResultsOnOutsideClick)
-    window.addEventListener('resize', updateProductDropdownPosition)
+    window.addEventListener('resize', onWindowResize)
     window.addEventListener('scroll', onWindowScroll, true)
 
     if (!props.initialImport && props.initialReplenishment?.items?.length) {
@@ -307,7 +317,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
     clearTimeout(searchTimeout)
     document.removeEventListener('pointerdown', closeResultsOnOutsideClick)
-    window.removeEventListener('resize', updateProductDropdownPosition)
+    window.removeEventListener('resize', onWindowResize)
     window.removeEventListener('scroll', onWindowScroll, true)
 })
 
@@ -1425,7 +1435,7 @@ const confirm = (payment = {}) => {
                         <BarcodeCameraButton class="absolute right-1 top-1/2 z-10 -translate-y-1/2" @scanned="(code) => { keyword = code; scanProduct() }" />
 
                         <!-- Keep the results attached to the search field and above the import form. -->
-                        <Teleport to="body">
+                        <Teleport to="body" :disabled="inlineResults">
                         <div
                             v-if="showResults"
                             ref="productSearchDropdownRef"

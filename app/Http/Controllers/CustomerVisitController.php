@@ -258,13 +258,19 @@ class CustomerVisitController extends Controller
     {
         $since = now()->subSeconds((int) config('door_camera.present_seconds', 20));
         // POS chọn một camera nhận diện: chỉ lấy lượt khách của camera đó (lượt cũ chưa ghi camera vẫn hiện).
-        $cameraId = (string) $request->query('camera', '');
-        $cameraId = preg_match('/^[a-z][a-z0-9_-]{1,63}$/', $cameraId) === 1 ? $cameraId : '';
+        // Có thể chọn nhiều camera (id cách nhau bằng dấu phẩy) để POS tự chuyển sang camera đang có khuôn mặt.
+        $cameraIds = collect(explode(',', (string) $request->query('camera', '')))
+            ->map(fn ($id) => trim($id))
+            ->filter(fn ($id) => preg_match('/^[a-z][a-z0-9_-]{1,63}$/', $id) === 1)
+            ->unique()
+            ->take(16)
+            ->values()
+            ->all();
 
         $visits = CustomerVisit::query()
             ->where('last_seen_at', '>=', $since)
             ->whereNull('served_at')
-            ->when($cameraId !== '', fn ($query) => $query->where(fn ($q) => $q->where('camera_id', $cameraId)->orWhereNull('camera_id')))
+            ->when($cameraIds !== [], fn ($query) => $query->where(fn ($q) => $q->whereIn('camera_id', $cameraIds)->orWhereNull('camera_id')))
             ->with('customer:id,full_name,phone,cccd,debt_balance')
             ->orderBy('first_seen_at')
             ->limit(12)
@@ -272,6 +278,7 @@ class CustomerVisitController extends Controller
             ->map(fn (CustomerVisit $visit) => [
                 'id' => $visit->id,
                 'kind' => $visit->customer ? 'known' : 'unknown',
+                'camera_id' => $visit->camera_id,
                 'thumb' => $this->imageForVisit($visit),
                 'first_seen_at' => $visit->first_seen_at?->toIso8601String(),
                 'customer' => $visit->customer,

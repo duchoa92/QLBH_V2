@@ -12,7 +12,7 @@ import { customerDebtService } from '../Services/customerDebtService'
 import { useCustomerSearch } from '@/Modules/POS/Customer/Composables/useCustomerSearch.js'
 import FloatingInput from '@/Components/UI/FloatingInput.vue'
 import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
-import { ScanFace, RefreshCw, User, UserRoundPlus, UsersRound, Check, Power } from 'lucide-vue-next'
+import { ScanFace, RefreshCw, User, UserRoundPlus, UsersRound, Check } from 'lucide-vue-next'
 import api from '@/Services/api'
 import CreateCustomerModal from './CreateCustomerModal.vue'
 import { customerService } from '../Services/customerService'
@@ -83,7 +83,9 @@ const {
     toggle: toggleFace,
     sources: faceSources,
     sourceId: faceSourceId,
-    selectSource: selectFaceSource,
+    toggleSource: toggleFaceSource,
+    cycleCamera: cycleFaceCamera,
+    activeCameraId: faceActiveCameraId,
     hasSourceChoice: faceHasSourceChoice,
     switchCamera: switchFaceCamera,
     confirm: confirmFace,
@@ -100,19 +102,18 @@ const faceMenuOpen = ref(false)
 const faceMenuRef = ref(null)
 // Nút nhận diện (trong ô tìm kiếm) chỉ bật/tắt. Đổi camera: bấm vào ô tròn bên trái ô nhập.
 const onFaceIconClick = () => { faceMenuOpen.value = false; toggleFace() }
-const onFaceCircleClick = () => {
-    if (faceHasSourceChoice.value) faceMenuOpen.value = !faceMenuOpen.value
-    else if (faceUsingLocal.value) switchFaceCamera()
-}
-const flipLocalCamera = () => { switchFaceCamera(); faceMenuOpen.value = false }
+// Bấm ô tròn: luân chuyển camera (camera máy: đổi trước/sau). Chấm cam ở góc ô tròn mở menu tích chọn camera.
+const onFaceCircleClick = () => { cycleFaceCamera() }
+const toggleFaceMenu = () => { faceMenuOpen.value = !faceMenuOpen.value }
 const chooseFaceSource = (id) => {
-    selectFaceSource(id)
-    faceMenuOpen.value = false
+    toggleFaceSource(id)
+    if (id === 'local') faceMenuOpen.value = false // camera máy là luồng riêng: chọn xong đóng menu; camera cửa hàng tích nhiều nên giữ menu mở
 }
-const turnOffFace = () => {
-    if (faceActive.value) toggleFace()
-    faceMenuOpen.value = false
-}
+const faceCircleTitle = computed(() => {
+    if (faceUsingLocal.value) return faceFacing.value === 'user' ? 'Camera trước — bấm để đổi sang camera sau' : 'Camera sau — bấm để đổi sang camera trước'
+    const name = faceSources.value.find(source => source.id === faceActiveCameraId.value)?.name
+    return name ? `${name} — bấm để chuyển camera kế tiếp` : 'Bấm để chuyển camera kế tiếp'
+})
 const closeFaceMenuOutside = (event) => {
     if (faceMenuOpen.value && faceMenuRef.value && !faceMenuRef.value.contains(event.target)) faceMenuOpen.value = false
 }
@@ -409,10 +410,8 @@ onBeforeUnmount(() => {
                             class="relative flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 ring-2 transition active:scale-95 disabled:opacity-60"
                             :class="!faceActive ? 'ring-slate-300' : (faceDoorMode && (faceFailed || !faceDoorOk) ? 'ring-rose-400' : facePreviewRing)"
                             :disabled="faceSwitching"
-                            :aria-haspopup="faceHasSourceChoice ? 'menu' : undefined"
-                            :aria-expanded="faceHasSourceChoice ? faceMenuOpen : undefined"
-                            :title="faceHasSourceChoice ? 'Chọn camera nhận diện khách' : (faceFacing === 'user' ? 'Đang dùng camera trước, nhấp để đổi sang camera sau' : 'Đang dùng camera sau, nhấp để đổi sang camera trước')"
-                            aria-label="Chọn camera nhận diện"
+                            :title="faceCircleTitle"
+                            aria-label="Chuyển camera nhận diện"
                             @click="onFaceCircleClick"
                         >
                             <span class="absolute inset-0 overflow-hidden rounded-full">
@@ -421,7 +420,19 @@ onBeforeUnmount(() => {
                                 <video v-if="faceActive && faceDoorMode" :ref="setFaceDoorVideo" v-show="faceDoorOk" autoplay muted playsinline class="h-full w-full object-cover" aria-label="Camera cửa"></video>
                                 <span v-show="!faceActive || (faceUsingLocal && faceFailed) || (faceDoorMode && !faceDoorOk)" class="flex h-full w-full items-center justify-center"><ScanFace class="h-5 w-5" :class="faceFailed ? 'text-rose-500' : 'text-slate-400'" /></span>
                             </span>
-                            <span v-if="faceHasSourceChoice || faceUsingLocal" class="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-blue-600 text-white shadow ring-2 ring-white"><RefreshCw class="h-3 w-3" /></span>
+                        </button>
+                        <!-- Chấm cam: mở menu tích chọn camera -->
+                        <button
+                            v-if="faceHasSourceChoice"
+                            type="button"
+                            aria-haspopup="menu"
+                            :aria-expanded="faceMenuOpen"
+                            title="Chọn camera nhận diện"
+                            aria-label="Chọn camera nhận diện"
+                            class="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-orange-500 text-white shadow ring-2 ring-white transition hover:bg-orange-600"
+                            @click.stop="toggleFaceMenu"
+                        >
+                            <RefreshCw class="h-3 w-3" />
                         </button>
 
                             <div
@@ -429,42 +440,44 @@ onBeforeUnmount(() => {
                         role="menu"
                         class="absolute left-0 top-full z-[60] mt-2 w-72 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 text-left shadow-xl"
                             >
-                        <div class="px-2.5 pb-1 pt-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">Camera nhận diện khách</div>
+                        <div class="px-2.5 pb-1 pt-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">Camera cửa hàng · tích chọn nhiều</div>
+                        <p class="px-2.5 pb-1 text-[11px] leading-snug text-slate-400">Tự chuyển sang camera có khuôn mặt xuất hiện.</p>
                         <button
-                            v-for="source in faceSources"
+                            v-for="source in faceSources.filter(item => item.kind === 'camera')"
+                            :key="source.id"
+                            type="button"
+                            role="menuitemcheckbox"
+                            :aria-checked="source.selected"
+                            class="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-50"
+                            :class="source.selected ? 'bg-orange-50' : ''"
+                            @click="chooseFaceSource(source.id)"
+                        >
+                            <span class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border" :class="source.selected ? 'border-orange-500 bg-orange-500 text-white' : 'border-slate-300 bg-white'">
+                                <Check v-if="source.selected" class="h-3 w-3" />
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate text-sm font-semibold text-slate-800">{{ source.name }}</span>
+                                <span class="block truncate text-[11px]" :class="source.ok ? 'text-emerald-600' : 'text-rose-600'">{{ source.ok ? 'Đang hoạt động' : source.message }}</span>
+                            </span>
+                        </button>
+                        <div class="mt-1 border-t border-slate-100 px-2.5 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wide text-slate-400">Luồng riêng</div>
+                        <button
+                            v-for="source in faceSources.filter(item => item.kind === 'local')"
                             :key="source.id"
                             type="button"
                             role="menuitemradio"
-                            :aria-checked="faceActive && faceSourceId === source.id"
+                            :aria-checked="source.selected"
                             class="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-50"
-                            :class="faceActive && faceSourceId === source.id ? 'bg-blue-50' : ''"
+                            :class="source.selected ? 'bg-orange-50' : ''"
                             @click="chooseFaceSource(source.id)"
                         >
-                            <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full" :class="source.kind === 'local' ? 'bg-slate-300' : (source.ok ? 'bg-emerald-500' : 'bg-rose-500')"></span>
+                            <span class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border" :class="source.selected ? 'border-orange-500' : 'border-slate-300'">
+                                <span v-if="source.selected" class="h-2 w-2 rounded-full bg-orange-500"></span>
+                            </span>
                             <span class="min-w-0 flex-1">
                                 <span class="block truncate text-sm font-semibold text-slate-800">{{ source.name }}</span>
-                                <span v-if="source.kind === 'camera'" class="block truncate text-[11px]" :class="source.ok ? 'text-emerald-600' : 'text-rose-600'">{{ source.ok ? 'Đang hoạt động' : source.message }}</span>
-                                <span v-else class="block text-[11px] text-slate-500">Chỉ bật khi bạn chọn mục này</span>
+                                <span class="block text-[11px] text-slate-500">Chạy riêng, không gộp với camera cửa hàng</span>
                             </span>
-                            <Check v-if="faceActive && faceSourceId === source.id" class="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
-                        </button>
-                        <button
-                            v-if="faceActive && faceUsingLocal"
-                            type="button"
-                            role="menuitem"
-                            class="mt-1 flex w-full items-center gap-2 border-t border-slate-100 px-2.5 py-2 text-left text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-                            @click="flipLocalCamera"
-                        >
-                            <RefreshCw class="h-4 w-4" /> {{ faceFacing === 'user' ? 'Đổi sang camera sau' : 'Đổi sang camera trước' }}
-                        </button>
-                        <button
-                            v-if="faceActive"
-                            type="button"
-                            role="menuitem"
-                            class="mt-1 flex w-full items-center gap-2 border-t border-slate-100 px-2.5 py-2 text-left text-sm font-semibold text-rose-600 transition hover:bg-rose-50"
-                            @click="turnOffFace"
-                        >
-                            <Power class="h-4 w-4" /> Tắt nhận diện
                         </button>
                     </div>
                     </div>

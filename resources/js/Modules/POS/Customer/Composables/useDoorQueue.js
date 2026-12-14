@@ -45,6 +45,7 @@ export const useDoorQueue = ({ paused = () => false, onConfirm = () => {}, curre
         source: 'door', // useFaceSource dựa vào đây để biết mục thuộc camera cửa hay camera máy
         trackId: `v${visit.id}`,
         visitId: visit.id,
+        cameraId: visit.camera_id || '',
         kind: visit.kind,
         customer: visit.customer,
         confidence: 1,
@@ -101,8 +102,10 @@ export const useDoorQueue = ({ paused = () => false, onConfirm = () => {}, curre
             workerOnline.value = !!data?.worker_online
             cameras.value = Array.isArray(data?.cameras) ? data.cameras : []
             // Có chọn camera cụ thể thì chỉ xét trạng thái đúng camera đó, không xét camera khác.
-            const chosen = selectedId ? cameras.value.find(camera => camera.id === selectedId) : null
-            cameraOk.value = chosen ? !!chosen.receiving : data?.camera_ok !== false
+            // Chọn nhiều camera (id cách nhau dấu phẩy): ổn khi có ít nhất một camera đã chọn đang nhận hình.
+            const chosenIds = selectedId ? selectedId.split(',') : []
+            const chosen = cameras.value.filter(camera => chosenIds.includes(camera.id))
+            cameraOk.value = chosen.length ? chosen.some(camera => camera.receiving) : data?.camera_ok !== false
             sourceHash.value = String(data?.source_hash || '')
             requestFailed.value = false
             // Chỉ tính khi máy chủ trả lời được: mất kết nối tới máy chủ thì camera máy cũng không nhận diện được.
