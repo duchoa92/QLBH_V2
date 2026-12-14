@@ -713,8 +713,8 @@ watch(() => page.url, openImportFromGlobalSearch, { immediate: true })
                     <DateRangeFilter v-model:from="dateFrom" v-model:to="dateTo" />
                 </template>
                 <template #actions>
-                    <ActionButton variant="warning" @click="showReplenishmentModal = true"><ClipboardList :size="16" />Lập DS lấy hàng</ActionButton>
-                    <ActionButton @click="openCreateModal('supplier')"><Plus :size="16" />Tạo đơn nhập</ActionButton>
+                    <ActionButton variant="warning" @click="showReplenishmentModal = true"><ClipboardList :size="16" />DS nhập</ActionButton>
+                    <ActionButton @click="openCreateModal('supplier')"><Plus :size="16" />Nhập hàng</ActionButton>
                 </template>
             </ListToolbar>
 

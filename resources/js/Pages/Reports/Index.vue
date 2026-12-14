@@ -121,6 +121,7 @@ const revenue = reactive({
 })
 
 const revenueFilters = reactive({ source: '', payment_method: '', user_id: '' })
+const revenueError = ref('')
 
 const loadRevenue = async () => {
     if (!silentLoad) loading.value = true
@@ -139,6 +140,11 @@ const loadRevenue = async () => {
         revenue.summary = data.summary
         revenue.daily = data.daily
         revenue.by_payment_method = data.by_payment_method
+        revenueError.value = ''
+    } catch (error) {
+        // Báo rõ lý do thay vì hiện toàn số 0 như thể chưa có doanh thu.
+        const status = error?.response?.status
+        revenueError.value = error?.response?.data?.message || (status ? `Lỗi ${status}` : 'Không kết nối được máy chủ')
     } finally {
         loading.value = false
     }
@@ -523,6 +529,11 @@ onBeforeUnmount(() => {
             <!-- TAB: DOANH THU -->
             <!-- ================================================= -->
             <template v-if="activeTab === 'revenue'">
+
+                <div v-if="revenueError" role="alert" class="flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                    <span>Không tải được doanh thu: {{ revenueError }}</span>
+                    <button type="button" class="shrink-0 font-semibold underline" @click="loadRevenue()">Thử lại</button>
+                </div>
 
                 <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <div class="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">

@@ -288,7 +288,7 @@ const submit = () => {
 </script>
 
 <template>
-    <BaseModal size="xl" body-class="p-0" header-class="bg-slate-50 px-5 py-4" @close="emit('close')">
+    <BaseModal size="xl" body-class="p-0" header-class="bg-slate-50 px-4 py-2" @close="emit('close')">
         <template #header>
             <div class="flex min-w-0 items-center gap-3">
                 <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" :class="singleMode === 'imei' ? 'bg-emerald-100 text-emerald-700' : singleMode === 'variant' ? 'bg-blue-100 text-blue-700' : 'bg-violet-100 text-violet-700'">

@@ -58,7 +58,7 @@ const pay = (order) => {
             <div class="flex items-center gap-4">
                 <DetailAvatar :name="data?.name || ''" :icon="Truck" />
                 <div class="min-w-0">
-                    <h2 class="truncate text-lg font-black text-slate-900"><SearchHighlight :text="data?.name || 'Nhà cung cấp'" :keyword="keyword" /></h2>
+                    <h2 class="truncate text-base font-black text-slate-900"><SearchHighlight :text="data?.name || 'Nhà cung cấp'" :keyword="keyword" /></h2>
                     <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                         <span v-if="data?.code" class="rounded-md bg-slate-100 px-2 py-0.5 font-bold text-slate-600"><SearchHighlight :text="data.code" :keyword="keyword" /></span>
                         <span v-if="data?.tax_code" class="rounded-md bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">MST {{ data.tax_code }}</span>

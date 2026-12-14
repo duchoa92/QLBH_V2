@@ -1379,6 +1379,8 @@ const confirm = (payment = {}) => {
                 @print-contract="printPurchaseContract"
             />
 
+            <FloatingInput v-model="form.note" type="text" label="Ghi chú phiếu nhập" maxlength="1000" :error="form.errors.note" />
+
             <div
                 v-if="formErrorMessages.length"
                 role="alert"
@@ -1458,7 +1460,7 @@ const confirm = (payment = {}) => {
                                     class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
                                     @click="createProductFromSearch"
                                 >
-                                    <Plus class="h-4 w-4" /> Thêm sản phẩm mới
+                                    <Plus class="h-4 w-4" /> Thêm SP
                                 </button>
                             </div>
                         </div>

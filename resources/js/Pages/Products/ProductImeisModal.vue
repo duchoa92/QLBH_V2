@@ -46,7 +46,7 @@ onMounted(async () => {
 </script>
 
 <template>
-    <BaseModal :title="`Danh sách IMEI · ${product?.name || productName}`" size="lg" header-class="px-4 py-3 sm:px-5" body-class="p-4 sm:p-5" @close="$emit('close')">
+    <BaseModal :title="`Danh sách IMEI · ${product?.name || productName}`" size="lg" header-class="px-4 py-2" body-class="p-4 sm:p-5" @close="$emit('close')">
         <div v-if="loading" class="px-6 py-14 text-center text-sm text-slate-500">Đang tải IMEI…</div>
         <div v-else-if="error" class="rounded-xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-700">{{ error }}</div>
         <div v-else-if="!product?.imeis?.length" class="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-12 text-center text-sm text-slate-500">Sản phẩm chưa có IMEI.</div>

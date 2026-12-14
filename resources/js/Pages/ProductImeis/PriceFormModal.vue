@@ -40,12 +40,12 @@ const submit = () => {
 </script>
 
 <template>
-    <BaseModal size="md" body-class="p-0" header-class="bg-slate-50 px-5 py-4" @close="emit('close')">
+    <BaseModal size="md" body-class="p-0" header-class="bg-slate-50 px-4 py-2" @close="emit('close')">
         <template #header>
             <div class="flex min-w-0 items-center gap-3">
                 <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-100 text-purple-700"><Smartphone :size="20" /></div>
                 <div class="min-w-0">
-                    <h2 class="text-base font-extrabold text-slate-900">Cập nhật giá bán IMEI</h2>
+                    <h2 class="text-sm font-extrabold text-slate-900 sm:text-base">Cập nhật giá bán IMEI</h2>
                     <p class="mt-0.5 truncate font-mono text-xs text-slate-500">SP #{{ imei.product_id }} · {{ imei.imei || imei.serial }}</p>
                 </div>
             </div>

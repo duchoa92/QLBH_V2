@@ -17,7 +17,7 @@ defineEmits(['close'])
     <BaseModal :size="size" body-class="p-0" @close="$emit('close')">
         <template #header>
             <!-- margin âm để phủ kín vùng padding mặc định của BaseModal -->
-            <div class="relative -mx-4 -my-3 min-w-0 flex-1 self-stretch bg-gradient-to-br from-slate-50 via-white to-emerald-50/50 px-5 py-4 pr-14">
+            <div class="relative -mx-4 -my-3 min-w-0 flex-1 self-stretch bg-gradient-to-br from-slate-50 via-white to-emerald-50/50 px-4 py-2.5 pr-12">
                 <button
                     type="button"
                     class="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition hover:bg-white hover:text-rose-500"

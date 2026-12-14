@@ -123,7 +123,7 @@ const destroy = (supplier) => {
                         <ListFilterSelect v-model="debt" label="Công nợ" :show-placeholder="false" :options="debtOptions" />
                         <DateRangeFilter v-model:from="dateFrom" v-model:to="dateTo" />
                     </template>
-                    <template #actions><ActionButton @click="openCreate"><Plus class="h-4 w-4" />Thêm mới</ActionButton></template>
+                    <template #actions><ActionButton @click="openCreate"><Plus class="h-4 w-4" />Thêm</ActionButton></template>
                 </ListToolbar>
             </template>
 

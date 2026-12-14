@@ -235,7 +235,7 @@ const defaultDate = computed(() => (month.value === localToday().slice(0, 7) ? l
                     <ListFilterSelect v-model="category" label="Danh mục" :show-placeholder="false" :options="categoryOptions" />
                     <ListFilterSelect v-model="status" label="Trạng thái" :show-placeholder="false" :options="statusOptions" />
                 </template>
-                <template #actions><ActionButton v-if="canManage" @click="openCreate"><Plus :size="16" />Thêm chi phí</ActionButton></template>
+                <template #actions><ActionButton v-if="canManage" @click="openCreate"><Plus :size="16" />Thêm chi</ActionButton></template>
             </ListToolbar>
             <BaseTable :data="expensesData" :columns="columns" :filters="filtersData" row-clickable @sort="applySort" @row-click="detail = $event">
                 <template #row="{ row }">

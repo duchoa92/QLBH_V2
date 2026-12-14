@@ -228,7 +228,7 @@ const imageUrl = computed(() => (imageFailed.value ? null : product.value?.image
     <BaseModal
         size="2xl"
         modal-class="!max-w-5xl"
-        header-class="!px-5 !py-4"
+        header-class="!px-4 !py-2"
         body-class="p-0"
         @close="emit('close')"
     >

@@ -76,13 +76,13 @@ onBeforeUnmount(() => {
             }]"
         >
             <!-- HEADER -->
-            <div class="base-modal-header flex shrink-0 items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3" :class="headerClass">
+            <div class="base-modal-header flex shrink-0 items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2" :class="headerClass">
                 <slot name="header">
-                    <h2 class="text-base font-bold text-slate-900">{{ title }}</h2>
+                    <h2 class="min-w-0 truncate text-sm font-bold text-slate-900 sm:text-base" :title="title">{{ title }}</h2>
                     <button
                         type="button"
                         @click="$emit('close')"
-                        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white hover:text-red-500 active:bg-white sm:h-8 sm:w-8"
+                        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white hover:text-red-500 active:bg-white"
                         aria-label="Đóng"
                     >
                         ✕

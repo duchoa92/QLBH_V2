@@ -897,8 +897,8 @@ if (props.restore_preview) openRestorePreview(props.restore_preview)
                             <span class="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{{ filteredBackups.length }} tệp</span>
                         </div>
                         <div class="flex items-center gap-2">
-                            <button v-if="selectedBackupNames.length" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-600 transition-all hover:bg-rose-600 hover:text-white disabled:opacity-50" :disabled="operationProgress.active" @click="removeSelectedBackups">
-                                <Trash2 :size="14" /> Xóa đã chọn ({{ selectedBackupNames.length }})
+                            <button v-if="selectedBackupNames.length" type="button" title="Xóa đã chọn" aria-label="Xóa đã chọn" class="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-600 transition-all hover:bg-rose-600 hover:text-white disabled:opacity-50" :disabled="operationProgress.active" @click="removeSelectedBackups">
+                                <Trash2 :size="14" /> <span class="tabular-nums">{{ selectedBackupNames.length }}</span>
                             </button>
                             <button type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-amber-200/90 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-100" @click="showUpload = !showUpload">
                                 <Upload :size="14" /> Khôi phục từ tệp .ZIP

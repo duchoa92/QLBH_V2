@@ -131,7 +131,7 @@ const secretStyle = computed(() => props.secret && !passwordVisible.value ? { We
             :data-form-type="secret ? 'other' : undefined"
             :inputmode="formatThousands ? ($attrs.inputmode || 'numeric') : $attrs.inputmode"
             placeholder=" "
-            :class="['peer w-full border border-gray-300 rounded-lg px-2 pt-2.5 pb-2 text-sm focus:border-blue-500 focus:ring-0 transition-all', isPassword ? 'pr-10' : '', inputClass]"
+            :class="['peer block w-full border border-gray-300 rounded-lg px-2 pt-2.5 pb-2 text-sm focus:border-blue-500 focus:ring-0 transition-all', isPassword ? 'pr-10' : '', inputClass]"
         />
         <button
             v-if="isPassword"

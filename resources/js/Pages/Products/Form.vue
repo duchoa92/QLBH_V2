@@ -1075,14 +1075,14 @@ const submit = () => {
         :title="title"
         :size="size"
         modal-class="!rounded-3xl !bg-slate-50"
-        header-class="!bg-white !px-6 !py-4"
+        header-class="!bg-white !px-4 !py-2"
         body-class="!bg-slate-50 p-3 sm:p-4"
         @close="closeModal()"
     >
         <!-- HEADER -->
         <template #header>
             <div class="min-w-0">
-                <h2 class="truncate text-xl font-bold tracking-tight text-slate-800">{{ title }}</h2>
+                <h2 class="truncate text-base font-bold tracking-tight text-slate-800">{{ title }}</h2>
             </div>
             <button
                 type="button"

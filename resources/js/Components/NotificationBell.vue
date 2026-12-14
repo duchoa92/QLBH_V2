@@ -338,9 +338,10 @@ onBeforeUnmount(() => {
                     <button
                         v-if="!detailNotification.live"
                         type="button"
+                        title="Xóa thông báo" aria-label="Xóa thông báo"
                         class="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-sm font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-600"
                         @click="removeNotification(detailNotification.id); detailNotification = null"
-                    ><Trash2 :size="14" />Xóa</button>
+                    ><Trash2 :size="16" /></button>
                     <span v-else />
                     <div class="flex gap-2">
                         <button

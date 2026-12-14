@@ -412,7 +412,7 @@ const openImeiList = (row) => {
         /></template>
         <template #search-end><BarcodeCameraButton class="absolute right-1 top-1/2 z-10 -translate-y-1/2" @scanned="(code) => search = code" /></template>
         <template #actions>
-            <ActionButton @click="openCreate"><Plus :size="16" />Thêm sản phẩm</ActionButton>
+            <ActionButton @click="openCreate"><Plus :size="16" />Thêm SP</ActionButton>
             <!-- Gộp Nhập & Xuất Excel vào một menu cho gọn -->
             <details class="app-menu">
                 <summary class="app-menu__trigger">Nhập / Xuất ▾</summary>
@@ -452,9 +452,10 @@ const openImeiList = (row) => {
             <button
                 type="button"
                 @click="bulkDelete"
+                title="Xóa đã chọn" aria-label="Xóa đã chọn"
                 class="inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 border-red-200 bg-white text-red-600 hover:bg-red-50"
             >
-                <Trash2 :size="14" />Xóa
+                <Trash2 :size="14" /><span class="tabular-nums">{{ selectedIds.length }}</span>
             </button>
         </div>
     </div>

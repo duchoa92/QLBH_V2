@@ -48,7 +48,7 @@ const activeTab = computed(() => tabs.value.some(item => item.key === tab.value)
             <div class="flex items-center gap-4">
                 <DetailAvatar :name="data?.name || ''" :image="data?.avatar || ''" />
                 <div class="min-w-0">
-                    <h2 class="truncate text-lg font-black text-slate-900"><SearchHighlight :text="data?.name || 'Nhân viên'" :keyword="keyword" /></h2>
+                    <h2 class="truncate text-base font-black text-slate-900"><SearchHighlight :text="data?.name || 'Nhân viên'" :keyword="keyword" /></h2>
                     <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                         <span v-if="data?.username" class="rounded-md bg-slate-100 px-2 py-0.5 font-bold text-slate-600">@<SearchHighlight :text="data.username" :keyword="keyword" /></span>
                         <span v-for="role in data?.roles || []" :key="role" class="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">{{ role }}</span>
