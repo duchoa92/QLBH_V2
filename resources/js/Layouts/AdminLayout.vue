@@ -23,6 +23,7 @@ import NotificationBell from '@/Components/NotificationBell.vue'
 import WorkShiftAutoOpen from '@/Components/WorkShiftAutoOpen.vue'
 import NoticeBanner from '@/Components/NoticeBanner.vue'
 import BackupCatchUpDock from '@/Components/BackupCatchUpDock.vue'
+import SoftwareUpdateNotice from '@/Components/SoftwareUpdateNotice.vue'
 import { openModal } from '@/Stores/modal'
 import { startBackupStatePolling, stopBackupStatePolling } from '@/Services/backupState'
 import { prepareOpenPos } from '@/utils/pos'
@@ -296,6 +297,10 @@ onBeforeUnmount(() => {
                         </div>
                     </div>
                 </header>
+
+                <div class="px-2 pt-2 sm:px-3">
+                    <SoftwareUpdateNotice />
+                </div>
 
                 <div class="px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 sm:px-3 sm:pb-3 sm:pt-1.5">
                     <div class="mx-auto w-full max-w-[1760px] space-y-3">

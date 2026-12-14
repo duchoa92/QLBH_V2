@@ -32,6 +32,7 @@ use App\Http\Controllers\SaleController;
 use App\Http\Controllers\SaleReceiptController;
 use App\Http\Controllers\ServerNetworkController;
 use App\Http\Controllers\SettingController;
+use App\Http\Controllers\SoftwareUpdateController;
 use App\Http\Controllers\SystemCleanupController;
 use App\Http\Controllers\StockImportController;
 use App\Http\Controllers\SupplierController;
@@ -104,6 +105,8 @@ Route::middleware(['auth'])->group(function () {
 
     // Settings
     Route::get('/settings', [SettingController::class, 'index'])->middleware('permission:settings.view')->name('settings.index');
+    Route::get('/settings/software-update/status', [SoftwareUpdateController::class, 'status'])->middleware(['permission:settings.edit', 'throttle:12,1'])->name('settings.software-update.status');
+    Route::post('/settings/software-update', [SoftwareUpdateController::class, 'save'])->middleware(['permission:settings.edit', 'throttle:12,1'])->name('settings.software-update.save');
     Route::post('/settings', [SettingController::class, 'update'])->middleware('permission:settings.edit|payment_accounts.manage|units.manage')->name('settings.update');
     Route::post('/settings/mail', [MailSettingsController::class, 'update'])->middleware('permission:settings.edit')->name('settings.mail.update');
     Route::delete('/settings/mail', [MailSettingsController::class, 'destroy'])->middleware('permission:settings.edit')->name('settings.mail.destroy');

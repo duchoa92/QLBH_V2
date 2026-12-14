@@ -19,6 +19,7 @@ import DoorCameraTest from './DoorCameraTest.vue'
 import CloudStorageSettings from './CloudStorageSettings.vue'
 import MailSettings from './MailSettings.vue'
 import NetworkSettings from './NetworkSettings.vue'
+import SoftwareUpdateSettings from './SoftwareUpdateSettings.vue'
 import AppearanceSettings from './AppearanceSettings.vue'
 import { mergeLabelTemplate } from '@/utils/printLabels'
 import { Plus, Save, Trash2, Mail, Store, DatabaseBackup, Cloud, ChevronRight, CreditCard, Boxes, Printer, QrCode, HardDrive, RefreshCw, Volume2, Award, Network, Palette, Camera as CameraIcon, AlertTriangle, Pencil, Bell as BellIcon } from 'lucide-vue-next'
@@ -175,6 +176,7 @@ const applySection = (section) => {
     else if (section === 'cloud' && props.can_manage_backups) activeModal.value = 'cloud'
     else if (section === 'cleanup' && props.can_edit_settings) { activeModal.value = section; scanUnusedFiles() }
     else if (section === 'system' && props.can_edit_settings) activeModal.value = section
+    else if (section === 'updates' && props.can_edit_settings) activeModal.value = section
     else if (section === 'payments' && props.can_manage_payment_accounts) activeModal.value = section
     else if (section === 'inventory' && props.can_manage_inventory_settings) activeModal.value = section
     else if (section === 'printing' && props.can_edit_settings) activeModal.value = section
@@ -688,6 +690,7 @@ watch(
 // Tiêu đề từng hộp thoại cài đặt.
 const modalTitles = {
     system: 'Thông tin & hệ thống',
+    updates: 'Cập nhật phiên bản QLBH',
     printing: 'In ấn',
     inventory: 'Kho & bán hàng',
     payments: 'Tài khoản thanh toán',
@@ -708,6 +711,7 @@ const settingGroups = computed(() => [
         title: 'Cửa hàng',
         cards: [
             { key: 'system', title: 'Thông tin & hệ thống', description: 'Tên, địa chỉ, số điện thoại, tiền tệ, ngày giờ.', icon: Store, tone: 'bg-blue-50 text-blue-700', hover: 'hover:border-blue-300', visible: props.can_edit_settings },
+            { key: 'updates', title: 'Cập nhật phiên bản', description: 'Kiểm tra bản mới trên GitHub và xem cách cập nhật QLBH.', icon: RefreshCw, tone: 'bg-emerald-50 text-emerald-700', hover: 'hover:border-emerald-300', visible: props.can_edit_settings },
             { key: 'mail', title: 'Email gửi thư', description: 'SMTP để gửi liên kết quên mật khẩu.', icon: Mail, tone: 'bg-indigo-50 text-indigo-700', hover: 'hover:border-indigo-300', visible: props.can_edit_settings },
             { key: 'network', title: 'Mạng & máy chủ', description: 'Quét mạng, đổi IP máy chủ.', icon: Network, tone: 'bg-teal-50 text-teal-700', hover: 'hover:border-teal-300', visible: props.can_edit_settings },
             { key: 'notices', title: 'Thông báo & cảnh báo', description: 'Ngưỡng doanh thu (thuế), banner Tổng quan, chuông.', icon: BellIcon, tone: 'bg-rose-50 text-rose-700', hover: 'hover:border-rose-300', visible: props.can_edit_settings },
@@ -975,7 +979,7 @@ const bankLockedText = computed(() =>
 
 
         <BaseModal
-            v-if="(activeModal === 'system' && can_edit_settings) || (activeModal === 'payments' && can_manage_payment_accounts) || (activeModal === 'inventory' && can_manage_inventory_settings) || (activeModal === 'printing' && can_edit_settings) || (activeModal === 'loyalty' && can_edit_settings) || (activeModal === 'notices' && can_edit_settings) || (activeModal === 'camera' && can_edit_settings)"
+            v-if="(activeModal === 'system' && can_edit_settings) || (activeModal === 'updates' && can_edit_settings) || (activeModal === 'payments' && can_manage_payment_accounts) || (activeModal === 'inventory' && can_manage_inventory_settings) || (activeModal === 'printing' && can_edit_settings) || (activeModal === 'loyalty' && can_edit_settings) || (activeModal === 'notices' && can_edit_settings) || (activeModal === 'camera' && can_edit_settings)"
             :title="modalTitles[activeModal]"
             :size="'lg'"
             body-class="max-h-[70dvh] overflow-y-auto bg-slate-50/60 p-3 sm:p-4"
@@ -1008,6 +1012,10 @@ const bankLockedText = computed(() =>
                         </p>
                     </div>
                 </SettingCollapse>
+            </template>
+
+            <template v-if="activeModal === 'updates'">
+                <SoftwareUpdateSettings />
             </template>
 
             <!-- ===== IN ẤN ===== -->
@@ -1694,7 +1702,7 @@ const bankLockedText = computed(() =>
                 </template>
             </template>
         </div>
-        <template #footer>
+        <template v-if="activeModal !== 'updates'" #footer>
             <div class="flex justify-end gap-2">
                 <ActionButton :disabled="form.processing" @click="save">
                     <Save :size="16" />
