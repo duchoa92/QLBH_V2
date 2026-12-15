@@ -1,8 +1,9 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { LoaderCircle, Search, X } from 'lucide-vue-next'
 import BarcodeCameraButton from '@/Components/BarcodeCameraButton.vue'
 import GlobalSearchResults from '@/Components/GlobalSearchResults.vue'
+import GlobalSearchSummary from '@/Components/Search/GlobalSearchSummary.vue'
 import { useGlobalSearch } from '@/Composables/useGlobalSearch'
 import { globalSearchDialogOpen } from '@/Stores/globalSearch'
 
@@ -10,7 +11,7 @@ import { globalSearchDialogOpen } from '@/Stores/globalSearch'
 const query = ref('')
 const input = ref(null)
 const close = () => { globalSearchDialogOpen.value = false }
-const { results, more, loading, activeIndex, groups, select, handleKey, expand } = useGlobalSearch(query, { onSelected: close })
+const { results, more, searchUrl, loading, activeIndex, groups, selected, select, go, handleKey, expand } = useGlobalSearch(query, { onSelected: close })
 const hasKeyword = computed(() => query.value.trim().length >= 2)
 
 watch(globalSearchDialogOpen, async (open) => {
@@ -19,8 +20,25 @@ watch(globalSearchDialogOpen, async (open) => {
     input.value?.focus()
 })
 
+// Đóng tóm tắt: trả con trỏ về ô tìm, kết quả và vị trí cuộn giữ nguyên.
+const closeSummary = async () => {
+    selected.value = null
+    await nextTick()
+    input.value?.focus({ preventScroll: true })
+}
+
+// Esc đóng tóm tắt trước, lần nữa mới đóng ô tìm.
+const onEscape = (event) => {
+    if (event.key !== 'Escape' || !globalSearchDialogOpen.value) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    if (selected.value) closeSummary()
+    else close()
+}
+onMounted(() => window.addEventListener('keydown', onEscape, true))
+onBeforeUnmount(() => window.removeEventListener('keydown', onEscape, true))
+
 const onKeydown = (event) => {
-    if (event.key === 'Escape') { close(); return }
     handleKey(event)
 }
 </script>
@@ -50,6 +68,8 @@ const onKeydown = (event) => {
                 <GlobalSearchResults v-if="hasKeyword" :groups="groups" :more="more" :total="results.length" :loading="loading" :keyword="query" :active-index="activeIndex" @select="select" @expand="expand" @hover="activeIndex = $event" />
                 <p v-else class="px-4 py-6 text-center text-xs font-medium text-slate-400">Nhập từ 2 ký tự để tìm sản phẩm, IMEI, khách, hóa đơn, phiếu sửa…</p>
             </div>
+            <a v-if="hasKeyword && searchUrl" :href="searchUrl" class="border-t border-slate-100 px-4 py-2.5 text-center text-xs font-bold text-blue-600 hover:bg-blue-50" @click.exact.prevent="go(searchUrl)">Tra cứu đầy đủ “{{ query.trim() }}” (Enter) →</a>
         </div>
+        <GlobalSearchSummary v-if="selected" :result="selected" @close="closeSummary" @detail="go(selected.url)" />
     </div>
 </template>

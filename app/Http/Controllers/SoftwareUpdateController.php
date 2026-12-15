@@ -92,6 +92,7 @@ class SoftwareUpdateController extends Controller
                 'current' => $current,
                 'latest' => $release,
                 'has_update' => $hasUpdate,
+                'message' => $hasUpdate === null ? $this->unknownReason($current, $release) : null,
                 'has_token' => filled(setting('software_update_token')),
             ]);
         } catch (Throwable $exception) {
@@ -146,11 +147,39 @@ class SoftwareUpdateController extends Controller
         $metadata = is_array($metadata) ? $metadata : [];
         return [
             'version' => (string) ($metadata['version'] ?? config('app.version', 'dev')),
-            'commit' => (string) ($metadata['commit'] ?? ''),
+            'commit' => (string) (($metadata['commit'] ?? '') ?: $this->gitCommit()),
             'built_at' => $metadata['built_at'] ?? null,
             'repository' => (string) ($metadata['repository'] ?? ''),
             'branch' => (string) ($metadata['branch'] ?? 'main'),
         ];
+    }
+
+    /** Đọc commit đang chạy trực tiếp từ .git (khi cài bằng git, không có release.json). */
+    private function gitCommit(): string
+    {
+        $git = base_path('.git');
+        $head = is_file($git.'/HEAD') ? trim((string) @file_get_contents($git.'/HEAD')) : '';
+        if (str_starts_with($head, 'ref: ')) {
+            $ref = substr($head, 5);
+            if (is_file($git.'/'.$ref)) {
+                $head = trim((string) @file_get_contents($git.'/'.$ref));
+            } else {
+                $packed = is_file($git.'/packed-refs') ? (string) @file_get_contents($git.'/packed-refs') : '';
+                $head = preg_match('#^([0-9a-f]{40}) '.preg_quote($ref, '#').'\r?$#m', $packed, $m) ? $m[1] : '';
+            }
+        }
+        return preg_match('/^[0-9a-f]{40}$/', $head) ? $head : '';
+    }
+
+    private function unknownReason(array $current, array $release): string
+    {
+        if ($current['commit'] === '') {
+            return 'Bản đang chạy không có release.json hoặc thư mục .git nên không xác định được phiên bản.';
+        }
+        if (blank($release['tag_commit'])) {
+            return "Không đọc được commit của tag {$release['tag']} trên GitHub.";
+        }
+        return 'GitHub không so sánh được commit đang chạy với tag '.$release['tag'].'. Kiểm tra commit này đã được push lên GitHub chưa.';
     }
 
     private function versionNumber(string $version): ?string
