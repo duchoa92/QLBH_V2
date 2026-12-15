@@ -119,7 +119,7 @@ try {
     $winRoot = Join-Path $stagingRoot 'QLBH-Windows-Setup'
     New-Item -ItemType Directory -Force -Path $winRoot | Out-Null
     Copy-Item (Join-Path $setupBuildDir 'QLBH-Setup.exe') (Join-Path $winRoot 'QLBH-Setup.exe') -Force
-    Copy-Item (Join-Path $projectRoot 'docs\HUONG-DAN-WINDOWS.html') (Join-Path $winRoot 'HUONG-DAN-WINDOWS.html') -Force
+    Copy-Item (Join-Path $projectRoot 'docs\HUONG-DAN-QLBH.html') (Join-Path $winRoot 'HUONG-DAN-QLBH.html') -Force
     Copy-Item (Join-Path $managerDist 'QLBH-Ubuntu-Manager.exe') (Join-Path $winRoot 'QLBH-Ubuntu-Manager.exe') -Force
     $releaseJson = $releaseInfo | ConvertTo-Json -Depth 4
     [IO.File]::WriteAllText((Join-Path $winRoot 'release.json'), $releaseJson, [Text.UTF8Encoding]::new($false))
@@ -133,6 +133,46 @@ try {
     $windowsZip = Join-Path $windowsOut 'QLBH-Windows-Setup.zip'
     Remove-Item -LiteralPath $windowsZip -Force -ErrorAction SilentlyContinue
     Compress-Archive -Path $windowsRelease -DestinationPath $windowsZip -CompressionLevel Optimal
+
+    # Separate Windows runtime update package: no installer, source JS/CSS,
+    # development tools, machine data, or local configuration.
+    $windowsUpdateRoot = Join-Path $stagingRoot 'QLBH-Windows-Update'
+    New-Item -ItemType Directory -Force -Path $windowsUpdateRoot | Out-Null
+    foreach ($folder in @('app', 'bootstrap', 'config', 'database', 'lang', 'public', 'routes')) {
+        $source = Join-Path $projectRoot $folder
+        if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination (Join-Path $windowsUpdateRoot $folder) -Recurse -Force }
+    }
+    $viewsSource = Join-Path $projectRoot 'resources\views'
+    if (Test-Path -LiteralPath $viewsSource) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $windowsUpdateRoot 'resources') | Out-Null
+        Copy-Item -LiteralPath $viewsSource -Destination (Join-Path $windowsUpdateRoot 'resources\views') -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path (Join-Path $windowsUpdateRoot 'scripts') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $projectRoot 'scripts\apply-windows-update.ps1') -Destination (Join-Path $windowsUpdateRoot 'scripts') -Force
+    foreach ($file in @('artisan', 'composer.json', 'composer.lock', 'release.json')) {
+        $source = Join-Path $projectRoot $file
+        if ($file -eq 'release.json') {
+            [IO.File]::WriteAllText((Join-Path $windowsUpdateRoot $file), $releaseJson, [Text.UTF8Encoding]::new($false))
+        } elseif (Test-Path -LiteralPath $source) {
+            Copy-Item -LiteralPath $source -Destination $windowsUpdateRoot -Force
+        }
+    }
+    $windowsVendorZip = Join-Path $projectRoot 'offline\vendor.zip'
+    if (-not (Test-Path -LiteralPath $windowsVendorZip)) { throw 'Thiếu offline\vendor.zip để tạo gói cập nhật Windows.' }
+    Expand-Archive -LiteralPath $windowsVendorZip -DestinationPath $windowsUpdateRoot -Force
+    if (-not (Test-Path -LiteralPath (Join-Path $windowsUpdateRoot 'vendor\autoload.php'))) { throw 'offline\vendor.zip không hợp lệ: thiếu vendor\autoload.php.' }
+    foreach ($unwanted in @(
+        (Join-Path $windowsUpdateRoot 'bootstrap\cache'),
+        (Join-Path $windowsUpdateRoot 'storage'),
+        (Join-Path $windowsUpdateRoot 'public\hot'),
+        (Join-Path $windowsUpdateRoot 'public\certs'),
+        (Join-Path $windowsUpdateRoot 'public\storage')
+    )) {
+        if (Test-Path -LiteralPath $unwanted) { Remove-Item -LiteralPath $unwanted -Recurse -Force }
+    }
+    $windowsUpdatePackage = Join-Path $windowsOut 'QLBH-Windows-Update.zip'
+    Remove-Item -LiteralPath $windowsUpdatePackage -Force -ErrorAction SilentlyContinue
+    Compress-Archive -Path (Join-Path $windowsUpdateRoot '*') -DestinationPath $windowsUpdatePackage -CompressionLevel Optimal
 
     # Ubuntu payload contains only runtime PHP files, built browser assets,
     # and Ubuntu tools. The Laravel PHP files remain necessary for the app to run.
@@ -151,7 +191,7 @@ try {
             Copy-Item -LiteralPath $source -Destination $destination -Recurse -Force
         }
     }
-    $ubuntuScripts = @('install-ubuntu.sh', 'install-ubuntu-scheduler.sh', 'install-network-helper.sh', 'install-camera-helper.sh', 'update.sh', 'check-update.sh', 'qlbh-doctor.sh', 'disk-health.sh', 'set-static-ip.sh', 'qlbh-backup-dir.sh', 'qlbh-screen-off.sh', 'qlbh-remote-access.sh', 'camera-platform-control.sh')
+    $ubuntuScripts = @('install-ubuntu.sh', 'install-ubuntu-scheduler.sh', 'install-network-helper.sh', 'install-camera-helper.sh', 'install-web-updater.sh', 'apply-web-update.sh', 'update.sh', 'check-update.sh', 'qlbh-doctor.sh', 'disk-health.sh', 'set-static-ip.sh', 'qlbh-backup-dir.sh', 'qlbh-screen-off.sh', 'qlbh-remote-access.sh', 'camera-platform-control.sh')
     New-Item -ItemType Directory -Force -Path (Join-Path $ubuntuRoot 'scripts') | Out-Null
     foreach ($name in $ubuntuScripts) {
         $source = Join-Path $projectRoot "scripts\$name"
@@ -202,7 +242,16 @@ try {
         tar.exe -czf $ubuntuPackage 'QLBH-Ubuntu-Server'
         if ($LASTEXITCODE -ne 0) { throw "Tạo gói Ubuntu thất bại (mã $LASTEXITCODE)." }
     } finally { Pop-Location }
-    $hashLines = @("QLBH $version", "commit=$commit", "dirty=$dirty", "repository=$GitHubRepo", "branch=$Branch", "SHA256=$((Get-FileHash -LiteralPath $ubuntuPackage -Algorithm SHA256).Hash)")
+    $hashLines = @(
+        "QLBH $version",
+        "commit=$commit",
+        "dirty=$dirty",
+        "repository=$GitHubRepo",
+        "branch=$Branch",
+        "SHA256-QLBH-Ubuntu-Server.tar.gz=$((Get-FileHash -LiteralPath $ubuntuPackage -Algorithm SHA256).Hash)",
+        "SHA256-QLBH-Windows-Update.zip=$((Get-FileHash -LiteralPath $windowsUpdatePackage -Algorithm SHA256).Hash)",
+        "SHA256-QLBH-Windows-Setup.zip=$((Get-FileHash -LiteralPath $windowsZip -Algorithm SHA256).Hash)"
+    )
     [IO.File]::WriteAllLines((Join-Path $ubuntuOut 'MANIFEST.txt'), $hashLines, [Text.UTF8Encoding]::new($false))
     Copy-Item -LiteralPath (Join-Path $ubuntuOut 'MANIFEST.txt') -Destination (Join-Path $windowsOut 'MANIFEST.txt') -Force
 

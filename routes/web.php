@@ -107,6 +107,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/settings', [SettingController::class, 'index'])->middleware('permission:settings.view')->name('settings.index');
     Route::get('/settings/software-update/status', [SoftwareUpdateController::class, 'status'])->middleware(['permission:settings.edit', 'throttle:12,1'])->name('settings.software-update.status');
     Route::post('/settings/software-update', [SoftwareUpdateController::class, 'save'])->middleware(['permission:settings.edit', 'throttle:12,1'])->name('settings.software-update.save');
+    Route::post('/settings/software-update/upload', [SoftwareUpdateController::class, 'uploadAndApply'])->middleware(['permission:settings.edit', 'throttle:3,1'])->name('settings.software-update.upload');
+    Route::post('/settings/software-update/apply-latest', [SoftwareUpdateController::class, 'applyLatest'])->middleware(['permission:settings.edit', 'throttle:3,1'])->name('settings.software-update.apply-latest');
+    Route::get('/settings/software-update/jobs/{operation}', [SoftwareUpdateController::class, 'job'])->middleware(['permission:settings.edit', 'throttle:60,1'])->whereUuid('operation')->name('settings.software-update.job');
     Route::post('/settings', [SettingController::class, 'update'])->middleware('permission:settings.edit|payment_accounts.manage|units.manage')->name('settings.update');
     Route::post('/settings/mail', [MailSettingsController::class, 'update'])->middleware('permission:settings.edit')->name('settings.mail.update');
     Route::delete('/settings/mail', [MailSettingsController::class, 'destroy'])->middleware('permission:settings.edit')->name('settings.mail.destroy');

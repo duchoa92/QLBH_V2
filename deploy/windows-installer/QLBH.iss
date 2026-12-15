@@ -70,13 +70,13 @@ Source: "..\..\composer.json"; DestDir: "{app}"
 Source: "..\..\composer.lock"; DestDir: "{app}"
 Source: "..\..\.env.example"; DestDir: "{app}"
 Source: "..\..\QLBH-Manager.bat"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\docs\HUONG-DAN-WINDOWS.html"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\HUONG-DAN-QLBH.html"; DestDir: "{app}\docs"; Flags: ignoreversion
 [Icons]
 ; Lối tắt ngoài màn hình (Desktop, dùng chung mọi tài khoản): tạo ngay khi cài xong.
 Name: "{commondesktop}\QLBH Manager"; Filename: "{app}\QLBH-Manager.bat"; WorkingDir: "{app}"; IconFilename: "{app}\deploy\qlbh.ico"; Comment: "Quản lý dịch vụ QLBH (web, database, camera)"
 ; Menu Start
 Name: "{group}\QLBH Manager"; Filename: "{app}\QLBH-Manager.bat"; WorkingDir: "{app}"; IconFilename: "{app}\deploy\qlbh.ico"
-Name: "{group}\Hướng dẫn cài đặt"; Filename: "{app}\docs\HUONG-DAN-WINDOWS.html"
+Name: "{group}\Hướng dẫn cài đặt"; Filename: "{app}\docs\HUONG-DAN-QLBH.html"
 Name: "{group}\Mở QLBH Setup"; Filename: "{app}\scripts\mo-cai-dat-windows.bat"; WorkingDir: "{app}"
 
 [INI]

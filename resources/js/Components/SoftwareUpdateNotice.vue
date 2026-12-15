@@ -37,7 +37,7 @@ onBeforeUnmount(() => clearInterval(timer))
         <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-800"><Download :size="17" /></span>
         <div class="min-w-0 flex-1">
             <p class="truncate text-xs font-bold sm:text-sm">Có phiên bản QLBH mới: {{ release.name }} ({{ release.tag }})</p>
-            <p class="hidden text-[11px] text-amber-800 sm:block">Mở Cài đặt để xem gói Ubuntu và hướng dẫn cập nhật bằng Manager.</p>
+            <p class="hidden text-[11px] text-amber-800 sm:block">Mở Cài đặt để tải và áp dụng gói phù hợp với hệ điều hành này.</p>
         </div>
         <Link href="/settings?section=updates" class="shrink-0 rounded-lg bg-amber-700 px-3 py-2 text-xs font-bold text-white hover:bg-amber-800">Xem bản mới</Link>
         <button type="button" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-amber-800 hover:bg-amber-100" aria-label="Ẩn thông báo phiên bản" @click="dismiss"><X :size="16" /></button>

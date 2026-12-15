@@ -164,11 +164,31 @@ class ReportController extends Controller
         // Theo phương thức thanh toán: gộp hóa đơn bán hàng và phiếu sửa chữa.
         $paymentMap = [];
         if ($includeSales) {
-            foreach ((clone $base)
-                // Đơn nợ hoàn toàn (chưa trả đồng nào) gom riêng thành "debt" vì chưa xác định tiền mặt hay chuyển khoản.
-                ->selectRaw("CASE WHEN grand_total > 0 AND paid_amount <= 0 THEN 'debt' ELSE payment_method END as payment_method, SUM(grand_total) as revenue, COUNT(*) as orders")
-                ->groupByRaw("CASE WHEN grand_total > 0 AND paid_amount <= 0 THEN 'debt' ELSE payment_method END")->get() as $row) {
-                $paymentMap[$row->payment_method] = ['payment_method' => $row->payment_method, 'revenue' => (float) $row->revenue, 'orders' => (int) $row->orders];
+            // Tránh GROUP BY cùng một biểu thức CASE trong SELECT/GROUP BY:
+            // một số phiên bản MariaDB/MySQL trên máy chủ từ chối truy vấn này.
+            // Tách nợ toàn phần khỏi các giao dịch còn lại để chỉ group theo cột thật.
+            $regularSales = (clone $base)
+                ->where(function ($query) {
+                    $query->where('grand_total', '<=', 0)
+                        ->orWhere('paid_amount', '>', 0)
+                        ->orWhereNull('paid_amount');
+                })
+                ->selectRaw('payment_method, SUM(grand_total) as revenue, COUNT(*) as orders')
+                ->groupBy('payment_method')->get();
+
+            foreach ($regularSales as $row) {
+                $key = $row->payment_method ?: 'cash';
+                $paymentMap[$key] = ['payment_method' => $key, 'revenue' => (float) $row->revenue, 'orders' => (int) $row->orders];
+            }
+
+            $debtSales = (clone $base)
+                ->where('grand_total', '>', 0)
+                ->where('paid_amount', '<=', 0)
+                ->selectRaw("'debt' as payment_method, SUM(grand_total) as revenue, COUNT(*) as orders")
+                ->first();
+
+            if ($debtSales && (int) $debtSales->orders > 0) {
+                $paymentMap['debt'] = ['payment_method' => 'debt', 'revenue' => (float) $debtSales->revenue, 'orders' => (int) $debtSales->orders];
             }
         }
         if ($includeRepair) {

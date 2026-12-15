@@ -302,7 +302,7 @@ if [[ $WITH_NGINX -eq 1 ]]; then
     # Giống public/.htaccess: mọi yêu cầu không phải file thật đều đi qua setup.php (nó nạp index.php sau khi kiểm tra cài đặt).
     APP_BLOCK="    root ${APP_DIR}/public;
     index setup.php index.php;
-    client_max_body_size 64M;
+    client_max_body_size 512M;
     location / { try_files \$uri \$uri/ /setup.php?\$query_string; }
     location ~ \.php\$ {
         include snippets/fastcgi-php.conf;
@@ -514,6 +514,8 @@ fi
 
 log "Cho phép trang Cài đặt đổi IP máy chủ"
 bash "$APP_DIR/scripts/install-network-helper.sh" || echo "Chưa cài được trợ giúp đổi IP (xem lỗi ở trên); chạy lại: sudo bash scripts/install-network-helper.sh" >&2
+log "Cài helper tự cập nhật từ trang web"
+WEB_USER="$WEB_USER" bash "$APP_DIR/scripts/install-web-updater.sh" || echo "Helper tự cập nhật web chưa sẵn sàng; hãy chạy lại scripts/install-web-updater.sh bằng root." >&2
 
 log "Tự chạy khi bật máy"
 SERVICES_TO_ENABLE=(cron nginx "$PHP_FPM_SERVICE" docker)

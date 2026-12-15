@@ -14,6 +14,7 @@ import { ImagePlus, Plus, Trash2 } from 'lucide-vue-next'
 import BarcodeCameraButton from '@/Components/BarcodeCameraButton.vue'
 import { useReferenceData } from '@/Stores/referenceData'
 import { imageUrl } from '@/utils/imageUrl'
+import { compressProductImage } from '@/utils/compressProductImage'
 import ReferenceCreateModal from './ReferenceCreateModal.vue'
 
 
@@ -118,6 +119,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
     document.removeEventListener('mousedown', handleClickOutside)
+    imageSelectionVersion++
+    if (preview.value?.startsWith('blob:')) URL.revokeObjectURL(preview.value)
 })
 
 /*
@@ -177,13 +180,42 @@ const clearVariantDrafts = () => {
 |--------------------------------------------------------------------------
 */
 const preview = ref(null)
+const imageCompressing = ref(false)
+let imageSelectionVersion = 0
 
-const handleImage = (e) => {
+const setProductPreview = (url) => {
+    if (preview.value?.startsWith('blob:')) URL.revokeObjectURL(preview.value)
+    preview.value = url
+}
+
+const handleImage = async (e) => {
     const file = e.target.files[0]
     if (!file) return
 
-    form.image = file
-    preview.value = URL.createObjectURL(file)
+    e.target.value = ''
+    const version = ++imageSelectionVersion
+    const previousFile = form.image instanceof File ? form.image : null
+    const previousStoredImage = props.product?.image_url ?? props.product?.image ?? null
+    imageCompressing.value = true
+    setProductPreview(URL.createObjectURL(file))
+
+    try {
+        const optimized = await compressProductImage(file)
+        if (version !== imageSelectionVersion) return
+        form.image = optimized
+        if (optimized !== file) {
+            setProductPreview(URL.createObjectURL(optimized))
+            toast.info(`Ảnh sản phẩm đã tự tối ưu ${(file.size / 1024 / 1024).toFixed(1)} MB → ${(optimized.size / 1024 / 1024).toFixed(1)} MB.`)
+        }
+    } catch (error) {
+        if (version === imageSelectionVersion) {
+            setProductPreview(previousFile ? URL.createObjectURL(previousFile) : imageUrl(previousStoredImage))
+            e.target.value = ''
+            toast.error(error.message || 'Không thể tối ưu ảnh sản phẩm.')
+        }
+    } finally {
+        if (version === imageSelectionVersion) imageCompressing.value = false
+    }
 }
 
 
@@ -281,6 +313,9 @@ const selectedImportUnitName = computed(() => {
 
 // reset form khi props.product thay đổi (chọn sửa sản phẩm khác)
 watch(() => props.product, (p) => {
+    imageSelectionVersion++
+    imageCompressing.value = false
+    form.image = null
     clearVariantDrafts()
 
     if (!p) {
@@ -288,7 +323,7 @@ watch(() => props.product, (p) => {
 
         autoSku.value = ''
         showVariants.value = false
-        preview.value = null
+        setProductPreview(null)
 
         return
     }
@@ -312,7 +347,7 @@ watch(() => props.product, (p) => {
     // Ảnh cũ chỉ dùng để preview
     // Không đưa tên file cũ vào form.image
     form.image = null
-    preview.value = imageUrl(p.image_url ?? p.image)
+    setProductPreview(imageUrl(p.image_url ?? p.image))
 
     autoSku.value = p.sku ?? ''
 
@@ -978,6 +1013,10 @@ const commitPendingDrafts = () => {
 }
 
 const submit = () => {
+    if (imageCompressing.value) {
+        toast.info('Đang tối ưu ảnh sản phẩm. Hãy đợi hoàn tất rồi lưu.')
+        return
+    }
     commitPendingDrafts()
 
     const normalizePayload = (data) => {
@@ -1114,7 +1153,7 @@ const submit = () => {
                             v-if="preview"
                             :src="preview"
                             class="h-full w-full object-cover"
-                            @error="preview = null"
+                            @error="setProductPreview(null)"
                         />
 
                         <span
@@ -1136,8 +1175,10 @@ const submit = () => {
                             type="file"
                             class="hidden"
                             accept="image/*"
+                            :disabled="imageCompressing"
                             @change="handleImage"
                         />
+                        <span v-if="imageCompressing" class="absolute inset-x-1 bottom-1 rounded-lg bg-blue-700/90 px-1 py-1 text-center text-[10px] font-semibold text-white">Đang tối ưu ảnh…</span>
                     </label>
 
                     <div class="min-w-0 flex-1 space-y-3">

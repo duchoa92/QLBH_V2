@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Symfony\Component\Process\Process;
 use Throwable;
 
 class SoftwareUpdateController extends Controller
@@ -18,6 +19,7 @@ class SoftwareUpdateController extends Controller
         $this->authorizeSettings($request);
 
         $current = $this->currentRelease();
+        $platform = PHP_OS_FAMILY === 'Windows' ? 'windows' : 'ubuntu';
         $repo = trim((string) setting('software_update_repository', $current['repository']));
         $branch = trim((string) setting('software_update_branch', $current['branch'])) ?: 'main';
         $parsed = $this->parseRepository($repo);
@@ -28,6 +30,7 @@ class SoftwareUpdateController extends Controller
                 'repository' => $repo,
                 'branch' => $branch,
                 'current' => $current,
+                'platform' => $platform,
                 'has_token' => filled(setting('software_update_token')),
             ]);
         }
@@ -49,6 +52,7 @@ class SoftwareUpdateController extends Controller
                 }
 
                 $ubuntuAsset = collect($json['assets'] ?? [])->first(fn (array $asset) => str_contains(strtolower((string) ($asset['name'] ?? '')), 'ubuntu-server.tar.gz'));
+                $windowsAsset = collect($json['assets'] ?? [])->first(fn (array $asset) => str_contains(strtolower((string) ($asset['name'] ?? '')), 'windows-update.zip'));
                 $tagCommit = null;
                 $tagPath = rawurlencode((string) $json['tag_name']);
                 $tagResponse = $this->githubRequest("https://api.github.com/repos/{$parsed['owner']}/{$parsed['repo']}/git/ref/tags/{$tagPath}");
@@ -66,6 +70,9 @@ class SoftwareUpdateController extends Controller
                     'url' => (string) ($json['html_url'] ?? "https://github.com/{$parsed['owner']}/{$parsed['repo']}/releases"),
                     'published_at' => $json['published_at'] ?? null,
                     'ubuntu_download_url' => $ubuntuAsset['browser_download_url'] ?? null,
+                    'windows_download_url' => $windowsAsset['browser_download_url'] ?? null,
+                    'ubuntu_asset_api_url' => $ubuntuAsset['url'] ?? null,
+                    'windows_asset_api_url' => $windowsAsset['url'] ?? null,
                     'tag_commit' => $tagCommit,
                 ];
             };
@@ -90,6 +97,7 @@ class SoftwareUpdateController extends Controller
                 'repository' => $repo,
                 'branch' => $branch,
                 'current' => $current,
+                'platform' => $platform,
                 'latest' => $release,
                 'has_update' => $hasUpdate,
                 'message' => $hasUpdate === null ? $this->unknownReason($current, $release) : null,
@@ -102,6 +110,7 @@ class SoftwareUpdateController extends Controller
                 'repository' => $repo,
                 'branch' => $branch,
                 'current' => $current,
+                'platform' => $platform,
                 'has_token' => filled(setting('software_update_token')),
                 'message' => Str::limit($exception->getMessage(), 300),
             ], 422);
@@ -133,6 +142,144 @@ class SoftwareUpdateController extends Controller
 
         Cache::forget('software_update.latest.'.sha1(strtolower($parsed['owner'].'/'.$parsed['repo'])));
         return response()->json(['saved' => true, 'has_token' => filled(setting('software_update_token'))]);
+    }
+
+    public function uploadAndApply(Request $request): JsonResponse
+    {
+        $this->authorizeSettings($request);
+        $data = $request->validate(['package' => ['required', 'file', 'max:524288']]);
+        $platform = PHP_OS_FAMILY === 'Windows' ? 'windows' : 'ubuntu';
+        $file = $data['package'];
+        $originalName = strtolower((string) $file->getClientOriginalName());
+        $isZip = str_ends_with($originalName, '.zip');
+        $isTarGz = str_ends_with($originalName, '.tar.gz') || str_ends_with($originalName, '.tgz');
+        if ($platform === 'windows' && ! $isZip) {
+            return response()->json(['message' => 'Máy chủ Windows chỉ nhận gói cập nhật .zip.'], 422);
+        }
+        if ($platform !== 'windows' && ! $isZip && ! $isTarGz) {
+            return response()->json(['message' => 'Máy chủ Ubuntu nhận gói .tar.gz, .tgz hoặc .zip.'], 422);
+        }
+
+        $operationId = (string) Str::uuid();
+        $directory = storage_path('app/software-updates/packages');
+        if (! is_dir($directory) && ! mkdir($directory, 0750, true) && ! is_dir($directory)) {
+            return response()->json(['message' => 'Không tạo được thư mục tạm cập nhật.'], 500);
+        }
+        $extension = $isZip ? 'zip' : 'tar.gz';
+        $packagePath = $directory.DIRECTORY_SEPARATOR.$operationId.'.'.$extension;
+        $file->move($directory, basename($packagePath));
+
+        try {
+            $this->startUpdate($operationId, $packagePath, $platform);
+            return response()->json(['operation_id' => $operationId], 202);
+        } catch (Throwable $exception) {
+            @unlink($packagePath);
+            $this->writeFailedJob($operationId, $exception->getMessage());
+            report($exception);
+            return response()->json(['message' => Str::limit($exception->getMessage(), 300)], 422);
+        }
+    }
+
+    public function applyLatest(Request $request): JsonResponse
+    {
+        $this->authorizeSettings($request);
+        $repo = trim((string) setting('software_update_repository', ''));
+        $parsed = $this->parseRepository($repo);
+        abort_unless($parsed, 422, 'Chưa cấu hình kho GitHub.');
+        $platform = PHP_OS_FAMILY === 'Windows' ? 'windows' : 'ubuntu';
+
+        try {
+            $latest = $this->githubRequest("https://api.github.com/repos/{$parsed['owner']}/{$parsed['repo']}/releases/latest");
+            $latest->throw();
+            $release = $latest->json();
+            $assetName = $platform === 'windows' ? 'windows-update.zip' : 'ubuntu-server.tar.gz';
+            $asset = collect($release['assets'] ?? [])->first(fn (array $item) => str_contains(strtolower((string) ($item['name'] ?? '')), $assetName));
+            if (! $asset || blank($asset['url'] ?? null)) {
+                return response()->json(['message' => "Release mới nhất chưa có gói cập nhật {$platform}."], 422);
+            }
+            if ((int) ($asset['size'] ?? 0) > 512 * 1024 * 1024) {
+                return response()->json(['message' => 'Gói phát hành vượt quá giới hạn cập nhật web 512 MB.'], 422);
+            }
+
+            $operationId = (string) Str::uuid();
+            $directory = storage_path('app/software-updates/packages');
+            if (! is_dir($directory) && ! mkdir($directory, 0750, true) && ! is_dir($directory)) {
+                throw new \RuntimeException('Không tạo được thư mục tạm cập nhật.');
+            }
+            $extension = $platform === 'windows' ? 'zip' : 'tar.gz';
+            $packagePath = $directory.DIRECTORY_SEPARATOR.$operationId.'.'.$extension;
+            $download = Http::acceptJson()
+                ->withHeaders(['Accept' => 'application/octet-stream', 'X-GitHub-Api-Version' => '2022-11-28'])
+                ->timeout(900)->withOptions(['sink' => $packagePath]);
+            if (($token = $this->storedToken()) !== '') $download = $download->withToken($token);
+            $downloadResponse = $download->get($asset['url']);
+            $downloadResponse->throw();
+            if (! is_file($packagePath) || filesize($packagePath) < 1024 || filesize($packagePath) > 512 * 1024 * 1024) {
+                throw new \RuntimeException('Tải gói cập nhật từ GitHub không đầy đủ.');
+            }
+            $this->startUpdate($operationId, $packagePath, $platform);
+            return response()->json(['operation_id' => $operationId, 'version' => (string) ($release['tag_name'] ?? '')], 202);
+        } catch (Throwable $exception) {
+            if (isset($packagePath) && is_file($packagePath)) @unlink($packagePath);
+            if (isset($operationId)) $this->writeFailedJob($operationId, $exception->getMessage());
+            report($exception);
+            return response()->json(['message' => Str::limit($exception->getMessage(), 300)], 422);
+        }
+    }
+
+    public function job(Request $request, string $operation): JsonResponse
+    {
+        $this->authorizeSettings($request);
+        abort_unless(preg_match('/^[0-9a-fA-F-]{36}$/', $operation), 404);
+        $path = storage_path("app/software-updates/jobs/{$operation}.json");
+        if (! is_file($path)) return response()->json(['state' => 'queued', 'message' => 'Đang khởi chạy tác vụ cập nhật…', 'percent' => 1]);
+        $status = json_decode((string) file_get_contents($path), true);
+        return response()->json(is_array($status) ? $status : ['state' => 'failed', 'message' => 'Không đọc được trạng thái cập nhật.', 'percent' => 100]);
+    }
+
+    private function startUpdate(string $operationId, string $packagePath, string $platform): void
+    {
+        $jobs = storage_path('app/software-updates/jobs');
+        if (! is_dir($jobs) && ! mkdir($jobs, 0750, true) && ! is_dir($jobs)) throw new \RuntimeException('Không tạo được thư mục nhật ký cập nhật.');
+        $statusPath = $jobs.DIRECTORY_SEPARATOR.$operationId.'.json';
+        file_put_contents($statusPath, json_encode(['state' => 'queued', 'message' => 'Đang khởi chạy tác vụ cập nhật…', 'percent' => 1], JSON_UNESCAPED_UNICODE));
+
+        if ($platform === 'windows') {
+            $script = base_path('scripts/apply-windows-update.ps1');
+            if (! is_file($script)) throw new \RuntimeException('Máy chủ Windows thiếu script cập nhật. Hãy cài bản mới bằng QLBH Manager trước.');
+            $psQuote = static fn (string $value): string => "'".str_replace("'", "''", $value)."'";
+            $taskName = 'QLBH Web Update '.$operationId;
+            $psExe = (getenv('WINDIR') ?: 'C:\\Windows').'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+            $taskArguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "'.$script.'" -PackagePath "'.$packagePath.'" -OperationId "'.$operationId.'" -TaskName "'.$taskName.'"';
+            $registration = '$action = New-ScheduledTaskAction -Execute '.$psQuote($psExe).' -Argument '.$psQuote($taskArguments).'; '
+                .'$principal = New-ScheduledTaskPrincipal -UserId \'SYSTEM\' -LogonType ServiceAccount -RunLevel Highest; '
+                .'$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero); '
+                .'Register-ScheduledTask -TaskName '.$psQuote($taskName).' -Action $action -Principal $principal -Settings $settings -Force | Out-Null; '
+                .'Start-ScheduledTask -TaskName '.$psQuote($taskName);
+            $encodedRegistration = base64_encode(mb_convert_encoding($registration, 'UTF-16LE', 'UTF-8'));
+            $launcher = new Process([$psExe, '-NoProfile', '-NonInteractive', '-EncodedCommand', $encodedRegistration], base_path());
+            $launcher->run();
+            if (! $launcher->isSuccessful()) throw new \RuntimeException('Không khởi chạy được trình cập nhật Windows: '.Str::limit($launcher->getErrorOutput(), 200));
+            return;
+        }
+
+        $helper = '/usr/local/sbin/qlbh-web-update';
+        if (! is_executable($helper)) throw new \RuntimeException('Máy chủ Ubuntu chưa cài helper cập nhật web. Chạy sudo bash scripts/install-web-updater.sh một lần.');
+        $command = 'nohup sudo -n '.escapeshellarg($helper).' apply '.escapeshellarg($operationId).' '.escapeshellarg($packagePath).' >/dev/null 2>&1 < /dev/null &';
+        $process = Process::fromShellCommandline($command, base_path());
+        $process->run();
+    }
+
+    private function writeFailedJob(string $operationId, string $message): void
+    {
+        $jobs = storage_path('app/software-updates/jobs');
+        if (! is_dir($jobs) && ! @mkdir($jobs, 0750, true) && ! is_dir($jobs)) return;
+        @file_put_contents($jobs.DIRECTORY_SEPARATOR.$operationId.'.json', json_encode([
+            'state' => 'failed',
+            'message' => Str::limit($message, 300),
+            'percent' => 100,
+            'updated_at' => now()->toIso8601String(),
+        ], JSON_UNESCAPED_UNICODE));
     }
 
     private function authorizeSettings(Request $request): void

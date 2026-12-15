@@ -6,6 +6,7 @@ import axios from 'axios'
 import { ArrowDownToLine, Check, CircleCheck, CircleFadingArrowUp, CircleX, Download, Minus, Plus, RefreshCw, Folder, Image, Lightbulb, Sheet, SquareMousePointer, TriangleAlert, Undo2, X } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import JSZip from 'jszip'
+import { compressProductImage } from '@/utils/compressProductImage'
 
 const emit = defineEmits(['close', 'updated'])
 
@@ -329,9 +330,10 @@ const acceptExcelFile = (f) => {
 }
 
 // Thêm ảnh vào danh sách: bỏ ảnh sai định dạng / quá lớn. Trả về số ảnh đã thêm.
-const addImageFiles = (files, quiet = false) => {
+const addImageFiles = async (files, quiet = false) => {
     let tooBig = 0
     let invalid = 0
+    let optimizedCount = 0
     const accepted = []
 
     for (const f of files) {
@@ -342,17 +344,29 @@ const addImageFiles = (files, quiet = false) => {
             continue
         }
 
-        if (f.size > MAX_IMAGE_MB * 1024 * 1024) {
+        let imageFile = f
+        if (f.size > 4.8 * 1024 * 1024) {
+            try {
+                imageFile = await compressProductImage(f, 4.8 * 1024 * 1024)
+                if (imageFile !== f) optimizedCount++
+            } catch {
+                tooBig++
+                continue
+            }
+        }
+
+        if (imageFile.size > MAX_IMAGE_MB * 1024 * 1024) {
             tooBig++
             continue
         }
 
-        accepted.push({ file: f, preview: URL.createObjectURL(f) })
+        accepted.push({ file: imageFile, preview: URL.createObjectURL(imageFile) })
     }
 
     images.value = [...images.value, ...accepted]
 
-    if (tooBig) toast.warning(`${tooBig} ảnh lớn hơn ${MAX_IMAGE_MB}MB đã bị bỏ qua`)
+    if (optimizedCount) toast.info(`Đã tự tối ưu ${optimizedCount} ảnh sản phẩm dung lượng lớn.`)
+    if (tooBig) toast.warning(`${tooBig} ảnh không thể giảm xuống dưới ${MAX_IMAGE_MB}MB nên đã bị bỏ qua`)
     if (!quiet && invalid && accepted.length === 0) toast.error('Chỉ nhận ảnh jpg, png, webp, gif')
 
     return accepted.length
@@ -474,7 +488,7 @@ const ingest = async (rawItems) => {
             if (!current || proximity(item.path, sheetPath.value) > proximity(current.path, sheetPath.value)) byName.set(key, item)
         }
 
-        const added = addImageFiles([...byName.values()].map(item => item.file), true)
+        const added = await addImageFiles([...byName.values()].map(item => item.file), true)
 
         if (!usedSheet && !pictures.length && !zipErrors) {
             toast.error('Không thấy file Excel (.xlsx, .xls, .csv) hoặc ảnh (jpg, png, webp, gif) trong lựa chọn')
