@@ -14,6 +14,7 @@ use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DebtPaymentController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\TaxDeclarationController;
+use App\Http\Controllers\TradeAdjustmentController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\WorkShiftController;
@@ -421,6 +422,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/debts/suppliers', [DebtPaymentController::class, 'suppliers'])->middleware('permission:supplier_debts.view')->name('debts.suppliers');
     Route::get('/debts/suppliers/orders/{stockImport}', [DebtPaymentController::class, 'supplierOrderDetail'])->middleware('permission:supplier_debts.view')->name('debts.suppliers.orders.show');
     Route::post('/debts/suppliers/{supplier}/payments', [DebtPaymentController::class, 'paySupplier'])->middleware('permission:supplier_debts.pay')->name('debts.suppliers.payments');
+    Route::get('/trade-adjustments', [TradeAdjustmentController::class, 'index'])->middleware('permission:stock_imports.view')->name('trade-adjustments.index');
+    Route::post('/trade-adjustments', [TradeAdjustmentController::class, 'store'])->middleware('permission:stock_imports.create')->name('trade-adjustments.store');
+    Route::post('/trade-adjustments/{tradeAdjustment}/settlements', [TradeAdjustmentController::class, 'settle'])->middleware('permission:stock_imports.create')->name('trade-adjustments.settle');
     Route::get('/expenses', [ExpenseController::class, 'index'])->middleware('permission:expenses.view')->name('expenses.index');
     Route::post('/expenses', [ExpenseController::class, 'store'])->middleware('permission:expenses.manage')->name('expenses.store');
     Route::put('/expenses/{expense}', [ExpenseController::class, 'update'])->middleware('permission:expenses.manage')->name('expenses.update');

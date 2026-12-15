@@ -629,19 +629,8 @@ const selectedSortLabel = computed(() => SORT_OPTIONS.find(option => option.valu
                             <Search class="w-8 h-8 stroke-1" />
                         </div>
 
-                        <!-- BADGE HẾT HÀNG NẾU TỒN KHO = 0 -->
-                        <div
-                            v-if="getDisplayStock(product) <= 0 && !canSellWithoutStock(product)"
-                            class="absolute inset-0 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center"
-                        >
-                            <span class="bg-rose-600 text-white font-extrabold text-[11px] uppercase tracking-wider px-2.5 py-1 rounded-lg shadow">
-                                Hết hàng
-                            </span>
-                        </div>
-
                         <!-- BADGE GIÁ -->
                         <div
-                            v-else
                             class="pointer-events-none absolute bottom-2 left-2 select-none rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-bold text-white shadow-sm"
                             :class="isShowingCostPrice(product) ? 'bg-amber-600/95' : ''"
                         >
@@ -673,7 +662,17 @@ const selectedSortLabel = computed(() => SORT_OPTIONS.find(option => option.valu
                     </div>
 
                     <!-- THÔNG TIN TÊN & TỒN KHO -->
-                    <div class="flex flex-1 flex-col justify-between bg-white p-2.5 sm:p-3">
+                    <div
+                        class="relative isolate flex flex-1 flex-col justify-between overflow-hidden p-2.5 sm:p-3"
+                        :class="getDisplayStock(product) <= 0 && !canSellWithoutStock(product) ? 'bg-white/75 backdrop-blur-sm' : 'bg-white'"
+                    >
+                        <img
+                            v-if="product.image_url && getDisplayStock(product) <= 0 && !canSellWithoutStock(product)"
+                            :src="product.image_url"
+                            alt=""
+                            aria-hidden="true"
+                            class="pointer-events-none absolute inset-0 -z-10 h-full w-full scale-110 object-cover opacity-25 blur-md"
+                        />
                         <div
                             class="line-clamp-2 min-h-[32px] text-[11px] font-semibold leading-snug transition-colors sm:min-h-[36px] sm:text-xs"
                             :class="getDisplayStock(product) > 0 ? 'text-slate-800 group-hover:text-blue-600' : 'text-slate-400'"

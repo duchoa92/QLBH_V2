@@ -41,6 +41,7 @@ const zoomMax = ref(1)
 const zoomLevel = ref(1)
 const error = ref('')
 const pendingCodes = ref([])
+const candidateList = ref(null)
 let activeStream = null
 let nativeScanTimer = null
 let nativeFallbackTimer = null
@@ -124,10 +125,15 @@ const uniqueCodes = list => [...new Set(list.map(value => String(value ?? '').tr
 
 // Hiện các mã tìm được ngay trên khung quét để chạm chọn; camera vẫn chạy nên có thể thêm mã khi xoay máy.
 const showCandidates = (list) => {
-    const merged = uniqueCodes([...pendingCodes.value, ...list]).filter(code => !acceptedCodes.has(code))
+    const existing = new Set(pendingCodes.value)
+    // Mã mới được thêm lên đầu để không bị khuất ở cuối danh sách cuộn.
+    // Đảo thứ tự đầu vào để mã được phát hiện sau cùng nằm trên cùng.
+    const newestFirst = uniqueCodes(list).filter(code => !existing.has(code) && !acceptedCodes.has(code)).reverse()
+    const merged = [...newestFirst, ...pendingCodes.value].filter(code => !acceptedCodes.has(code))
     if (merged.length === pendingCodes.value.length) return
     const firstTime = pendingCodes.value.length === 0
     pendingCodes.value = merged
+    nextTick(() => { if (candidateList.value) candidateList.value.scrollTop = 0 })
     if (firstTime) {
         beep()
         try { navigator.vibrate?.([60, 40, 60]) } catch (_) { /* iOS không hỗ trợ rung */ }
@@ -756,7 +762,7 @@ defineExpose({ start, close })
                         </div>
                         <div v-if="pendingCodes.length" class="absolute inset-x-2 bottom-2 z-10 flex max-h-[72%] flex-col rounded-lg bg-black/70 p-2 backdrop-blur-sm">
                             <p class="mb-1.5 px-1 text-xs font-semibold text-emerald-200">Có {{ pendingCodes.length }} mã trong khung. Chạm để chọn:</p>
-                            <div class="grid min-h-0 gap-1.5 overflow-y-auto">
+                            <div ref="candidateList" class="grid min-h-0 gap-1.5 overflow-y-auto">
                                 <button v-for="code in pendingCodes" :key="code" type="button" class="w-full break-all rounded-md bg-white/95 px-3 py-2 text-left font-mono text-sm font-bold text-slate-900 active:bg-emerald-100" @click="chooseCode(code)">{{ code }}</button>
                             </div>
                             <div class="mt-1.5 flex items-center justify-between gap-2 px-1">

@@ -27,6 +27,7 @@ import {
     UserCog,
     SearchCheck,
     HandCoins,
+    ClipboardList,
     Receipt,
     History,
     PanelLeftOpen,
@@ -135,6 +136,13 @@ const menuGroups = [
         title: 'Bán hàng',
         icon: ShoppingBag,
         items: [
+            {
+                label: 'Đổi trả, bảo hành, mượn hàng',
+                icon: ClipboardList,
+                href: '/trade-adjustments',
+                paths: ['/trade-adjustments'],
+                permission: 'stock_imports.view',
+            },
             {
                 label: 'POS bán hàng',
                 icon: Monitor,
