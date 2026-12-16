@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Support\FuzzyMatcher;
+use App\Support\SearchRanking;
 use App\Services\CustomerService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -132,6 +133,8 @@ class CustomerController extends Controller
                 'full_name',
                 'phone',
                 'cccd',
+                'code',
+                'email',
                 'debt_balance',
             ])
 
@@ -141,9 +144,11 @@ class CustomerController extends Controller
 
             ->notBlocked()
 
-            ->limit(10)
+            ->limit(40)
 
             ->get();
+
+        $customers = SearchRanking::customers($customers, trim($search), 10);
 
         return response()->json(
             $customers

@@ -21,6 +21,7 @@ import BaseModal from '@/Components/UI/BaseModal.vue'
 import PrintPreviewModal from '@/Components/PrintPreviewModal.vue'
 import FloatingInput from '@/Components/UI/FloatingInput.vue'
 import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
+import SearchMatchLine from '@/Components/UI/SearchMatchLine.vue'
 import { imageUrl } from '@/utils/imageUrl'
 
 import SupplierSection from './SupplierSection.vue'
@@ -1131,34 +1132,24 @@ const handlePaymentAction = () => {
         return
     }
 
-    // Sửa phiếu mà tổng tiền không đổi: giữ thanh toán cũ, không cần mở lại bước thanh toán.
-    if (isEditingImport.value && originalGrandTotal.value !== null
-        && Math.abs(Number(total.value || 0) - originalGrandTotal.value) < 0.5) {
-        confirm({
-            payment_method: form.payment_method,
-            tendered_amount: form.tendered_amount,
-            paid_amount: form.paid_amount,
-            change_amount: form.change_amount,
-            old_debt_paid: form.old_debt_paid,
-            old_debt_allocations: form.old_debt_allocations,
-            payment_reference: form.payment_reference,
-        })
-        return
-    }
-
     if (partyType.value === 'supplier') {
         openModal(SupplierPaymentModal, {
             props: {
                 supplier: selectedSupplier.value,
                 total: Number(total.value || 0),
                 editMode: isEditingImport.value,
-                initialPayment: isEditingImport.value ? {
-                    payment_method: form.payment_method,
-                    tendered_amount: form.tendered_amount,
-                    paid_amount: form.paid_amount,
-                    old_debt_paid: form.old_debt_paid,
-                    payment_reference: form.payment_reference,
-                } : {},
+                initialPayment: {
+                    ...(isEditingImport.value ? {
+                        payment_method: form.payment_method,
+                        tendered_amount: form.tendered_amount,
+                        paid_amount: form.paid_amount,
+                        old_debt_paid: form.old_debt_paid,
+                        payment_reference: form.payment_reference,
+                    } : {}),
+                    discount: form.discount,
+                    extra_fee: form.extra_fee,
+                    note: form.note,
+                },
             },
             onUpdated: payment => confirm(payment),
         })
@@ -1171,13 +1162,24 @@ const handlePaymentAction = () => {
             customer: { full_name: customerDraft.value.full_name?.trim(), phone: customerDraft.value.phone },
             total: Number(total.value || 0),
             editMode: isEditingImport.value,
-            initialPayment: isEditingImport.value ? { payment_method: form.payment_method } : {},
+            initialPayment: {
+                ...(isEditingImport.value ? { payment_method: form.payment_method } : {}),
+                discount: form.discount,
+                extra_fee: form.extra_fee,
+                note: form.note,
+            },
         },
         onUpdated: payment => confirm(payment),
     })
 }
 
 const confirm = (payment = {}) => {
+
+    // Giảm giá / phí phụ / ghi chú nhập ở modal thanh toán; tổng phiếu = tiền hàng - giảm giá + phí phụ.
+    form.discount = Math.max(0, Number(payment.discount || 0))
+    form.extra_fee = Math.max(0, Number(payment.extra_fee || 0))
+    form.note = String(payment.note || '')
+    const grandTotal = Math.max(0, Number(total.value || 0) - form.discount + form.extra_fee)
 
     form.party_type = partyType.value
     form.supplier_id = partyType.value === 'supplier' ? selectedSupplier.value.id : null
@@ -1188,11 +1190,11 @@ const confirm = (payment = {}) => {
     form.party_cccd = partyType.value === 'customer' ? customerDraft.value.cccd : ''
     // Khách lẻ không có công nợ nên phiếu mua lại luôn được chi trả đủ.
     form.paid_amount = partyType.value === 'supplier'
-        ? Math.min(Math.max(0, Number(payment.paid_amount || 0)), Number(total.value || 0))
-        : Math.max(0, Number(total.value || 0))
+        ? Math.min(Math.max(0, Number(payment.paid_amount || 0)), grandTotal)
+        : grandTotal
     form.tendered_amount = partyType.value === 'supplier'
         ? Math.max(0, Number(payment.tendered_amount || 0))
-        : Math.max(0, Number(total.value || 0))
+        : grandTotal
     form.change_amount = partyType.value === 'supplier'
         ? Math.max(0, Number(payment.change_amount || 0))
         : 0
@@ -1379,8 +1381,6 @@ const confirm = (payment = {}) => {
                 @print-contract="printPurchaseContract"
             />
 
-            <FloatingInput v-model="form.note" type="text" label="Ghi chú phiếu nhập" maxlength="1000" :error="form.errors.note" />
-
             <div
                 v-if="formErrorMessages.length"
                 role="alert"
@@ -1445,6 +1445,7 @@ const confirm = (payment = {}) => {
                                         <span v-if="product.model" class="max-w-full truncate">Model: <SearchHighlight :text="product.model" :keyword="keyword" /></span>
                                         <span>Tồn: {{ product.stock ?? 0 }}</span>
                                     </div>
+                                    <SearchMatchLine :match="product.search_match" :keyword="keyword" :visible="['Tên', 'SKU', 'Model']" />
                                 </div>
                                 <div class="text-sm font-bold text-slate-900">
                                     {{ formatPrice(product.cost_price ?? product.price ?? 0) }} {{ $currency() }}

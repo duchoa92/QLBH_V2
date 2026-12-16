@@ -12,6 +12,8 @@ import CustomerIdCardScanner from '@/Components/CustomerIdCardScanner.vue'
 import CartItem from '@/Modules/POS/Cart/Components/CartItem.vue'
 import SelectProductModal from '@/Modules/POS/Product/Components/SelectProductModal.vue'
 import CheckoutModal from '@/Modules/POS/Payment/Components/CheckoutModal.vue'
+import SearchMatchLine from '@/Components/UI/SearchMatchLine.vue'
+import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
 
 const props = defineProps({ sale: { type: Object, required: true }, blockedReason: { type: String, default: '' } })
 const page = usePage()
@@ -619,7 +621,7 @@ const confirmItemOptions = ({ variant, imei }) => {
                         <FloatingInput v-model="customerQuery" label="Khách hàng" placeholder-text="Khách lẻ · tìm theo tên, SĐT hoặc CCCD" input-class="!h-10 !rounded-lg !border-slate-300 !py-2 !pl-3 !pr-12 focus:!border-blue-500" @focus="customerSearchOpen = true" @input="searchCustomers" />
                         <CustomerIdCardScanner class="absolute right-1 top-1/2 -translate-y-1/2 " @search="customerQuery = $event; customerSearchOpen = true; searchCustomers()" />
                         <div v-if="customerSearchOpen && customerResults.length" class="absolute left-0 right-0 top-full z-20 mt-0.5 max-h-48 overflow-y-auto rounded-md border bg-white shadow-lg">
-                            <button v-for="customer in customerResults" :key="customer.id" type="button" @click="chooseCustomer(customer)" class="block w-full border-b px-3 py-2 text-left text-sm hover:bg-blue-50"><b>{{ customer.full_name }}</b><span class="ml-2 text-xs text-slate-500">{{ customer.phone || customer.code }}</span></button>
+                            <button v-for="customer in customerResults" :key="customer.id" type="button" @click="chooseCustomer(customer)" class="block w-full border-b px-3 py-2 text-left text-sm hover:bg-blue-50"><b><SearchHighlight :text="customer.full_name" :keyword="customerQuery" /></b><span class="ml-2 text-xs text-slate-500"><SearchHighlight :text="customer.phone || customer.code || ''" :keyword="customerQuery" /></span><SearchMatchLine :match="customer.search_match" :keyword="customerQuery" :visible="['Tên', 'SĐT', 'Mã']" /></button>
                         </div>
                     </div>
                     <p v-if="searchingCustomers" class="mt-1 text-xs text-slate-400">Đang tìm khách hàng…</p>
@@ -631,7 +633,7 @@ const confirmItemOptions = ({ variant, imei }) => {
                     <p v-if="giftTargetIndex !== null" class="mt-1 text-xs text-amber-700">Chọn sản phẩm quà tặng <button type="button" class="underline" @click="giftTargetIndex = null; productQuery = ''; productResults = []">Hủy</button></p>
                     <div v-if="productSearchOpen && productResults.length" class="absolute left-1 right-1 top-[44px] z-20 max-h-56 overflow-y-auto rounded-md border bg-white shadow-lg">
                         <button v-for="product in productResults" :key="product.id" type="button" @click="product.is_imei || product.variants?.length ? openAddProductOptions(product) : addProduct(product)" class="flex w-full items-center justify-between gap-3 border-b px-3 py-2.5 text-left text-sm last:border-b-0 hover:bg-blue-50">
-                            <span class="min-w-0"><span class="block truncate font-semibold text-slate-800">{{ product.name }}</span><small class="block truncate text-slate-400">{{ product.matching_imei ? `IMEI: ${product.matching_imei.imei || product.matching_imei.serial}` : product.sku }} <template v-if="product.is_imei && !product.matching_imei">· Chọn IMEI</template><template v-else-if="product.variants?.length && !product.matching_imei">· Chọn biến thể</template></small></span>
+                            <span class="min-w-0"><span class="block truncate font-semibold text-slate-800"><SearchHighlight :text="product.name" :keyword="productQuery" /></span><small class="block truncate text-slate-400">{{ product.matching_imei ? `IMEI: ${product.matching_imei.imei || product.matching_imei.serial}` : product.sku }} <template v-if="product.is_imei && !product.matching_imei">· Chọn IMEI</template><template v-else-if="product.variants?.length && !product.matching_imei">· Chọn biến thể</template></small><SearchMatchLine :match="product.search_match" :keyword="productQuery" :visible="['Tên', 'SKU', 'IMEI', 'Serial']" /></span>
                             <span class="shrink-0 text-right"><span class="block text-xs font-semibold text-blue-700">{{ product.is_imei || product.variants?.length ? 'Chọn…' : formatMoney(product.price) }}</span><small v-if="!product.is_imei && !product.variants?.length" class="text-[10px]" :class="product.stock <= 0 ? 'text-amber-600' : 'text-slate-400'">Tồn {{ product.stock }}<template v-if="product.stock <= 0 && allowNegativeStock"> · bán âm</template></small></span>
                         </button>
                         <p v-if="loadingImeis" class="p-3 text-xs text-slate-500">Đang tải IMEI…</p>

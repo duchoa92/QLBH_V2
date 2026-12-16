@@ -4,6 +4,8 @@ import { usePage } from '@inertiajs/vue3'
 import axios from 'axios'
 import debounce from '@/utils/debounce'
 import FloatingInput from '@/Components/UI/FloatingInput.vue'
+import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
+import SearchMatchLine from '@/Components/UI/SearchMatchLine.vue'
 import { toast } from 'vue-sonner'
 import { findProductByScannedCode } from '@/Modules/POS/Product/Services/productBarcodeLookup'
 import BarcodeCameraButton from '@/Components/BarcodeCameraButton.vue'
@@ -172,11 +174,11 @@ const removePart = (index) => {
                 <p v-else-if="!products.length" class="p-3 text-xs text-slate-500">Không tìm thấy linh kiện phù hợp.</p>
                 <div v-for="product in products" :key="product.id" class="border-b border-slate-100 p-2 last:border-0">
                     <button v-if="!product.variants?.length" type="button" class="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 text-left transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50" :disabled="Number(product.stock || 0) < 1 && !allowNegativeStock" @click="addPart(product)">
-                        <span class="min-w-0"><strong class="block truncate text-sm text-slate-800">{{ product.name }}</strong></span>
+                        <span class="min-w-0"><strong class="block truncate text-sm text-slate-800"><SearchHighlight :text="product.name" :keyword="keyword" /></strong><SearchMatchLine :match="product.search_match" :keyword="keyword" :visible="['Tên']" /></span>
                         <span class="shrink-0 text-[11px] font-semibold text-slate-600">SL còn {{ product.stock }}</span>
                     </button>
                     <div v-else>
-                        <p class="px-2 pb-1 text-sm font-semibold text-slate-800">{{ product.name }}</p>
+                        <p class="px-2 pb-1 text-sm font-semibold text-slate-800"><SearchHighlight :text="product.name" :keyword="keyword" /></p>
                         <div class="space-y-1">
                             <button v-for="variant in product.variants" :key="variant.id" type="button" class="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left text-xs transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50" :disabled="Number(variant.stock || 0) < 1 && !allowNegativeStock" @click="addPart(product, variant)">
                                 <span class="min-w-0"><span class="block truncate font-semibold text-slate-800">{{ variantAttributeText(variant.attributes) || variant.sku || product.name }}</span></span>

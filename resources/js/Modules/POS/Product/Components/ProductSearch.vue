@@ -1,5 +1,6 @@
 <script setup>
 import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
+import SearchMatchLine from '@/Components/UI/SearchMatchLine.vue'
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { usePage } from '@inertiajs/vue3'
 import { useProductSearch } from '@/Modules/POS/Product/Composables/useProductSearch'
@@ -680,6 +681,7 @@ const selectedSortLabel = computed(() => SORT_OPTIONS.find(option => option.valu
                         >
                             <SearchHighlight :text="product.name" :keyword="keyword" />
                         </div>
+                        <SearchMatchLine :match="product.search_match" :keyword="keyword" :visible="['Tên', 'Từ khóa']" />
                         <div v-if="compatMatches(product)" class="mt-1 truncate text-[10px] font-semibold text-amber-600 sm:text-[11px]" :title="product.search_keywords">Hợp: {{ compatMatches(product) }}</div>
 
                         <div class="mt-2 border-t border-slate-100 pt-1.5 text-[10px] font-medium sm:mt-2.5 sm:pt-2 sm:text-[11px]">

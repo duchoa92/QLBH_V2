@@ -1,5 +1,6 @@
 <script setup>
 import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
+import SearchMatchLine from '@/Components/UI/SearchMatchLine.vue'
 
 // Danh sách kết quả tìm kiếm toàn hệ thống (dùng chung cho ô tìm của trang và cửa sổ Ctrl+K).
 defineProps({
@@ -50,6 +51,7 @@ const open = (event, name, payload) => {
                         <span class="min-w-0 flex-1">
                             <span class="block truncate text-sm font-bold leading-tight text-slate-800"><SearchHighlight :text="result.label" :keyword="keyword" /></span>
                             <span v-if="result.detail" class="mt-0.5 block truncate text-xs text-slate-500"><SearchHighlight :text="result.detail" :keyword="keyword" /></span>
+                            <SearchMatchLine :match="result.match" :keyword="keyword" :visible="['Tên', 'Chi tiết']" />
                         </span>
                         <span v-if="result.badge" class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold" :class="tones[result.badge.tone]">{{ result.badge.text }}</span>
                     </a>

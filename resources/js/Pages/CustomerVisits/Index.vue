@@ -4,6 +4,8 @@ import { Link } from '@inertiajs/vue3'
 import { X as ClearIcon, Camera, CameraOff, Clock, Footprints, History, RefreshCw, ScanFace, Trash2, User, UserCheck, UserPlus, UserRoundPlus, UsersRound, TriangleAlert, Video } from 'lucide-vue-next'
 import AdminLayout from '@/Layouts/AdminLayout.vue'
 import BaseModal from '@/Components/UI/BaseModal.vue'
+import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
+import SearchMatchLine from '@/Components/UI/SearchMatchLine.vue'
 import PaginationBar from '@/Components/UI/PaginationBar.vue'
 import api from '@/Services/api'
 import { useConfirm } from '@/Composables/useConfirm'
@@ -774,8 +776,11 @@ const remove = (visit) => {
                             class="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-50"
                             @click="linkTo(customer.id)"
                         >
-                            <span class="min-w-0 truncate font-semibold text-slate-800">{{ customer.full_name }}</span>
-                            <span class="shrink-0 text-xs text-slate-500">{{ customer.phone }}</span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate font-semibold text-slate-800"><SearchHighlight :text="customer.full_name" :keyword="keyword" /></span>
+                                <SearchMatchLine :match="customer.search_match" :keyword="keyword" :visible="['Tên', 'SĐT']" />
+                            </span>
+                            <span class="shrink-0 text-xs text-slate-500"><SearchHighlight :text="customer.phone || ''" :keyword="keyword" /></span>
                         </button>
                     </div>
                 </div>

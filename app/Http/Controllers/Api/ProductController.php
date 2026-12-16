@@ -11,6 +11,7 @@ use App\Models\ProductStockBatch;
 use App\Models\StockImportItem;
 use App\Support\WarrantyDuration;
 use App\Support\FuzzyMatcher;
+use App\Support\SearchRanking;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -42,6 +43,8 @@ class ProductController extends Controller
         $keyword = trim((string) $request->query('keyword', ''));
         $categoryId = $request->query('category_id');
         $sort = self::SORTS[(string) $request->query('sort', '')] ?? self::SORTS['name_asc'];
+        // Có từ khóa mà không chọn cách sắp xếp riêng: kết quả chính xác nhất lên đầu.
+        $byRelevance = $keyword !== '' && ! $request->filled('sort');
 
         $products = Product::query()
             ->where('is_active', true)
@@ -59,13 +62,18 @@ class ProductController extends Controller
                 'conversionUnit:id,name,short_name',
                 'variants' => fn ($query) => $query->where('is_active', true)->orderBy('id'),
             ])
+            ->when($byRelevance, fn ($query) => $query->with(['category:id,name', 'brand:id,name']))
             ->when(true, function ($query) use ($sort): void {
                 foreach ($sort as [$column, $direction]) {
                     $query->orderBy($column, $direction);
                 }
             })
-            ->limit(self::LIST_LIMIT)
+            ->limit($byRelevance ? self::LIST_LIMIT * 3 : self::LIST_LIMIT)
             ->get();
+
+        if ($byRelevance) {
+            $products = SearchRanking::products($products, $keyword, self::LIST_LIMIT);
+        }
 
         return response()->json($this->present($products)->values());
     }
@@ -235,6 +243,7 @@ class ProductController extends Controller
                 'sku' => $product->sku,
                 'model' => $product->model,
                 'search_keywords' => $product->search_keywords,
+                'search_match' => $product->getAttribute('search_match'),
                 'image' => $product->image,
                 'image_url' => $product->image_url,
                 // Mô tả hiển thị ở nút xem mô tả trong POS (cắt bớt để danh sách nhẹ).

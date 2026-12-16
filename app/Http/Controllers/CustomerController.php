@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use App\Support\FuzzyMatcher;
+use App\Support\SearchRanking;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -305,9 +306,11 @@ class CustomerController extends Controller
 
             ->notBlocked()
 
-            ->limit(10)
+            ->limit(40)
 
             ->get();
+
+        $customers = SearchRanking::customers($customers, trim((string) $search), 10);
 
         return response()->json($customers);
     }

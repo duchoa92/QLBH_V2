@@ -10,18 +10,35 @@ export const removeVietnameseTones = (str) => {
         .trim()
 }
 
-// Logic lọc dữ liệu gần đúng theo chuỗi từ khóa
+// Điểm chính xác của một chuỗi (đã bỏ dấu) với cụm tìm kiếm: càng cao càng sát.
+// 1000 trùng hẳn · 900 bắt đầu bằng cụm · 800 cụm bắt đầu một từ · 700 chứa nguyên cụm · 520 mọi từ là đầu từ · 420 mọi từ nằm trong chuỗi
+const relevanceScore = (text, phrase, keywords) => {
+    if (text === phrase) return 1000
+    if (text.startsWith(phrase)) return 900
+    if (` ${text}`.includes(` ${phrase}`)) return 800
+    if (text.includes(phrase)) return 700
+    const words = text.split(/[^a-z0-9]+/).filter(Boolean)
+    const allPrefix = keywords.every(kw => words.some(word => word.startsWith(kw)))
+    return allPrefix ? 520 : 420
+}
+
+// Logic lọc dữ liệu theo chuỗi từ khóa (mọi từ đều phải có), kết quả chính xác nhất xếp lên đầu.
 export const filterByKeywords = (list, searchInput, getSearchableTextFn) => {
     if (!searchInput || !searchInput.trim()) return list
 
     const searchNormalized = removeVietnameseTones(searchInput)
     const keywords = searchNormalized.split(/\s+/).filter(Boolean)
 
-    return list.filter(item => {
-        const itemText = getSearchableTextFn ? getSearchableTextFn(item) : String(item)
-        const labelNormalized = removeVietnameseTones(itemText)
-        return keywords.every(kw => labelNormalized.includes(kw))
-    })
+    return list
+        .map((item, index) => {
+            const itemText = getSearchableTextFn ? getSearchableTextFn(item) : String(item)
+            const labelNormalized = removeVietnameseTones(itemText)
+            if (!keywords.every(kw => labelNormalized.includes(kw))) return null
+            return { item, index, score: relevanceScore(labelNormalized, searchNormalized, keywords) }
+        })
+        .filter(Boolean)
+        .sort((a, b) => b.score - a.score || a.index - b.index)
+        .map(entry => entry.item)
 }
 
 // Map các ký tự không dấu sang Regex chứa tất cả biến thể có dấu của nó
@@ -46,20 +63,33 @@ const makeVietnameseRegexPattern = (keyword) => {
         .join('')
 }
 
-// Hàm tô đậm (Highlight) chính xác từng vị trí chữ có dấu
+const escapeHtml = (value) => String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+
+// Hàm tô đậm (Highlight) chính xác từng vị trí chữ có dấu. Kết quả dùng cho v-html nên mọi phần văn bản đều được escape.
 export const highlightText = (text, searchInput) => {
     if (!text) return ''
-    if (!searchInput || !searchInput.trim()) return text
+    const source = String(text)
+    if (!searchInput || !searchInput.trim()) return escapeHtml(source)
 
     const searchNormalized = removeVietnameseTones(searchInput)
     const keywords = searchNormalized.split(/\s+/).filter(Boolean)
 
-    if (keywords.length === 0) return text
+    if (keywords.length === 0) return escapeHtml(source)
 
-    // Tạo pattern tổng hợp chứa tất cả từ khóa người dùng gõ
     const patterns = keywords.map(kw => makeVietnameseRegexPattern(kw))
     const regex = new RegExp(`(${patterns.join('|')})`, 'gi')
 
-    // Thay thế trực tiếp từ trùng khớp bằng thẻ mark
-    return String(text).replace(regex, '<mark class="search-mark">$1</mark>')
+    let html = ''
+    let last = 0
+    for (const match of source.matchAll(regex)) {
+        html += escapeHtml(source.slice(last, match.index))
+        html += `<mark class="search-mark">${escapeHtml(match[0])}</mark>`
+        last = match.index + match[0].length
+    }
+    return html + escapeHtml(source.slice(last))
 }

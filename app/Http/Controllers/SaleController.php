@@ -15,6 +15,7 @@ use App\Services\Stock\ImeiStockSynchronizer;
 use App\Services\Stock\StockBatchAllocator;
 use App\Support\PosVatCalculator;
 use App\Support\FuzzyMatcher;
+use App\Support\SearchRanking;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
@@ -72,8 +73,12 @@ class SaleController extends Controller
                     })->with('variant:id,attributes,sell_price')->limit(10);
                 }]);
             })
-            ->limit(12)
-            ->get(['id', 'name', 'sku', 'sell_price', 'stock', 'unit_id', 'product_type', 'manage_stock_by_serial', 'warranty_days']);
+            ->with(['category:id,name', 'brand:id,name'])
+            ->limit(48)
+            ->get(['id', 'name', 'sku', 'model', 'search_keywords', 'description', 'category_id', 'brand_id', 'sell_price', 'stock', 'unit_id', 'product_type', 'manage_stock_by_serial', 'warranty_days']);
+
+        // Chính xác nhất lên đầu, giữ 12 kết quả tốt nhất và kèm trường khớp.
+        $products = SearchRanking::products($products, $term, 12);
 
         return $products
             ->map(function (Product $product) use ($allowNegativeStock): array {
@@ -87,6 +92,7 @@ class SaleController extends Controller
                     'id' => $product->id,
                     'name' => $product->name,
                     'sku' => $product->sku,
+                    'search_match' => $product->getAttribute('search_match'),
                     'price' => (float) ($defaultBatch?->sell_price ?: $product->sell_price),
                     'stock' => (int) $product->stock,
                     'can_sell' => $allowNegativeStock || (int) $product->stock > 0,
@@ -126,14 +132,16 @@ class SaleController extends Controller
         $term = trim((string) $request->query('q', ''));
         if (mb_strlen($term) < 2) return response()->json([]);
 
-        return Customer::query()
-            ->select('id', 'code', 'full_name', 'phone', 'cccd')
+        $customers = Customer::query()
+            ->select('id', 'code', 'full_name', 'phone', 'cccd', 'email', 'address')
             ->where(function ($query) use ($term): void {
                 FuzzyMatcher::applyTokens($query, $term, ['full_name', 'search_text', 'phone', 'cccd', 'code']);
             })
             ->orderBy('full_name')
-            ->limit(10)
+            ->limit(40)
             ->get();
+
+        return SearchRanking::customers($customers, $term, 10);
     }
 
     public function searchAvailableImeis(Request $request, Product $product)

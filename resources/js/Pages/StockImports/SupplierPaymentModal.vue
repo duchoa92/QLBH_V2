@@ -5,6 +5,7 @@ import BaseModal from '@/Components/UI/BaseModal.vue'
 import QrPayment from '@/Modules/POS/Payment/Components/QrPayment.vue'
 import { formatCurrency, formatNumber } from '@/utils/format'
 import api from '@/Services/api'
+import PaymentAdjustments from './PaymentAdjustments.vue'
 
 const props = defineProps({
     supplier: { type: Object, required: true },
@@ -13,6 +14,13 @@ const props = defineProps({
     initialPayment: { type: Object, default: () => ({}) },
 })
 const emit = defineEmits(['close', 'updated'])
+
+// Giảm giá / phí phụ / ghi chú nhập ở bước thanh toán; tổng cần thanh toán tính lại theo các khoản này.
+const discountInput = ref(Math.max(0, Number(props.initialPayment.discount || 0)))
+const extraFeeInput = ref(Math.max(0, Number(props.initialPayment.extra_fee || 0)))
+const noteInput = ref(String(props.initialPayment.note || ''))
+const appliedDiscount = computed(() => Math.min(Math.max(0, Number(discountInput.value || 0)), Math.max(0, Number(props.total || 0))))
+const payableTotal = computed(() => Math.max(0, Number(props.total || 0) - appliedDiscount.value + Math.max(0, Number(extraFeeInput.value || 0))))
 const paymentMethod = ref(['cash', 'bank', 'card'].includes(props.initialPayment.payment_method) ? props.initialPayment.payment_method : 'cash')
 // Thanh toán kết hợp: ô tiền = phần tiền mặt, phần còn lại chuyển khoản (QR).
 const mixed = ref(false)
@@ -34,21 +42,21 @@ const tendered = computed(() => Math.max(0, Number(tenderedAmount.value || 0)))
 const bankPart = computed(() => mixed.value ? Math.max(0, totalDueNow.value - tendered.value) : (paymentMethod.value === 'bank' ? tendered.value : 0))
 const paidTotal = computed(() => mixed.value ? tendered.value + bankPart.value : tendered.value)
 const usesBank = computed(() => paymentMethod.value === 'bank' || mixed.value)
-const paidForNewImport = computed(() => Math.min(Number(props.total || 0), paidTotal.value))
+const paidForNewImport = computed(() => Math.min(Number(payableTotal.value || 0), paidTotal.value))
 const selectedOldDebtTarget = computed(() => oldDebtOrders.value
     .filter(order => order.selected)
     .reduce((sum, order) => sum + Math.max(0, Number(order.payment_amount || 0)), 0))
 const oldDebtTarget = computed(() => payOldDebt.value ? selectedOldDebtTarget.value : 0)
-const totalDueNow = computed(() => Number(props.total || 0) + oldDebtTarget.value)
+const totalDueNow = computed(() => Number(payableTotal.value || 0) + oldDebtTarget.value)
 const selectedOldDebtCount = computed(() => oldDebtOrders.value.filter(order => order.selected && Number(order.payment_amount || 0) > 0).length)
 const allOldDebtSelected = computed(() => oldDebtOrders.value.length > 0 && selectedOldDebtCount.value === oldDebtOrders.value.length)
 const partialOldDebtSelected = computed(() => selectedOldDebtCount.value > 0 && !allOldDebtSelected.value)
-const availableForOldDebt = computed(() => payOldDebt.value ? Math.max(0, paidTotal.value - Number(props.total || 0)) : 0)
+const availableForOldDebt = computed(() => payOldDebt.value ? Math.max(0, paidTotal.value - Number(payableTotal.value || 0)) : 0)
 const oldDebtPaid = computed(() => Math.min(oldDebtTarget.value, availableForOldDebt.value))
-const changeAmount = computed(() => Math.max(0, paidTotal.value - Number(props.total || 0) - oldDebtPaid.value))
+const changeAmount = computed(() => Math.max(0, paidTotal.value - Number(payableTotal.value || 0) - oldDebtPaid.value))
 // Công nợ của phiếu vừa tạo và công nợ cũ là hai khoản độc lập. Không chọn
 // trả nợ cũ thì việc thanh toán đủ phiếu mới vẫn phải được ghi nhận là đủ.
-const remainingNewImportDebt = computed(() => Math.max(0, Number(props.total || 0) - paidForNewImport.value))
+const remainingNewImportDebt = computed(() => Math.max(0, Number(payableTotal.value || 0) - paidForNewImport.value))
 const paymentStatus = computed(() => {
     if (remainingNewImportDebt.value > 0) return { label: 'Còn thiếu', amount: remainingNewImportDebt.value, className: 'text-rose-600' }
     if (changeAmount.value > 0) return { label: 'Tiền thừa', amount: changeAmount.value, className: 'text-emerald-600' }
@@ -157,6 +165,9 @@ const submit = () => {
         old_debt_paid: oldDebtPaid.value,
         old_debt_allocations: oldDebtAllocations.value,
         payment_reference: usesBank.value ? paymentReference : '',
+        discount: appliedDiscount.value,
+        extra_fee: Math.max(0, Number(extraFeeInput.value || 0)),
+        note: noteInput.value.trim(),
     })
     emit('close')
 }
@@ -236,10 +247,14 @@ const submit = () => {
             </div>
         </div>
 
+        <PaymentAdjustments v-model:discount="discountInput" v-model:extra-fee="extraFeeInput" v-model:note="noteInput" />
+
         <div class="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-sm">
             <div class="flex justify-between text-slate-600"><span>Tiền hàng</span><strong class="text-slate-800">{{ formatCurrency(total) }}</strong></div>
+            <div v-if="appliedDiscount > 0" class="flex justify-between text-slate-600"><span>Giảm giá</span><strong class="text-emerald-600">-{{ formatCurrency(appliedDiscount) }}</strong></div>
+            <div v-if="extraFeeInput > 0" class="flex justify-between text-slate-600"><span>Phí phụ</span><strong class="text-slate-800">+{{ formatCurrency(extraFeeInput) }}</strong></div>
             <div v-if="oldDebtTarget > 0" class="flex justify-between text-amber-700"><span>Nợ cũ</span><strong>{{ formatCurrency(oldDebtTarget) }}</strong></div>
-            <div class="flex justify-between border-t border-slate-200 pt-2 text-base font-extrabold text-blue-700"><span>Tổng cần thanh toán</span><span>{{ formatCurrency(Number(total) + oldDebtTarget) }}</span></div>
+            <div class="flex justify-between border-t border-slate-200 pt-2 text-base font-extrabold text-blue-700"><span>Tổng cần thanh toán</span><span>{{ formatCurrency(payableTotal + oldDebtTarget) }}</span></div>
             <div v-if="oldDebtPaid > 0" class="flex justify-between text-xs text-amber-700"><span>Đã trả nợ cũ</span><strong>{{ formatCurrency(oldDebtPaid) }}</strong></div>
             <div class="flex justify-between border-t border-slate-200 pt-2 text-xs font-bold" :class="paymentStatus.className"><span>{{ paymentStatus.label }}</span><span>{{ paymentStatus.amount === null ? '✓' : formatCurrency(paymentStatus.amount) }}</span></div>
         </div>

@@ -12,6 +12,7 @@ import { customerDebtService } from '../Services/customerDebtService'
 import { useCustomerSearch } from '@/Modules/POS/Customer/Composables/useCustomerSearch.js'
 import FloatingInput from '@/Components/UI/FloatingInput.vue'
 import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
+import SearchMatchLine from '@/Components/UI/SearchMatchLine.vue'
 import { ScanFace, RefreshCw, User, UserRoundPlus, UsersRound, Check } from 'lucide-vue-next'
 import api from '@/Services/api'
 import CreateCustomerModal from './CreateCustomerModal.vue'
@@ -549,6 +550,7 @@ onBeforeUnmount(() => {
                             <div class="mt-0.5 text-xs text-slate-500">
                                 <SearchHighlight :text="customer.phone" :keyword="keyword" />
                             </div>
+                            <SearchMatchLine :match="customer.search_match" :keyword="keyword" :visible="['Tên', 'SĐT']" />
                         </button>
                     </div>
 

@@ -112,4 +112,204 @@ class FuzzyMatcher
             });
         }
     }
+
+    /**
+     * Chuẩn hóa từng ký tự và nhớ vị trí ký tự gốc, để cắt đoạn trích đúng chỗ khớp trong chuỗi có dấu.
+     *
+     * @return array{0: string, 1: array<int, int>} [chuỗi đã chuẩn hóa, vị trí ký tự gốc của từng byte]
+     */
+    private static function normalizeWithMap(string $value): array
+    {
+        $normalized = '';
+        $map = [];
+        $length = mb_strlen($value);
+        for ($i = 0; $i < $length; $i++) {
+            $piece = Str::ascii(str_replace(['đ', 'Đ'], 'd', mb_strtolower(mb_substr($value, $i, 1))));
+            $piece = (string) preg_replace('/[^a-z0-9]+/', ' ', $piece);
+            for ($j = 0, $n = strlen($piece); $j < $n; $j++) {
+                $normalized .= $piece[$j];
+                $map[] = $i;
+            }
+        }
+
+        return [$normalized, $map];
+    }
+
+    /**
+     * Đoạn trích của $value quanh chỗ khớp đầu tiên với các từ khóa (giữ nguyên dấu/hoa thường để tô đậm).
+     * Chuỗi ngắn thì trả nguyên văn.
+     */
+    public static function snippet(string $value, array $tokens, int $radius = 36): string
+    {
+        $value = trim((string) preg_replace('/\s+/u', ' ', $value));
+        if (mb_strlen($value) <= $radius * 2 + 8 || $tokens === []) {
+            return $value;
+        }
+
+        [$normalized, $map] = self::normalizeWithMap($value);
+        $position = null;
+        foreach ($tokens as $token) {
+            $found = strpos($normalized, $token);
+            if ($found !== false && ($position === null || $found < $position)) {
+                $position = $found;
+            }
+        }
+        if ($position === null) {
+            return mb_substr($value, 0, $radius * 2) . '…';
+        }
+
+        $center = $map[$position] ?? 0;
+        $start = max(0, $center - $radius);
+        $end = min(mb_strlen($value), $center + $radius);
+        $text = mb_substr($value, $start, $end - $start);
+
+        return ($start > 0 ? '…' : '') . trim($text) . ($end < mb_strlen($value) ? '…' : '');
+    }
+
+    /**
+     * Độ liên quan của một bản ghi với cụm tìm kiếm. $fields là [nhãn => giá trị] hoặc danh sách cặp [nhãn, giá trị],
+     * xếp theo mức ưu tiên giảm dần (tên/mã trước, từ khóa phụ sau). Điểm càng cao càng chính xác:
+     *   1000 trùng nguyên giá trị (mã, SKU, SĐT...) · 900 bắt đầu bằng cụm · 800 cụm bắt đầu một từ · 700 chứa nguyên cụm
+     *   520+ mọi từ đều là đầu từ · 420 mọi từ nằm trong giá trị · 300-350 các từ rải rác nhiều trường · <=200 gần đúng.
+     * Trả về null nếu không khớp. 'field'/'value' là trường khớp tốt nhất, 'snippet' là đoạn trích có nội dung khớp.
+     *
+     * @return array{score: int, field: string, value: string, snippet: string}|null
+     */
+    public static function relevance(string $term, array $fields): ?array
+    {
+        $phrase = self::normalize($term);
+        $tokens = self::tokens($term);
+        if ($phrase === '' || $tokens === []) {
+            return null;
+        }
+
+        $best = null;
+        $joined = [];
+        $firstField = null;
+        $priority = 0;
+        foreach ($fields as $label => $raw) {
+            if (is_int($label) && is_array($raw) && count($raw) === 2) {
+                [$label, $raw] = array_values($raw);
+            }
+            if ($raw === null || is_array($raw) || (is_object($raw) && ! method_exists($raw, '__toString'))) {
+                continue;
+            }
+            $value = trim((string) $raw);
+            if ($value === '') {
+                continue;
+            }
+            $normalized = self::normalize($value);
+            if ($normalized === '') {
+                continue;
+            }
+            $joined[] = $normalized;
+            $firstField ??= ['field' => (string) $label, 'value' => $value];
+            $words = explode(' ', $normalized);
+            $score = null;
+
+            if ($normalized === $phrase) {
+                $score = 1000;
+            } elseif (str_starts_with($normalized, $phrase)) {
+                $score = 900;
+            } elseif (str_contains(' ' . $normalized, ' ' . $phrase)) {
+                $score = 800;
+            } elseif (str_contains($normalized, $phrase)) {
+                $score = 700;
+            } else {
+                $prefixHits = 0;
+                $contained = true;
+                foreach ($tokens as $token) {
+                    $isPrefix = false;
+                    foreach ($words as $word) {
+                        if (str_starts_with($word, $token)) {
+                            $isPrefix = true;
+                            break;
+                        }
+                    }
+                    if ($isPrefix) {
+                        $prefixHits++;
+                    } elseif (! str_contains($normalized, $token)) {
+                        $contained = false;
+                        break;
+                    }
+                }
+                if ($contained) {
+                    $score = $prefixHits === count($tokens) ? 520 + min(60, $prefixHits * 10) : 420 + min(60, $prefixHits * 10);
+                } else {
+                    $fuzzy = self::score($tokens, $value);
+                    if ($fuzzy !== null) {
+                        $score = max(60, 200 - $fuzzy * 40);
+                    }
+                }
+            }
+
+            if ($score !== null) {
+                $score -= min(45, $priority * 5);
+                if ($best === null || $score > $best['score']) {
+                    $best = ['score' => $score, 'field' => (string) $label, 'value' => $value];
+                }
+            }
+            $priority++;
+        }
+
+        if ($best === null && $joined !== []) {
+            // Các từ nằm rải ở nhiều trường (vd. thương hiệu ở một trường, kiểu máy ở trường khác).
+            $all = implode(' ', $joined);
+            $allWords = explode(' ', $all);
+            $ok = true;
+            $prefixHits = 0;
+            foreach ($tokens as $token) {
+                if (! str_contains($all, $token)) {
+                    $ok = false;
+                    break;
+                }
+                foreach ($allWords as $word) {
+                    if (str_starts_with($word, $token)) {
+                        $prefixHits++;
+                        break;
+                    }
+                }
+            }
+            if ($ok && $firstField !== null) {
+                $best = [
+                    'score' => ($prefixHits === count($tokens) ? 350 : 300),
+                    'field' => $firstField['field'],
+                    'value' => $firstField['value'],
+                ];
+            }
+        }
+
+        if ($best === null) {
+            return null;
+        }
+
+        $best['snippet'] = self::snippet($best['value'], $tokens);
+
+        return $best;
+    }
+
+    /**
+     * Xếp danh sách kết quả theo độ chính xác giảm dần (bằng điểm thì giữ thứ tự gốc) và gắn thông tin trường khớp
+     * vào thuộc tính `search_match` ({field, snippet}) để giao diện hiển thị nội dung tìm thấy.
+     * $fields nhận từng phần tử và trả về danh sách trường. Phần tử không tính được điểm xếp cuối.
+     */
+    public static function rank($items, string $term, callable $fields, ?int $limit = null)
+    {
+        $ranked = collect($items)->values()->map(function ($item, int $index) use ($term, $fields) {
+            $relevance = self::relevance($term, $fields($item));
+            if ($relevance !== null) {
+                $match = ['field' => $relevance['field'], 'snippet' => $relevance['snippet']];
+                if (is_object($item) && method_exists($item, 'setAttribute')) {
+                    $item->setAttribute('search_match', $match);
+                } elseif (is_array($item)) {
+                    $item['search_match'] = $match;
+                }
+            }
+
+            return ['item' => $item, 'score' => $relevance['score'] ?? 0, 'index' => $index];
+        })->sort(fn ($a, $b) => [$b['score'], $a['index']] <=> [$a['score'], $b['index']])
+            ->pluck('item')->values();
+
+        return $limit !== null ? $ranked->take($limit)->values() : $ranked;
+    }
 }

@@ -7,6 +7,7 @@ use App\Http\Requests\Product\UpdateProductRequest;
 use App\Models\Category;
 use App\Models\Product;
 use App\Support\FuzzyMatcher;
+use App\Support\SearchRanking;
 use App\Repositories\Product\ProductRepository;
 use App\Models\Brand;
 use App\Models\Unit;
@@ -753,6 +754,7 @@ class ProductController extends Controller
                     ->where('is_active', true)
                     ->select('id', 'product_id', 'sku', 'barcode', 'attributes', 'cost_price', 'sell_price', 'stock', 'is_active'),
             ])
+            ->when($keyword !== '', fn ($query) => $query->with(['category:id,name', 'brand:id,name']))
 
             ->select([
                 'id',
@@ -771,11 +773,20 @@ class ProductController extends Controller
                 'conversion_unit_id',
                 'conversion_factor',
                 'warranty_days',
+                'brand_id',
+                'search_keywords',
+                'description',
             ])
 
             ->orderBy('name')
-            ->limit(30)
+            ->limit($keyword !== '' ? 120 : 30)
             ->get();
+
+        // Chính xác nhất lên đầu; mỗi dòng kèm trường khớp để hiện nội dung tìm thấy.
+        if ($keyword !== '') {
+            $products = SearchRanking::products($products, $keyword, 30)
+                ->each(fn (Product $product) => $product->makeHidden(['description', 'brand', 'category']));
+        }
 
         // Lấy BH khách của lần nhập gần nhất, gồm cả BH theo biến thể. Giá trị
         // này chỉ là mặc định cho biểu mẫu mới, người dùng vẫn có thể thay đổi.

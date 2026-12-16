@@ -332,7 +332,12 @@ class GlobalSearchController extends Controller
                     $matchPiece($q, $token);
                 }
             })
-            ->limit($limit + 1)->get();
+            ->limit(max(60, ($limit + 1) * 5))->get();
+
+        // Lấy dư ứng viên rồi xếp theo độ chính xác để kết quả sát nhất luôn nằm trên cùng.
+        if ($exact->count() > 1) {
+            $exact = FuzzyMatcher::rank($exact, $this->term, fn ($model) => array_values($haystack($model)));
+        }
 
         $models = $exact;
         // Đã có kết quả khớp chính xác thì không thêm kết quả "gần đúng" (tránh thừa kết quả khi gõ nguyên mã); chỉ gợi ý khi không khớp gì.
@@ -357,12 +362,36 @@ class GlobalSearchController extends Controller
         }
 
         $hasMore = $models->count() > $limit;
-        $mapped = $models->take($limit)->map($map)->values();
+        $mapped = $models->take($limit)->map(function ($model) use ($map): array {
+            $row = $map($model);
+            $row['match'] = $this->matchFor($row);
+
+            return $row;
+        })->values();
         if ($hasMore && $mapped->isNotEmpty()) {
             $this->more[] = $mapped->first()['type'];
         }
 
         return $mapped;
+    }
+
+    /**
+     * Trường khớp từ khóa (ngoài tiêu đề) cùng đoạn trích nội dung khớp, để dòng kết quả cho thấy vì sao tìm ra.
+     *
+     * @return array{field: string, snippet: string}|null
+     */
+    private function matchFor(array $row): ?array
+    {
+        $pairs = [['Tên', $row['label'] ?? ''], ['Chi tiết', $row['detail'] ?? '']];
+        foreach ($row['fields'] ?? [] as $field) {
+            $pairs[] = [$field['label'] ?? '', $field['value'] ?? ''];
+        }
+        $relevance = FuzzyMatcher::relevance($this->term, $pairs);
+        if ($relevance === null || $relevance['field'] === 'Tên') {
+            return null;
+        }
+
+        return ['field' => $relevance['field'], 'snippet' => $relevance['snippet']];
     }
 
     /** Tên sản phẩm/linh kiện khớp từ khóa, để hiện trong dòng kết quả. */

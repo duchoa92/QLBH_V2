@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Supplier;
 use App\Support\FuzzyMatcher;
+use App\Support\SearchRanking;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
@@ -264,13 +265,15 @@ class SupplierController extends Controller
                 FuzzyMatcher::applyTokens($query, $search, ['name', 'search_text', 'phone', 'email', 'code']);
             })
             ->orderBy('name')
-            ->limit(20)
+            ->limit(80)
             ->get([
                 'id',
                 'code',
                 'name',
                 'phone',
                 'email',
+                'contact_person',
+                'address',
                 'debt_balance',
                 'bank_name',
                 'bank_bin',
@@ -281,7 +284,7 @@ class SupplierController extends Controller
             ]);
 
         return response()->json(
-            $suppliers
+            SearchRanking::suppliers($suppliers, $search, 20)->values()
         );
     }
 }

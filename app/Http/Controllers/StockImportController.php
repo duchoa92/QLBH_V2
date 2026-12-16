@@ -14,6 +14,7 @@ use App\Models\Supplier;
 use App\Models\Product;
 use App\Models\Customer;
 use App\Support\FuzzyMatcher;
+use App\Support\SearchRanking;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Validation\Rule;
@@ -489,10 +490,10 @@ class StockImportController extends Controller
                 FuzzyMatcher::applyTokens($query, $search, ['full_name', 'search_text', 'phone', 'cccd', 'code']);
             })
             ->orderBy('full_name')
-            ->limit(10)
-            ->get(['id', 'full_name', 'phone', 'address', 'debt_balance']);
+            ->limit(40)
+            ->get(['id', 'code', 'full_name', 'phone', 'cccd', 'email', 'address', 'debt_balance']);
 
-        return response()->json(['customers' => $customers]);
+        return response()->json(['customers' => SearchRanking::customers($customers, $search, 10)]);
     }
 
     public function contract(StockImport $stockImport)

@@ -1,8 +1,9 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { CheckCircle2, Landmark, Banknote, CreditCard, Receipt, X } from 'lucide-vue-next'
 import BaseModal from '@/Components/UI/BaseModal.vue'
 import { formatCurrency } from '@/utils/format'
+import PaymentAdjustments from './PaymentAdjustments.vue'
 
 // Thanh toán cho khách lẻ khi cửa hàng mua lại hàng. Khác nhà cung cấp, khách lẻ không có công nợ:
 // phiếu mua lại luôn được chi trả đủ ngay, nên chỉ cần chọn hình thức chi tiền.
@@ -14,6 +15,12 @@ const props = defineProps({
 })
 const emit = defineEmits(['close', 'updated'])
 
+const discountInput = ref(Math.max(0, Number(props.initialPayment.discount || 0)))
+const extraFeeInput = ref(Math.max(0, Number(props.initialPayment.extra_fee || 0)))
+const noteInput = ref(String(props.initialPayment.note || ''))
+const appliedDiscount = computed(() => Math.min(Math.max(0, Number(discountInput.value || 0)), Math.max(0, Number(props.total || 0))))
+const payableTotal = computed(() => Math.max(0, Number(props.total || 0) - appliedDiscount.value + Math.max(0, Number(extraFeeInput.value || 0))))
+
 const methods = [
     { value: 'cash', label: 'Tiền mặt', icon: Banknote },
     { value: 'bank', label: 'Chuyển khoản', icon: Landmark },
@@ -22,12 +29,15 @@ const methods = [
 const paymentMethod = ref(['cash', 'bank', 'card'].includes(props.initialPayment.payment_method) ? props.initialPayment.payment_method : 'cash')
 
 const submit = () => {
-    const amount = Math.max(0, Number(props.total || 0))
+    const amount = payableTotal.value
     emit('updated', {
         payment_method: paymentMethod.value,
         paid_amount: amount,
         tendered_amount: amount,
         change_amount: 0,
+        discount: appliedDiscount.value,
+        extra_fee: Math.max(0, Number(extraFeeInput.value || 0)),
+        note: noteInput.value.trim(),
     })
     emit('close')
 }
@@ -66,9 +76,14 @@ const submit = () => {
             </button>
         </div>
 
+        <PaymentAdjustments v-model:discount="discountInput" v-model:extra-fee="extraFeeInput" v-model:note="noteInput" />
+
         <div class="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-sm">
+            <div v-if="appliedDiscount > 0 || extraFeeInput > 0" class="flex justify-between text-slate-600"><span>Tiền hàng</span><strong class="text-slate-800">{{ formatCurrency(total) }}</strong></div>
+            <div v-if="appliedDiscount > 0" class="flex justify-between text-slate-600"><span>Giảm giá</span><strong class="text-emerald-600">-{{ formatCurrency(appliedDiscount) }}</strong></div>
+            <div v-if="extraFeeInput > 0" class="flex justify-between text-slate-600"><span>Phí phụ</span><strong class="text-slate-800">+{{ formatCurrency(extraFeeInput) }}</strong></div>
             <div class="flex justify-between border-slate-200 text-base font-extrabold text-blue-700">
-                <span>Cần trả khách</span><span>{{ formatCurrency(total) }}</span>
+                <span>Cần trả khách</span><span>{{ formatCurrency(payableTotal) }}</span>
             </div>
             <div class="flex justify-between border-t border-slate-200 pt-2 text-xs font-bold text-emerald-600">
                 <span>Trả đủ bằng {{ methods.find(method => method.value === paymentMethod)?.label.toLowerCase() }}</span><span>✓</span>

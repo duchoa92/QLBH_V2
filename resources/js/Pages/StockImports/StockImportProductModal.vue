@@ -68,6 +68,9 @@ const entryModal = ref({
     quantity_input: 1,
     cost_price_input: 0,
     sell_price_input: 0,
+    // Khuyến mại "mua X tặng Y": giá nhập thực tế của mỗi đơn vị = giá nhập × X / (X + Y). Số lượng nhập là tổng thực nhận (gồm hàng tặng).
+    promo_buy_input: null,
+    promo_get_input: null,
     price_unit_basis: 'base',
 })
 const entryError = ref('')
@@ -114,6 +117,59 @@ const handleImeiScanned = (code, options = {}) => {
 
 /* HELPERS */
 const formatPrice = formatNumber
+
+// Khuyến mại mua X tặng Y -> chia đều giá nhập cho cả hàng mua và hàng tặng.
+const promoFactor = (buy, get) => {
+    const b = Number(buy || 0)
+    const g = Number(get || 0)
+    return b > 0 && g > 0 ? b / (b + g) : 1
+}
+const effectiveCost = (listPrice, buy, get) => Math.round(Number(listPrice || 0) * promoFactor(buy, get))
+
+// Sản phẩm thường sửa trực tiếp trên item: giá nhập gốc lưu ở list_cost_price, cost_price luôn là giá sau khuyến mại.
+const syncNormalCost = () => {
+    const item = entryModal.value.item
+    if (!item) return
+    item.cost_price = effectiveCost(item.list_cost_price ?? item.cost_price, item.promo_buy, item.promo_get)
+}
+const normalCostList = computed({
+    get: () => Number(entryModal.value.item?.list_cost_price ?? entryModal.value.item?.cost_price ?? 0),
+    set: (value) => {
+        const item = entryModal.value.item
+        if (!item) return
+        item.list_cost_price = Number(value || 0)
+        syncNormalCost()
+    },
+})
+const normalPromoBuy = computed({
+    get: () => entryModal.value.item?.promo_buy ?? null,
+    set: (value) => {
+        const item = entryModal.value.item
+        if (!item) return
+        if (item.list_cost_price == null) item.list_cost_price = Number(item.cost_price || 0)
+        item.promo_buy = value === '' ? null : value
+        syncNormalCost()
+    },
+})
+const normalPromoGet = computed({
+    get: () => entryModal.value.item?.promo_get ?? null,
+    set: (value) => {
+        const item = entryModal.value.item
+        if (!item) return
+        if (item.list_cost_price == null) item.list_cost_price = Number(item.cost_price || 0)
+        item.promo_get = value === '' ? null : value
+        syncNormalCost()
+    },
+})
+const promoPreview = computed(() => {
+    const modal = entryModal.value
+    const isNormal = modal.mode === 'normal'
+    const buy = isNormal ? modal.item?.promo_buy : modal.promo_buy_input
+    const get = isNormal ? modal.item?.promo_get : modal.promo_get_input
+    if (!(Number(buy) > 0 && Number(get) > 0)) return null
+    const list = isNormal ? normalCostList.value : modal.cost_price_input
+    return { buy: Number(buy), get: Number(get), cost: effectiveCost(list, buy, get) }
+})
 const formatDate = (value) => value ? formatDateTime(value) : '-'
 const vatRate = computed(() => Math.min(100, Math.max(0, Number(props.vatRate || 0))))
 const vatEstimate = computed(() => {
@@ -374,6 +430,8 @@ const openEntryModal = (item) => {
         quantity_input: 1,
         cost_price_input: defaultCost,
         sell_price_input: defaultSell,
+        promo_buy_input: null,
+        promo_get_input: null,
         price_unit_basis: priceUnitBasis,
     }
 
@@ -399,6 +457,8 @@ const resetEntryModal = () => {
         quantity_input: 1,
         cost_price_input: 0,
         sell_price_input: 0,
+        promo_buy_input: null,
+        promo_get_input: null,
         price_unit_basis: 'base',
     }
     variantSearch.value = ''
@@ -415,6 +475,7 @@ const changePriceUnitBasis = (basis) => {
     const scale = (record) => {
         if (!record || typeof record !== 'object') return
         record.cost_price = Number(record.cost_price || 0) * multiplier
+        if (record.list_cost_price != null) record.list_cost_price = Number(record.list_cost_price || 0) * multiplier
         record.sell_price = Number(record.sell_price || 0) * multiplier
     }
     scale(item)
@@ -453,6 +514,11 @@ const resetEntryInputs = (keepPrices = false, keepVariant = false) => {
     variantSearch.value = selectedVariant
     showVariantDropdown.value = false
 
+    // Nhập liên tiếp nhiều dòng (keepPrices): giữ luôn khuyến mại vừa chọn.
+    if (!keepPrices) {
+        modal.promo_buy_input = null
+        modal.promo_get_input = null
+    }
     modal.cost_price_input = keepPrices ? costPrice : Number(item.cost_price ?? item.import_price ?? 0)
     modal.sell_price_input = keepPrices ? sellPrice : Number(item.sell_price ?? item.price ?? 0)
     entryError.value = ''
@@ -477,8 +543,10 @@ const selectImeiEntry = (index, copy = false) => {
     imeiLookup.value = null
     const variant = (entryModal.value.item.available_variants || entryModal.value.item.variants || []).find((option) => Number(option.id) === Number(row.variant_id))
     variantSearch.value = variant ? variantLabel(variant) : ''
+    entryModal.value.promo_buy_input = row.promo_buy || null
+    entryModal.value.promo_get_input = row.promo_get || null
     nextTick(() => {
-        entryModal.value.cost_price_input = Number(row.cost_price ?? entryModal.value.item.cost_price ?? 0)
+        entryModal.value.cost_price_input = Number(row.list_cost_price ?? row.cost_price ?? entryModal.value.item.cost_price ?? 0)
         entryModal.value.sell_price_input = Number(row.sell_price ?? entryModal.value.item.sell_price ?? 0)
         entryFormRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
         if (copy) document.getElementById('stock-import-imei-input')?.focus()
@@ -524,8 +592,10 @@ const selectVariantEntry = (index, copy = false) => {
     entryModal.value.customer_warranty_duration_unit_input = row.customer_warranty_unit || 'months'
     variantSearch.value = variantLabel(row.variant || (entryModal.value.item.available_variants || []).find((option) => Number(option.id) === Number(row.variant_id)))
     showVariantDropdown.value = false
+    entryModal.value.promo_buy_input = row.promo_buy || null
+    entryModal.value.promo_get_input = row.promo_get || null
     nextTick(() => {
-        entryModal.value.cost_price_input = Number(row.cost_price || 0)
+        entryModal.value.cost_price_input = Number(row.list_cost_price ?? row.cost_price ?? 0)
         entryModal.value.sell_price_input = Number(row.sell_price || 0)
         entryFormRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
     })
@@ -545,13 +615,16 @@ const addEntry = async () => {
         if (!variant) return false
 
         if (!item.rows) item.rows = []
+        const promo = rowPromo(modal)
+        const rowCost = effectiveCost(modal.cost_price_input, promo.promo_buy, promo.promo_get)
         if (editingEntryIndex.value !== null) {
             item.rows[editingEntryIndex.value] = {
                 ...item.rows[editingEntryIndex.value],
                 variant_id: variant.id,
                 variant,
                 quantity: qty,
-                cost_price: Number(modal.cost_price_input),
+                ...promo,
+                cost_price: rowCost,
                 sell_price: Number(modal.sell_price_input),
                 ...variantRowWarranty(modal),
             }
@@ -564,21 +637,22 @@ const addEntry = async () => {
         const rowWarranty = variantRowWarranty(modal)
         const exist = item.rows.find(row =>
             Number(row.variant_id) === Number(variant.id)
-            && Number(row.cost_price) === Number(modal.cost_price_input)
+            && Number(row.cost_price) === rowCost
             && Number(row.sell_price) === Number(modal.sell_price_input)
             && sameRowWarranty(row, rowWarranty)
         )
 
         if (exist) {
             exist.quantity += qty
-            exist.cost_price = Number(modal.cost_price_input)
+            exist.cost_price = rowCost
             exist.sell_price = Number(modal.sell_price_input)
         } else {
             item.rows.push({
                 variant_id: variant.id,
                 variant,
                 quantity: qty,
-                cost_price: Number(modal.cost_price_input),
+                ...promo,
+                cost_price: rowCost,
                 sell_price: Number(modal.sell_price_input),
                 ...rowWarranty,
             })
@@ -624,9 +698,11 @@ const addEntry = async () => {
         }
 
         const variant = (item.available_variants || item.variants || []).find(option => Number(option.id) === Number(modal.variant_input))
+        const promo = rowPromo(modal)
         const nextRow = {
             imei,
-            cost_price: Number(modal.cost_price_input),
+            ...promo,
+            cost_price: effectiveCost(modal.cost_price_input, promo.promo_buy, promo.promo_get),
             sell_price: Number(modal.sell_price_input),
             variant_id: item.type === 'imei_variant' ? modal.variant_input : null,
             variant: item.type === 'imei_variant' ? variant : null,
@@ -645,7 +721,34 @@ const addEntry = async () => {
     }
 }
 
-const updateRowMoney = (row, key, event) => { row[key] = parseMoneyInput(event.target.value) }
+// Thông tin khuyến mại lưu cùng dòng: list_cost_price là giá nhập gốc, cost_price là giá đã chia theo khuyến mại.
+const rowPromo = (modal) => {
+    const active = promoFactor(modal.promo_buy_input, modal.promo_get_input) < 1
+    return {
+        list_cost_price: Number(modal.cost_price_input || 0),
+        promo_buy: active ? Number(modal.promo_buy_input) : null,
+        promo_get: active ? Number(modal.promo_get_input) : null,
+    }
+}
+
+const updateRowMoney = (row, key, event) => {
+    row[key] = parseMoneyInput(event.target.value)
+    // Sửa trực tiếp giá nhập trong bảng = giá cuối cùng, bỏ khuyến mại đã gắn với dòng.
+    if (key === 'cost_price') {
+        row.list_cost_price = row[key]
+        row.promo_buy = null
+        row.promo_get = null
+    }
+}
+
+// Không bật "Thêm nhiều": bấm Thêm là thêm dòng rồi đóng modal luôn (như Hoàn tất). Đang sửa dòng thì chỉ cập nhật.
+const addMultiple = ref(false)
+const handleAdd = async () => {
+    const wasEditing = editingEntryIndex.value !== null
+    const added = await addEntry()
+    if (!added || wasEditing || addMultiple.value) return
+    await complete()
+}
 
 const complete = async () => {
     if (entryModal.value.mode === 'imei') {
@@ -786,7 +889,7 @@ onBeforeUnmount(() => {
                                 autocomplete="off"
                                 placeholder=" "
                                 class="peer w-full rounded-lg border border-gray-300 px-2 pb-2 pt-2.5 pr-12 text-sm transition-all focus:border-blue-500 focus:outline-none focus:ring-0"
-                                @keydown.enter.prevent="addEntry"
+                                @keydown.enter.prevent="handleAdd"
                             />
                             <label
                                 for="stock-import-imei-input"
@@ -853,11 +956,11 @@ onBeforeUnmount(() => {
                         />
                         <FloatingInput
                             v-else
-                            :model-value="formatPrice(entryModal.item.cost_price)"
+                            :model-value="formatPrice(normalCostList)"
                             type="text"
                             inputmode="numeric"
                             :label="costPriceLabel(entryModal.item)"
-                            @update:model-value="entryModal.item.cost_price = parseMoneyInput($event)"
+                            @update:model-value="normalCostList = parseMoneyInput($event)"
                         />
                     </div>
 
@@ -880,6 +983,28 @@ onBeforeUnmount(() => {
                             :label="sellPriceLabel(entryModal.item)"
                             @update:model-value="entryModal.item.sell_price = parseMoneyInput($event)"
                         />
+                    </div>
+
+                    <!-- KHUYẾN MẠI MUA X TẶNG Y -->
+                    <div class="min-w-0 max-md:!basis-full" :class="entryModal.item?.type === 'imei_variant' ? 'md:!basis-[calc(33.333%-0.5rem)]' : ''">
+                        <div class="grid grid-cols-2 gap-2">
+                            <FloatingInput
+                                v-if="entryModal.mode !== 'normal'"
+                                v-model.number="entryModal.promo_buy_input"
+                                type="number"
+                                min="0"
+                                label="Khuyến mại: mua"
+                            />
+                            <FloatingInput v-else v-model.number="normalPromoBuy" type="number" min="0" label="Khuyến mại: mua" />
+                            <FloatingInput
+                                v-if="entryModal.mode !== 'normal'"
+                                v-model.number="entryModal.promo_get_input"
+                                type="number"
+                                min="0"
+                                label="Tặng"
+                            />
+                            <FloatingInput v-else v-model.number="normalPromoGet" type="number" min="0" label="Tặng" />
+                        </div>
                     </div>
 
                     <UnitInput v-if="!props.customerImport" stacked-label :class="entryModal.item?.type === 'imei_variant' ? 'md:!basis-[calc(33.333%-0.5rem)]' : ''"
@@ -925,6 +1050,10 @@ onBeforeUnmount(() => {
                         <input v-model="entryModal.item.has_vat" :disabled="entryModal.item.is_used" type="checkbox" class="h-4 w-4 rounded border-emerald-300 text-emerald-600 focus:ring-emerald-500" />
                         VAT
                     </label>
+                    <div v-if="promoPreview" class="max-w-full rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs">
+                        <span class="font-bold text-violet-800">Giá nhập sau KM: {{ formatPrice(promoPreview.cost) }} {{ $currency() }}</span>
+                        <span class="ml-1 text-violet-700">(mua {{ promoPreview.buy }} tặng {{ promoPreview.get }}; số lượng nhập tính cả hàng tặng)</span>
+                    </div>
                     <div v-if="entryModal.item.has_vat" class="max-w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs">
                         <span class="font-bold text-amber-800">Thuế dự kiến: {{ formatPrice(vatEstimate) }} {{ $currency() }}</span>
                         <span class="ml-1 text-amber-700">(giá bán chưa bao gồm thuế)</span>
@@ -938,12 +1067,16 @@ onBeforeUnmount(() => {
                         class="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none sm:min-w-[220px] sm:px-6"
                         :class="editingEntryIndex !== null ? 'bg-blue-600 hover:bg-blue-700' : 'bg-emerald-600 hover:bg-emerald-700'"
                         :disabled="imeiLookupLoading"
-                        @click="addEntry"
+                        @click="handleAdd"
                     >
                         <Check v-if="editingEntryIndex !== null" class="h-4 w-4 shrink-0" />
                         <Plus v-else class="h-4 w-4 shrink-0" />
-                        {{ editingEntryIndex !== null ? 'Cập nhật' : 'Thêm vào đơn' }}
+                        {{ editingEntryIndex !== null ? 'Cập nhật' : (addMultiple ? 'Thêm vào đơn' : 'Thêm') }}
                     </button>
+                    <label v-if="editingEntryIndex === null" class="inline-flex h-10 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                        <input v-model="addMultiple" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+                        Thêm nhiều
+                    </label>
                     <button
                         v-if="editingEntryIndex !== null"
                         type="button"

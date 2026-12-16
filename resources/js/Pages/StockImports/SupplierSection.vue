@@ -30,6 +30,7 @@ import CustomerIdCardScanner from '@/Components/CustomerIdCardScanner.vue'
 import api from '@/Services/api'
 import { toast } from 'vue-sonner'
 import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
+import SearchMatchLine from '@/Components/UI/SearchMatchLine.vue'
 
 
 /*
@@ -596,7 +597,7 @@ const handleCustomerOutsideClick = event => {
                                 <span
                                     v-if="supplier.phone"
                                 >
-                                    {{ supplier.phone }}
+                                    <SearchHighlight :text="supplier.phone" :keyword="keyword" />
                                 </span>
                                 <span
                                     v-if="Number(supplier.debt_balance) !== 0"
@@ -606,6 +607,7 @@ const handleCustomerOutsideClick = event => {
                                 </span>
 
                             </div>
+                            <SearchMatchLine :match="supplier.search_match" :keyword="keyword" :visible="['Tên', 'Mã', 'SĐT']" />
 
                         </button>
 
@@ -639,6 +641,7 @@ const handleCustomerOutsideClick = event => {
                             <span class="truncate text-sm font-semibold text-slate-900"><SearchHighlight :text="customer.full_name" :keyword="customerKeyword" /></span>
                             <span class="shrink-0 text-xs text-slate-500"><SearchHighlight :text="customer.phone || 'Chưa có SĐT'" :keyword="customerKeyword" /></span>
                             <span v-if="Number(customer.debt_balance) !== 0" class="shrink-0 text-xs font-bold text-rose-700">(Nợ {{ money(customer.debt_balance) }})</span>
+                            <SearchMatchLine class="min-w-0 flex-1" :match="customer.search_match" :keyword="customerKeyword" :visible="['Tên', 'SĐT']" />
                         </button>
                     </div>
                 </div>
