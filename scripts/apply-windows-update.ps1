@@ -17,6 +17,7 @@ $backupRoot = Join-Path $updateRoot "backups\$OperationId"
 $taskStopped = $false
 $updateMutex = $null
 $packageCleanupPath = $null
+$runtimeRoot = $null
 
 function Write-UpdateStatus([string] $State, [string] $Message, [int] $Percent) {
     $payload = [ordered]@{ state = $State; message = $Message; percent = $Percent; updated_at = (Get-Date).ToString('o') } | ConvertTo-Json
@@ -68,6 +69,29 @@ function Sync-Directory([string] $Source, [string] $Destination, [string[]] $Exc
     if ($ExcludeDirectories.Count -gt 0) { $arguments += @('/XD') + $ExcludeDirectories }
     & robocopy.exe @arguments | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Không đồng bộ được thư mục runtime: $Source (mã robocopy $LASTEXITCODE)." }
+}
+
+function Test-LocalPort([int] $Port) {
+    $client = [Net.Sockets.TcpClient]::new()
+    try {
+        $pending = $client.BeginConnect('127.0.0.1', $Port, $null, $null)
+        $waitHandle = $pending.AsyncWaitHandle
+        if (-not $waitHandle.WaitOne(1000)) { return $false }
+        $client.EndConnect($pending)
+        return $true
+    } catch { return $false }
+    finally {
+        if ($waitHandle) { $waitHandle.Dispose() }
+        $client.Dispose()
+    }
+}
+
+function Wait-WebPort([int] $Port, [int] $Seconds = 45) {
+    for ($second = 0; $second -lt $Seconds; $second++) {
+        if (Test-LocalPort $Port) { return $true }
+        Start-Sleep -Seconds 1
+    }
+    return $false
 }
 
 try {
@@ -194,10 +218,17 @@ try {
 
     Write-UpdateStatus 'running' 'Đang khởi động lại web...' 90
     Start-ScheduledTask -TaskName $webTaskName
+    if (-not (Wait-WebPort ([int] $runtime.port))) { throw "Tác vụ web đã được gọi nhưng cổng $($runtime.port) không mở sau 45 giây. Xem storage\logs\web-service.log và frankenphp-error.log." }
     $taskStopped = $false
     Write-UpdateStatus 'success' 'Cập nhật thành công. Dữ liệu cửa hàng và cấu hình máy chủ được giữ nguyên.' 100
 } catch {
     $message = $_.Exception.Message
+    if ($taskStopped) {
+        Stop-ScheduledTask -TaskName $webTaskName -ErrorAction SilentlyContinue
+        if ($runtimeRoot) { Get-CimInstance Win32_Process -Filter "Name = 'frankenphp.exe'" -ErrorAction SilentlyContinue | Where-Object {
+            $_.ExecutablePath -and $_.ExecutablePath.StartsWith($runtimeRoot, [StringComparison]::OrdinalIgnoreCase)
+        } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }
+    }
     try {
         if (Test-Path -LiteralPath $backupRoot) {
             foreach ($folder in @('app', 'bootstrap', 'config', 'database', 'lang', 'public', 'routes', 'vendor')) {
@@ -228,7 +259,13 @@ try {
             if ($php) { Push-Location $projectRoot; try { & $php artisan optimize:clear | Out-Null } finally { Pop-Location } }
         }
     } catch { $message += ' Khôi phục mã dự phòng gặp lỗi: ' + $_.Exception.Message }
-    if ($taskStopped) { try { Start-ScheduledTask -TaskName $webTaskName } catch { $message += ' Không khởi động lại được tác vụ web.' } }
+    if ($taskStopped) {
+        try {
+            Start-ScheduledTask -TaskName $webTaskName
+            $port = if (Test-Path -LiteralPath $runtimeState) { [int] (Get-Content -LiteralPath $runtimeState -Raw | ConvertFrom-Json).port } else { 0 }
+            if ($port -gt 0 -and -not (Wait-WebPort $port)) { $message += " Web cũ cũng chưa mở cổng $port sau khi khôi phục." }
+        } catch { $message += ' Không khởi động lại được tác vụ web sau khôi phục.' }
+    }
     try { Write-UpdateStatus 'failed' $message 100 } catch { }
 } finally {
     if (Test-Path -LiteralPath $stageRoot) { Remove-Item -LiteralPath $stageRoot -Recurse -Force -ErrorAction SilentlyContinue }

@@ -182,6 +182,49 @@ if ! (cd "$APP_DIR" && runuser -u "$WEB_USER" -- "$PHP_BIN" artisan migrate --fo
 fi
 
 chown -R "$WEB_USER":"$WEB_USER" "$APP_DIR/storage" "$APP_DIR/bootstrap/cache" "$APP_DIR/public/build" 2>/dev/null || true
-for service in $(systemctl list-units --type=service --no-legend 'php*-fpm.service' 2>/dev/null | awk '{print $1}'); do systemctl reload "$service" 2>/dev/null || true; done
 install -o root -g root -m 0755 "$APP_DIR/scripts/apply-web-update.sh" /usr/local/sbin/qlbh-web-update
+if command -v nginx >/dev/null 2>&1 && systemctl list-unit-files nginx.service >/dev/null 2>&1; then
+    if ! nginx -t; then
+        write_status failed 'Mã đã cập nhật nhưng cấu hình Nginx không hợp lệ. Web chưa thể khởi động; kiểm tra sudo nginx -t và sudo journalctl -u nginx.' 100
+        exit 8
+    fi
+    if ! systemctl enable nginx; then
+        write_status failed 'Mã đã cập nhật nhưng không bật được Nginx khởi động cùng hệ thống. Kiểm tra sudo systemctl status nginx.' 100
+        exit 8
+    fi
+    mapfile -t PHP_FPM_SERVICES < <(nginx -T 2>/dev/null | grep -oE '/run/php/php[0-9]+\.[0-9]+-fpm\.sock' | sort -u | sed -E 's#^/run/php/(php[0-9]+\.[0-9]+)-fpm\.sock$#\1-fpm.service#')
+    for service in "${PHP_FPM_SERVICES[@]}"; do
+        if systemctl is-active --quiet "$service"; then
+            if ! systemctl reload "$service" && ! systemctl restart "$service"; then
+                write_status failed "Mã đã cập nhật nhưng không khởi động lại được $service. Kiểm tra sudo systemctl status $service và journalctl -u $service." 100
+                exit 8
+            fi
+        elif ! systemctl enable --now "$service"; then
+            write_status failed "Mã đã cập nhật nhưng PHP-FPM $service không khởi động được. Kiểm tra sudo systemctl status $service và journalctl -u $service." 100
+            exit 8
+        fi
+    done
+    if ! systemctl is-active --quiet nginx && ! systemctl start nginx; then
+        write_status failed 'Mã đã cập nhật nhưng Nginx không khởi động được. Kiểm tra sudo systemctl status nginx và sudo journalctl -u nginx.' 100
+        exit 8
+    fi
+    mapfile -t NGINX_PORTS < <(nginx -T 2>/dev/null | awk '$1 == "listen" { endpoint=$2; sub(/;.*/, "", endpoint); if (endpoint ~ /:[0-9]+$/) sub(/^.*:/, "", endpoint); if (endpoint ~ /^[0-9]+$/) print endpoint }' | sort -un)
+    LISTENING=0
+    for port in "${NGINX_PORTS[@]}"; do
+        if ss -ltnH "sport = :$port" 2>/dev/null | grep -q .; then LISTENING=1; break; fi
+    done
+    if [[ $LISTENING -eq 0 ]]; then
+        if ! systemctl restart nginx; then
+            write_status failed 'Mã đã cập nhật nhưng Nginx không khởi động lại được. Kiểm tra sudo systemctl status nginx và sudo journalctl -u nginx.' 100
+            exit 8
+        fi
+        for port in "${NGINX_PORTS[@]}"; do
+            if ss -ltnH "sport = :$port" 2>/dev/null | grep -q .; then LISTENING=1; break; fi
+        done
+    fi
+    if [[ $LISTENING -eq 0 ]]; then
+        write_status failed 'Mã đã cập nhật nhưng Nginx chưa lắng nghe cổng web. Kiểm tra sudo systemctl status nginx và sudo journalctl -u nginx.' 100
+        exit 8
+    fi
+fi
 write_status success 'Cập nhật thành công. .env, database và storage được giữ nguyên.' 100
