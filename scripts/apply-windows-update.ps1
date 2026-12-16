@@ -11,11 +11,12 @@ $updateRoot = Join-Path $projectRoot 'storage\app\software-updates'
 $jobsRoot = Join-Path $updateRoot 'jobs'
 $statusPath = Join-Path $jobsRoot "$OperationId.json"
 $runtimeState = 'C:\ProgramData\QLBH\frankenphp\runtime.json'
-$taskName = 'QLBH FrankenPHP'
+$webTaskName = 'QLBH FrankenPHP'
 $stageRoot = Join-Path $updateRoot "stage-$OperationId"
 $backupRoot = Join-Path $updateRoot "backups\$OperationId"
 $taskStopped = $false
 $updateMutex = $null
+$packageCleanupPath = $null
 
 function Write-UpdateStatus([string] $State, [string] $Message, [int] $Percent) {
     $payload = [ordered]@{ state = $State; message = $Message; percent = $Percent; updated_at = (Get-Date).ToString('o') } | ConvertTo-Json
@@ -37,7 +38,27 @@ function Assert-SafeZip([string] $ZipPath, [string] $Destination) {
             $target = [IO.Path]::GetFullPath((Join-Path $Destination $name))
             if (-not $target.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { throw "Gói ZIP thoát khỏi thư mục giải nén: $($entry.FullName)" }
         }
-        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $Destination, $true)
+
+        # Stage is freshly created, so files must not overwrite one another.
+        # Extract entry streams directly to avoid framework overload differences
+        # where a Boolean is interpreted as the ZIP filename Encoding argument.
+        foreach ($entry in $archive.Entries) {
+            $name = $entry.FullName.Replace('/', '\')
+            $target = [IO.Path]::GetFullPath((Join-Path $Destination $name))
+            if ([string]::IsNullOrEmpty($entry.Name)) {
+                New-Item -ItemType Directory -Force -Path $target | Out-Null
+                continue
+            }
+
+            $parent = Split-Path -Parent $target
+            New-Item -ItemType Directory -Force -Path $parent | Out-Null
+            $inputStream = $entry.Open()
+            try {
+                $outputStream = [IO.File]::Open($target, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+                try { $inputStream.CopyTo($outputStream) }
+                finally { $outputStream.Dispose() }
+            } finally { $inputStream.Dispose() }
+        }
     } finally { $archive.Dispose() }
 }
 
@@ -56,10 +77,18 @@ try {
     if (-not $packageFullPath.StartsWith($packagePrefix, [StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetExtension($packageFullPath) -ne '.zip') {
         throw 'Gói Windows phải là ZIP đã tải lên mục cập nhật.'
     }
+    $packageCleanupPath = $packageFullPath
     $identity = [Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()
     if (-not $identity.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Tác vụ cập nhật Windows cần chạy với quyền Administrator.' }
     $updateMutex = [Threading.Mutex]::new($false, 'Global\QLBH-WebUpdate')
     if (-not $updateMutex.WaitOne(0)) { throw 'Đã có một tác vụ cập nhật Windows khác đang chạy.' }
+    Get-ChildItem -LiteralPath $updateRoot -Directory -Filter 'stage-*' -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -ne $stageRoot } |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    $packagesRoot = Join-Path $updateRoot 'packages'
+    Get-ChildItem -LiteralPath $packagesRoot -File -Filter '*.zip' -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -ne $packageCleanupPath -and $_.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddDays(-1) } |
+        Remove-Item -Force -ErrorAction SilentlyContinue
     if (-not (Test-Path -LiteralPath $runtimeState)) { throw 'Không tìm thấy cấu hình FrankenPHP; hãy chạy QLBH Manager kiểm tra máy chủ trước.' }
     $runtime = Get-Content -LiteralPath $runtimeState -Raw | ConvertFrom-Json
     if (-not (Test-Path -LiteralPath $runtime.php_cli)) { throw 'Không tìm thấy PHP CLI của FrankenPHP.' }
@@ -70,12 +99,27 @@ try {
     Assert-SafeZip $packageFullPath $stageRoot
     $sourceRoot = Get-ChildItem -LiteralPath $stageRoot -Directory -Recurse | Where-Object { Test-Path (Join-Path $_.FullName 'artisan') } | Select-Object -First 1
     if ($sourceRoot) { $sourceRoot = $sourceRoot.FullName } else { $sourceRoot = $stageRoot }
-    foreach ($required in @('artisan', 'composer.json', 'vendor\autoload.php', 'public\build\manifest.json', 'app', 'routes')) {
+    foreach ($required in @('artisan', 'composer.json', 'composer.lock', 'public\build\manifest.json', 'app', 'routes')) {
         if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot $required))) { throw "Gói cập nhật thiếu thành phần cần thiết: $required" }
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot 'vendor\autoload.php'))) {
+        $installedVendor = Join-Path $projectRoot 'vendor\autoload.php'
+        if (-not (Test-Path -LiteralPath $installedVendor)) {
+            throw 'Gói thiếu vendor\autoload.php và máy này chưa có thư viện Composer hiện tại. Hãy tải gói runtime Windows đầy đủ có kèm vendor/.'
+        }
+        $installedLockPath = Join-Path $projectRoot 'composer.lock'
+        if (-not (Test-Path -LiteralPath $installedLockPath)) {
+            throw 'Gói thiếu vendor\autoload.php và máy này không có composer.lock để xác nhận có thể dùng lại thư viện hiện tại. Hãy tải gói Windows đầy đủ có kèm vendor/.'
+        }
+        $packageLockHash = (Get-FileHash -LiteralPath (Join-Path $sourceRoot 'composer.lock') -Algorithm SHA256).Hash
+        $installedLockHash = (Get-FileHash -LiteralPath $installedLockPath -Algorithm SHA256).Hash
+        if ($packageLockHash -ne $installedLockHash) {
+            throw 'Gói cập nhật không có vendor\autoload.php và composer.lock khác bản đang cài. Hãy tải gói Windows đầy đủ có kèm vendor/.'
+        }
     }
 
     Write-UpdateStatus 'running' 'Đang dừng web để thay mã...' 25
-    Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    Stop-ScheduledTask -TaskName $webTaskName -ErrorAction SilentlyContinue
     $taskStopped = $true
     $runtimeRoot = Split-Path (Split-Path $runtime.runtime -Parent) -Parent
     Get-CimInstance Win32_Process -Filter "Name = 'frankenphp.exe'" -ErrorAction SilentlyContinue | Where-Object {
@@ -149,7 +193,7 @@ try {
     } finally { Pop-Location }
 
     Write-UpdateStatus 'running' 'Đang khởi động lại web...' 90
-    Start-ScheduledTask -TaskName $taskName
+    Start-ScheduledTask -TaskName $webTaskName
     $taskStopped = $false
     Write-UpdateStatus 'success' 'Cập nhật thành công. Dữ liệu cửa hàng và cấu hình máy chủ được giữ nguyên.' 100
 } catch {
@@ -184,10 +228,11 @@ try {
             if ($php) { Push-Location $projectRoot; try { & $php artisan optimize:clear | Out-Null } finally { Pop-Location } }
         }
     } catch { $message += ' Khôi phục mã dự phòng gặp lỗi: ' + $_.Exception.Message }
-    if ($taskStopped) { try { Start-ScheduledTask -TaskName $taskName } catch { $message += ' Không khởi động lại được tác vụ web.' } }
+    if ($taskStopped) { try { Start-ScheduledTask -TaskName $webTaskName } catch { $message += ' Không khởi động lại được tác vụ web.' } }
     try { Write-UpdateStatus 'failed' $message 100 } catch { }
 } finally {
     if (Test-Path -LiteralPath $stageRoot) { Remove-Item -LiteralPath $stageRoot -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($packageCleanupPath -and (Test-Path -LiteralPath $packageCleanupPath)) { Remove-Item -LiteralPath $packageCleanupPath -Force -ErrorAction SilentlyContinue }
     if ($TaskName) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue }
     if ($updateMutex) { try { $updateMutex.ReleaseMutex() } catch { }; $updateMutex.Dispose() }
 }

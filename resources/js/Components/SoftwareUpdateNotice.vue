@@ -7,17 +7,20 @@ const page = usePage()
 const release = ref(null)
 const dismissed = ref(false)
 let timer = null
+let checking = false
 
-const check = async () => {
-    const permissions = page.props.auth?.permissions || []
-    if (!permissions.includes('settings.edit')) return
+const check = async (refresh = false) => {
+    if (!(page.props.auth?.permissions || []).includes('settings.edit')) return
+    if (checking) return
+    checking = true
     try {
-        const response = await window.axios.get(route('settings.software-update.status'))
+        const response = await window.axios.get(route('settings.software-update.status'), { params: refresh ? { refresh: 1 } : {} })
         release.value = response.data?.has_update === true ? response.data.latest : null
         dismissed.value = release.value
             ? localStorage.getItem(`qlbh-update-dismissed-${release.value.tag}`) === '1'
             : false
     } catch (_) { /* Keep background release checks quiet when GitHub is unreachable. */ }
+    finally { checking = false }
 }
 
 const dismiss = () => {
@@ -26,8 +29,8 @@ const dismiss = () => {
 }
 
 onMounted(() => {
-    check()
-    timer = setInterval(check, 6 * 60 * 60 * 1000)
+    check(true)
+    timer = setInterval(() => check(true), 30 * 60 * 1000)
 })
 onBeforeUnmount(() => clearInterval(timer))
 </script>

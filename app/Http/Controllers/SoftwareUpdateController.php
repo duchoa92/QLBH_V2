@@ -51,8 +51,8 @@ class SoftwareUpdateController extends Controller
                     throw new \RuntimeException('GitHub chưa trả về tag phiên bản hợp lệ.');
                 }
 
-                $ubuntuAsset = collect($json['assets'] ?? [])->first(fn (array $asset) => str_contains(strtolower((string) ($asset['name'] ?? '')), 'ubuntu-server.tar.gz'));
-                $windowsAsset = collect($json['assets'] ?? [])->first(fn (array $asset) => str_contains(strtolower((string) ($asset['name'] ?? '')), 'windows-update.zip'));
+                $ubuntuAsset = $this->releaseAsset($json, 'ubuntu');
+                $windowsAsset = $this->releaseAsset($json, 'windows');
                 $tagCommit = null;
                 $tagPath = rawurlencode((string) $json['tag_name']);
                 $tagResponse = $this->githubRequest("https://api.github.com/repos/{$parsed['owner']}/{$parsed['repo']}/git/ref/tags/{$tagPath}");
@@ -192,10 +192,10 @@ class SoftwareUpdateController extends Controller
             $latest = $this->githubRequest("https://api.github.com/repos/{$parsed['owner']}/{$parsed['repo']}/releases/latest");
             $latest->throw();
             $release = $latest->json();
-            $assetName = $platform === 'windows' ? 'windows-update.zip' : 'ubuntu-server.tar.gz';
-            $asset = collect($release['assets'] ?? [])->first(fn (array $item) => str_contains(strtolower((string) ($item['name'] ?? '')), $assetName));
+            $asset = $this->releaseAsset($release, $platform);
             if (! $asset || blank($asset['url'] ?? null)) {
-                return response()->json(['message' => "Release mới nhất chưa có gói cập nhật {$platform}."], 422);
+                $expected = $platform === 'windows' ? 'QLBH-Windows-Update.zip' : 'QLBH-Ubuntu-Server.tar.gz';
+                return response()->json(['message' => "Release mới nhất chưa có gói runtime {$platform}. Hãy đính kèm asset {$expected} vào GitHub Release hoặc tải gói runtime lên ở mục Cập nhật từ file."], 422);
             }
             if ((int) ($asset['size'] ?? 0) > 512 * 1024 * 1024) {
                 return response()->json(['message' => 'Gói phát hành vượt quá giới hạn cập nhật web 512 MB.'], 422);
@@ -361,5 +361,28 @@ class SoftwareUpdateController extends Controller
         $token = $this->storedToken();
         if ($token !== '') $request = $request->withToken($token);
         return $request->get($url);
+    }
+
+    /** Tìm đúng gói runtime theo nền tảng, kể cả tên có tiền tố/chữ hoa khác nhau. */
+    private function releaseAsset(array $release, string $platform): ?array
+    {
+        $assets = collect($release['assets'] ?? [])->filter(fn ($asset) => is_array($asset));
+        if ($platform === 'windows') {
+            return $assets->first(fn (array $asset) => preg_match('/windows[-_ ]update\.zip$/i', (string) ($asset['name'] ?? '')) === 1)
+                ?? $assets->first(function (array $asset): bool {
+                    $name = strtolower((string) ($asset['name'] ?? ''));
+                    return str_contains($name, 'windows')
+                        && preg_match('/\.zip$/i', $name) === 1
+                        && ! preg_match('/setup|installer|source|源码/i', $name);
+                });
+        }
+
+        return $assets->first(fn (array $asset) => preg_match('/ubuntu[-_ ]server\.(tar\.gz|tgz|zip)$/i', (string) ($asset['name'] ?? '')) === 1)
+            ?? $assets->first(function (array $asset): bool {
+                $name = strtolower((string) ($asset['name'] ?? ''));
+                return preg_match('/(ubuntu|linux)/i', $name) === 1
+                    && preg_match('/\.(tar\.gz|tgz|zip)$/i', $name) === 1
+                    && ! preg_match('/source|源码/i', $name);
+            });
     }
 }

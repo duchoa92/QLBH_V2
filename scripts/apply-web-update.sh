@@ -22,9 +22,18 @@ STATUS_FILE="$JOBS_DIR/$OPERATION_ID.json"
 STAGE="$(mktemp -d /tmp/qlbh-web-update.XXXXXX)"
 BACKUP="/var/backups/qlbh-web-updates/$OPERATION_ID.tar.gz"
 LOCK=/run/lock/qlbh-web-update.lock
+cleanup() {
+    rm -rf -- "$STAGE"
+    rm -f -- "$PACKAGE_PATH"
+}
+trap cleanup EXIT
+
 mkdir -p "$(dirname "$LOCK")"
 exec 9>"$LOCK"
 flock -n 9 || { echo 'Đã có một tác vụ cập nhật khác đang chạy.' >&2; exit 3; }
+# Remove leftovers from an updater process interrupted before its EXIT trap ran.
+find /tmp -maxdepth 1 -type d \( -name 'qlbh-web-update.*' -o -name 'qlbh-web-restore.*' \) ! -path "$STAGE" -exec rm -rf -- {} +
+find "$PACKAGES_DIR" -maxdepth 1 -type f \( -name '*.zip' -o -name '*.tar.gz' \) -mmin +1440 -delete
 
 write_status() {
     local state="$1" message="$2" percent="$3"
@@ -42,8 +51,6 @@ PY
     chown "$WEB_USER":"$WEB_USER" "$STATUS_FILE"
 }
 
-cleanup() { rm -rf -- "$STAGE"; }
-trap cleanup EXIT
 write_status running 'Đang kiểm tra gói cập nhật...' 10
 
 python3 - "$PACKAGE_PATH" "$STAGE" <<'PY'
@@ -90,9 +97,23 @@ while [[ ! -f $SOURCE/artisan ]]; do
     [[ -n $NEXT ]] || { write_status failed 'Gói không có artisan ở thư mục gốc.' 100; exit 4; }
     SOURCE="$NEXT"
 done
-for required in app bootstrap config database lang routes resources/views vendor/autoload.php composer.json public/build/manifest.json scripts/apply-web-update.sh; do
+for required in app bootstrap config database lang routes resources/views composer.json composer.lock public/build/manifest.json scripts/apply-web-update.sh; do
     [[ -e $SOURCE/$required ]] || { write_status failed "Gói thiếu thành phần: $required" 100; exit 4; }
 done
+
+# Reuse the installed Composer dependencies only when the package lockfile is
+# identical. This allows small app-only update ZIPs without risking a broken
+# runtime when dependencies changed.
+if [[ ! -f $SOURCE/vendor/autoload.php ]]; then
+    if [[ ! -f $APP_DIR/vendor/autoload.php ]]; then
+        write_status failed 'Gói thiếu vendor/autoload.php và server chưa có vendor hiện tại để dùng lại. Hãy tải gói runtime QLBH-Ubuntu-Server.tar.gz đầy đủ.' 100
+        exit 4
+    fi
+    if ! cmp -s -- "$SOURCE/composer.lock" "$APP_DIR/composer.lock"; then
+        write_status failed 'Gói không có vendor/autoload.php và composer.lock khác phiên bản server. Hãy tải gói runtime Ubuntu đầy đủ có kèm vendor/.' 100
+        exit 4
+    fi
+fi
 
 write_status running 'Đang sao lưu mã hiện tại...' 25
 BACKUP_PATHS=()

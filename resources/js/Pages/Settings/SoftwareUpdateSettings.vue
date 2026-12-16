@@ -10,11 +10,14 @@ const state = ref(null)
 const showGithubConfig = ref(false)
 const applying = ref(false)
 const packageFile = ref(null)
+const packageInput = ref(null)
 const job = ref(null)
 let jobTimer = null
+let checkTimer = null
 const config = ref({ repository: '', branch: '', token: '', clear_token: false })
 
 const check = async (refresh = false) => {
+    if (loading.value) return
     loading.value = true
     notice.value = ''
     try {
@@ -118,8 +121,15 @@ const applyUploadedPackage = () => {
 }
 
 const selectPackage = event => { packageFile.value = event.target.files?.[0] || null }
-onMounted(() => check())
-onBeforeUnmount(() => clearInterval(jobTimer))
+const choosePackage = () => packageInput.value?.click()
+onMounted(() => {
+    check(true)
+    checkTimer = setInterval(() => check(true), 30 * 60 * 1000)
+})
+onBeforeUnmount(() => {
+    clearInterval(jobTimer)
+    clearInterval(checkTimer)
+})
 </script>
 
 <template>
@@ -141,10 +151,12 @@ onBeforeUnmount(() => clearInterval(jobTimer))
                 <p class="mt-1 text-xs leading-5 text-amber-800">Phát hành {{ publishedAt(state.latest?.published_at) }}. Tải đúng gói {{ state.platform === 'windows' ? 'Windows' : 'Ubuntu / Linux' }} để cập nhật, giữ nguyên dữ liệu cửa hàng.</p>
                 <div class="mt-3 flex flex-wrap gap-2">
                     <button v-if="(state.platform === 'windows' && state.latest?.windows_asset_api_url) || (state.platform !== 'windows' && state.latest?.ubuntu_asset_api_url)" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 px-3 py-2 text-xs font-bold text-white hover:bg-amber-800 disabled:opacity-60" :disabled="applying" @click="applyLatest"><Download :size="14" />{{ applying ? 'Đang cập nhật…' : 'Tải và cập nhật ngay' }}</button>
+                    <button v-else type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 px-3 py-2 text-xs font-bold text-white hover:bg-amber-800" @click="choosePackage"><Upload :size="14" />Chọn gói cập nhật</button>
                     <a v-if="state.platform === 'windows' && state.latest?.windows_download_url" :href="state.latest.windows_download_url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 px-3 py-2 text-xs font-bold text-white hover:bg-amber-800"><Download :size="14" />Tải gói cập nhật Windows (.zip)</a>
                     <a v-else-if="state.platform !== 'windows' && state.latest?.ubuntu_download_url" :href="state.latest.ubuntu_download_url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 px-3 py-2 text-xs font-bold text-white hover:bg-amber-800"><Download :size="14" />Tải gói Ubuntu (.tar.gz)</a>
                     <a :href="state.latest?.url" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"><ExternalLink :size="14" />Xem ghi chú phát hành</a>
                 </div>
+                <p v-if="(state.platform === 'windows' && !state.latest?.windows_asset_api_url) || (state.platform !== 'windows' && !state.latest?.ubuntu_asset_api_url)" class="mt-3 rounded-lg border border-amber-200 bg-white/80 p-2.5 text-xs leading-5 text-amber-900">GitHub Release chưa có gói runtime dành cho {{ state.platform === 'windows' ? 'Windows' : 'Ubuntu / Linux' }}, nên chưa thể cập nhật tự động. Hãy chọn đúng gói ở mục “Cập nhật từ file” hoặc đính kèm gói runtime vào Release.</p>
             </div>
             <p v-else-if="state?.has_update === false" class="mt-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800"><ShieldCheck :size="16" />QLBH đang ở phiên bản mới nhất ({{ state.latest?.tag }}).</p>
             <p v-else-if="state?.has_update === null && state?.configured" class="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-600">Chưa thể so sánh phiên bản hiện tại. Hãy cài từ gói phát hành có file release.json chứa số phiên bản.</p>
@@ -158,7 +170,7 @@ onBeforeUnmount(() => clearInterval(jobTimer))
                 <p class="mt-1 text-xs leading-5 text-slate-500">{{ state?.platform === 'windows' ? 'Chọn gói runtime Windows .zip.' : 'Chọn gói runtime Ubuntu .tar.gz hoặc .zip.' }} Web sẽ kiểm tra cấu trúc gói, giữ dữ liệu cửa hàng và tự cập nhật.</p>
             </div>
             <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <input type="file" :accept="state?.platform === 'windows' ? '.zip,application/zip' : '.zip,.tar.gz,.tgz,application/zip,application/gzip'" class="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-xs file:font-semibold" :disabled="applying" @change="selectPackage" />
+                <input ref="packageInput" type="file" :accept="state?.platform === 'windows' ? '.zip,application/zip' : '.zip,.tar.gz,.tgz,application/zip,application/gzip'" class="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-xs file:font-semibold" :disabled="applying" @change="selectPackage" />
                 <ActionButton :disabled="!packageFile || applying" @click="applyUploadedPackage"><Upload :size="15" />{{ applying ? 'Đang xử lý…' : 'Tải lên và cập nhật' }}</ActionButton>
             </div>
             <p v-if="packageFile" class="text-[11px] text-slate-500">{{ packageFile.name }} · {{ (packageFile.size / 1024 / 1024).toFixed(1) }} MB</p>
