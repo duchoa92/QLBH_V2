@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use App\Models\CustomerFaceProfile;
+use App\Support\CustomerVisitIdentity;
 use App\Models\CustomerFaceSample;
 use App\Models\GiftRedemption;
 use App\Models\PortalAccessLog;
@@ -182,6 +183,7 @@ class PortalAdminController extends Controller
 
             $descriptors = (array) $registration->descriptors;
             if ($descriptors !== [] && $registration->engine) {
+                CustomerVisitIdentity::clearRecognizedVisits($customer->id);
                 CustomerFaceProfile::query()->where('customer_id', $customer->id)->where('engine', $registration->engine)->delete();
                 foreach ($descriptors as $descriptor) {
                     CustomerFaceProfile::query()->create([

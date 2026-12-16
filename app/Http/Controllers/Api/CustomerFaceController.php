@@ -11,6 +11,7 @@ use App\Models\CustomerFaceSample;
 use App\Support\DoorCameraAccess;
 use App\Support\FaceMatcher;
 use App\Support\FaceTuning;
+use App\Support\CustomerVisitIdentity;
 use App\Services\FaceImageStorage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -125,6 +126,9 @@ class CustomerFaceController extends Controller
 
             DB::transaction(function () use ($descriptors, $newPaths, $customer, $request, $engine): void {
                 // Đăng ký lại chỉ thay bộ vector SFace/OpenVINO đang dùng trong dịch vụ mới.
+                // Các lượt khớp tự động không lưu vector, nên không thể xác minh
+                // chúng với bộ mẫu mới; bỏ tên cũ để tránh giữ kết quả nhận nhầm.
+                CustomerVisitIdentity::clearRecognizedVisits($customer->id);
                 CustomerFaceProfile::query()->where('customer_id', $customer->id)->where('engine', $engine)->delete();
                 CustomerFaceSample::query()->where('customer_id', $customer->id)->delete();
 
@@ -318,6 +322,7 @@ class CustomerFaceController extends Controller
     {
         $paths = CustomerFaceSample::query()->where('customer_id', $customer->id)->pluck('image_path')->all();
         DB::transaction(function () use ($customer): void {
+            CustomerVisitIdentity::clearRecognizedVisits($customer->id);
             CustomerFaceProfile::query()->where('customer_id', $customer->id)->delete();
             CustomerFaceSample::query()->where('customer_id', $customer->id)->delete();
         });
