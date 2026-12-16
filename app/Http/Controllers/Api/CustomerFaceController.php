@@ -128,7 +128,7 @@ class CustomerFaceController extends Controller
                 // Đăng ký lại chỉ thay bộ vector SFace/OpenVINO đang dùng trong dịch vụ mới.
                 // Các lượt khớp tự động không lưu vector, nên không thể xác minh
                 // chúng với bộ mẫu mới; bỏ tên cũ để tránh giữ kết quả nhận nhầm.
-                CustomerVisitIdentity::clearRecognizedVisits($customer->id);
+                CustomerVisitIdentity::clearCustomerVisits($customer->id);
                 CustomerFaceProfile::query()->where('customer_id', $customer->id)->where('engine', $engine)->delete();
                 CustomerFaceSample::query()->where('customer_id', $customer->id)->delete();
 
@@ -322,7 +322,7 @@ class CustomerFaceController extends Controller
     {
         $paths = CustomerFaceSample::query()->where('customer_id', $customer->id)->pluck('image_path')->all();
         DB::transaction(function () use ($customer): void {
-            CustomerVisitIdentity::clearRecognizedVisits($customer->id);
+            CustomerVisitIdentity::clearCustomerVisits($customer->id);
             CustomerFaceProfile::query()->where('customer_id', $customer->id)->delete();
             CustomerFaceSample::query()->where('customer_id', $customer->id)->delete();
         });

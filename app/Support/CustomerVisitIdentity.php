@@ -10,15 +10,14 @@ use App\Models\CustomerVisit;
 final class CustomerVisitIdentity
 {
     /**
-     * Face-recognized visits do not retain their descriptor, so they cannot be
-     * safely reassigned after an enrollment is replaced or withdrawn. Clear
-     * only automatic matches; staff-linked unknown visits are separate facts.
+     * Visit records do not retain a descriptor after they have been named, so
+     * they cannot be verified after the customer's face data changes. Clear
+     * every association, including staff assignments that may have been wrong.
      */
-    public static function clearRecognizedVisits(int $customerId): int
+    public static function clearCustomerVisits(int $customerId): int
     {
         return CustomerVisit::query()
             ->where('customer_id', $customerId)
-            ->where('recognized', true)
             ->update(['customer_id' => null, 'recognized' => false]);
     }
 }

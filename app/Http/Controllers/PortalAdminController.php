@@ -183,7 +183,7 @@ class PortalAdminController extends Controller
 
             $descriptors = (array) $registration->descriptors;
             if ($descriptors !== [] && $registration->engine) {
-                CustomerVisitIdentity::clearRecognizedVisits($customer->id);
+                CustomerVisitIdentity::clearCustomerVisits($customer->id);
                 CustomerFaceProfile::query()->where('customer_id', $customer->id)->where('engine', $registration->engine)->delete();
                 foreach ($descriptors as $descriptor) {
                     CustomerFaceProfile::query()->create([
