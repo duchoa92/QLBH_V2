@@ -26,6 +26,12 @@ import {
     Check,
     X,
     QrCode,
+    ChevronDown,
+    Smartphone,
+    Layers,
+    ShieldCheck,
+    Gift,
+    FileText,
 } from 'lucide-vue-next'
 
 /* PROPS / EMITS */
@@ -52,6 +58,16 @@ let imeiLookupRequest = 0
 // Toggle mở rộng phần thông tin thiết bị và bảo hành nhà cung cấp.
 const editingEntryIndex = ref(null)
 
+// "Thông tin thêm" (mọi loại sản phẩm): gom Khuyến mại/Tặng và QR/ghi chú, bấm để mở.
+const showMoreInfo = ref(false)
+const showInfoField = computed(() => entryModal.value.mode === 'imei' || props.customerImport)
+const moreInfoFilled = computed(() => {
+    const modal = entryModal.value
+    const promoBuy = modal.mode === 'normal' ? normalPromoBuy.value : modal.promo_buy_input
+    const promoGet = modal.mode === 'normal' ? normalPromoGet.value : modal.promo_get_input
+    return Boolean((showInfoField.value && String(modal.info_text_input || '').trim()) || Number(promoBuy) > 0 || Number(promoGet) > 0)
+})
+
 /* MODAL STATE */
 const entryModal = ref({
     mode: null,
@@ -76,13 +92,13 @@ const entryModal = ref({
 const entryError = ref('')
 const warrantyUnitOptions = WARRANTY_UNIT_OPTIONS_PLURAL
 
-// Camera quét IMEI dùng chung BarcodeCameraButton: có ô "Quét nhiều sản phẩm" (bật = tự thêm từng mã, camera vẫn mở; tắt = quét 1 lần, chỉ điền vào ô IMEI rồi đóng camera).
+// Camera quét IMEI dùng chung BarcodeCameraButton: có ô "Quét liên tiếp" (bật = tự thêm từng mã, camera vẫn mở; tắt = quét 1 lần, chỉ điền vào ô IMEI rồi đóng camera).
 // Mỗi mã quét được (hoặc chọn từ danh sách nhiều mã trên khung quét) được thêm lần lượt, không chồng lệnh.
 const handleImeiScanned = (code, options = {}) => {
     const value = String(code || '').trim()
     if (!value) return
 
-    // Quét 1 lần (không chọn "Quét nhiều"): chỉ điền vào ô IMEI, không tự thêm vào danh sách.
+    // Quét 1 lần (không chọn "Quét liên tiếp"): chỉ điền vào ô IMEI, không tự thêm vào danh sách.
     if (!options.multi) {
         const modal = entryModal.value
         if (modal.mode !== 'imei') return
@@ -118,19 +134,52 @@ const handleImeiScanned = (code, options = {}) => {
 /* HELPERS */
 const formatPrice = formatNumber
 
-// Khuyến mại mua X tặng Y -> chia đều giá nhập cho cả hàng mua và hàng tặng.
-const promoFactor = (buy, get) => {
-    const b = Number(buy || 0)
-    const g = Number(get || 0)
-    return b > 0 && g > 0 ? b / (b + g) : 1
+// Khuyến mại mua X tặng Y: cứ mua X thì được tặng thêm Y, số lượng nhập ĐÃ GỒM hàng tặng.
+// Số hàng tặng = số trọn bộ (X + Y) x Y. Tiền phải trả = (số lượng - hàng tặng) x giá gốc, chia đều cho mọi sản phẩm
+// => giá nhập trung bình. Chưa đủ trọn một bộ thì chưa được tặng, giá nhập giữ nguyên giá gốc.
+const hasPromo = (buy, get) => Number(buy || 0) > 0 && Number(get || 0) > 0
+const promoGiftCount = (qty, buy, get) => {
+    const q = Math.floor(Number(qty || 0))
+    if (!hasPromo(buy, get) || q <= 0) return 0
+    return Math.floor(q / (Number(buy) + Number(get))) * Number(get)
 }
-const effectiveCost = (listPrice, buy, get) => Math.round(Number(listPrice || 0) * promoFactor(buy, get))
+const effectiveCost = (listPrice, buy, get, qty = 1) => {
+    const q = Math.max(1, Math.floor(Number(qty || 1)))
+    return Math.round(Number(listPrice || 0) * (q - promoGiftCount(q, buy, get)) / q)
+}
+
+// IMEI: mỗi IMEI là một dòng riêng nên khuyến mại tính theo nhóm các IMEI cùng giá gốc + cùng khuyến mại trong đơn.
+// Tổng tiền của nhóm = (số IMEI - hàng tặng) x giá gốc, chia đều cho từng IMEI (phần lẻ dồn vào các dòng đầu).
+const recalcImeiPromo = (item) => {
+    const groups = new Map()
+    ;(item?.imeis || []).forEach((row) => {
+        if (typeof row === 'string') return
+        if (!hasPromo(row.promo_buy, row.promo_get)) {
+            if (row.list_cost_price != null) row.cost_price = Number(row.list_cost_price)
+            return
+        }
+        const key = `${row.promo_buy}|${row.promo_get}|${row.list_cost_price}`
+        if (!groups.has(key)) groups.set(key, [])
+        groups.get(key).push(row)
+    })
+    groups.forEach((rows) => {
+        const { promo_buy: buy, promo_get: get, list_cost_price: list } = rows[0]
+        const count = rows.length
+        const total = Math.round(Number(list || 0) * (count - promoGiftCount(count, buy, get)))
+        const base = Math.floor(total / count)
+        let remainder = total - base * count
+        rows.forEach((row) => {
+            row.cost_price = base + (remainder > 0 ? 1 : 0)
+            if (remainder > 0) remainder -= 1
+        })
+    })
+}
 
 // Sản phẩm thường sửa trực tiếp trên item: giá nhập gốc lưu ở list_cost_price, cost_price luôn là giá sau khuyến mại.
 const syncNormalCost = () => {
     const item = entryModal.value.item
     if (!item) return
-    item.cost_price = effectiveCost(item.list_cost_price ?? item.cost_price, item.promo_buy, item.promo_get)
+    item.cost_price = effectiveCost(item.list_cost_price ?? item.cost_price, item.promo_buy, item.promo_get, item.quantity)
 }
 const normalCostList = computed({
     get: () => Number(entryModal.value.item?.list_cost_price ?? entryModal.value.item?.cost_price ?? 0),
@@ -163,12 +212,27 @@ const normalPromoGet = computed({
 })
 const promoPreview = computed(() => {
     const modal = entryModal.value
+    const item = modal.item
     const isNormal = modal.mode === 'normal'
-    const buy = isNormal ? modal.item?.promo_buy : modal.promo_buy_input
-    const get = isNormal ? modal.item?.promo_get : modal.promo_get_input
-    if (!(Number(buy) > 0 && Number(get) > 0)) return null
-    const list = isNormal ? normalCostList.value : modal.cost_price_input
-    return { buy: Number(buy), get: Number(get), cost: effectiveCost(list, buy, get) }
+    const buy = Number(isNormal ? item?.promo_buy : modal.promo_buy_input)
+    const get = Number(isNormal ? item?.promo_get : modal.promo_get_input)
+    if (!hasPromo(buy, get)) return null
+    const list = isNormal ? normalCostList.value : Number(modal.cost_price_input || 0)
+    let qty
+    if (isNormal) qty = Number(item?.quantity || 0)
+    else if (modal.mode === 'variant') qty = Number(modal.quantity_input || 0)
+    else {
+        const sameGroup = (item?.imeis || []).filter((row, index) => typeof row !== 'string'
+            && index !== editingEntryIndex.value
+            && Number(row.promo_buy) === buy && Number(row.promo_get) === get
+            && Number(row.list_cost_price) === list)
+        qty = sameGroup.length + 1
+    }
+    return { buy, get, qty, gifts: promoGiftCount(qty, buy, get), cost: effectiveCost(list, buy, get, qty) }
+})
+watch(() => entryModal.value.item?.quantity, () => {
+    const item = entryModal.value.item
+    if (entryModal.value.mode === 'normal' && item && hasPromo(item.promo_buy, item.promo_get)) syncNormalCost()
 })
 const formatDate = (value) => value ? formatDateTime(value) : '-'
 const vatRate = computed(() => Math.min(100, Math.max(0, Number(props.vatRate || 0))))
@@ -525,13 +589,13 @@ const resetEntryInputs = (keepPrices = false, keepVariant = false) => {
 
 }
 
-// copy = true: bấm vào dòng để sao chép dữ liệu sang IMEI mới (không sửa dòng cũ); copy = false: sửa chính dòng đó
+// copy = true: bấm vào dòng để sao chép (kể cả IMEI) vào form để thêm dòng mới, không sửa dòng cũ; copy = false: sửa chính dòng đó
 const selectImeiEntry = (index, copy = false) => {
     const row = entryModal.value.item?.imeis?.[index]
     if (!row) return
     editingEntryIndex.value = copy ? null : index
     entryError.value = ''
-    entryModal.value.imei_input = copy ? '' : (typeof row === 'string' ? row : (row.imei || ''))
+    entryModal.value.imei_input = typeof row === 'string' ? row : (row.imei || '')
     entryModal.value.variant_input = typeof row === 'string' ? null : (row.variant_id || null)
     entryModal.value.info_text_input = row.extra_info?.note || ''
     entryModal.value.account_input = row.extra_info?.account || ''
@@ -545,11 +609,16 @@ const selectImeiEntry = (index, copy = false) => {
     variantSearch.value = variant ? variantLabel(variant) : ''
     entryModal.value.promo_buy_input = row.promo_buy || null
     entryModal.value.promo_get_input = row.promo_get || null
+    if (moreInfoFilled.value) showMoreInfo.value = true
     nextTick(() => {
         entryModal.value.cost_price_input = Number(row.list_cost_price ?? row.cost_price ?? entryModal.value.item.cost_price ?? 0)
         entryModal.value.sell_price_input = Number(row.sell_price ?? entryModal.value.item.sell_price ?? 0)
         entryFormRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-        if (copy) document.getElementById('stock-import-imei-input')?.focus()
+        if (copy) {
+            const imeiInput = document.getElementById('stock-import-imei-input')
+            imeiInput?.focus()
+            imeiInput?.select()
+        }
     })
 }
 
@@ -616,7 +685,7 @@ const addEntry = async () => {
 
         if (!item.rows) item.rows = []
         const promo = rowPromo(modal)
-        const rowCost = effectiveCost(modal.cost_price_input, promo.promo_buy, promo.promo_get)
+        const rowCost = effectiveCost(promo.list_cost_price, promo.promo_buy, promo.promo_get, qty)
         if (editingEntryIndex.value !== null) {
             item.rows[editingEntryIndex.value] = {
                 ...item.rows[editingEntryIndex.value],
@@ -637,14 +706,16 @@ const addEntry = async () => {
         const rowWarranty = variantRowWarranty(modal)
         const exist = item.rows.find(row =>
             Number(row.variant_id) === Number(variant.id)
-            && Number(row.cost_price) === rowCost
+            && Number(row.list_cost_price ?? row.cost_price) === promo.list_cost_price
+            && Number(row.promo_buy || 0) === Number(promo.promo_buy || 0)
+            && Number(row.promo_get || 0) === Number(promo.promo_get || 0)
             && Number(row.sell_price) === Number(modal.sell_price_input)
             && sameRowWarranty(row, rowWarranty)
         )
 
         if (exist) {
             exist.quantity += qty
-            exist.cost_price = rowCost
+            exist.cost_price = effectiveCost(promo.list_cost_price, promo.promo_buy, promo.promo_get, exist.quantity)
             exist.sell_price = Number(modal.sell_price_input)
         } else {
             item.rows.push({
@@ -702,7 +773,7 @@ const addEntry = async () => {
         const nextRow = {
             imei,
             ...promo,
-            cost_price: effectiveCost(modal.cost_price_input, promo.promo_buy, promo.promo_get),
+            cost_price: promo.list_cost_price,
             sell_price: Number(modal.sell_price_input),
             variant_id: item.type === 'imei_variant' ? modal.variant_input : null,
             variant: item.type === 'imei_variant' ? variant : null,
@@ -715,6 +786,7 @@ const addEntry = async () => {
         } else {
             item.imeis.push(nextRow)
         }
+        recalcImeiPromo(item)
         resetEntryInputs(true, item.type === 'imei_variant')
         nextTick(() => document.getElementById('stock-import-imei-input')?.focus())
         return true
@@ -723,7 +795,7 @@ const addEntry = async () => {
 
 // Thông tin khuyến mại lưu cùng dòng: list_cost_price là giá nhập gốc, cost_price là giá đã chia theo khuyến mại.
 const rowPromo = (modal) => {
-    const active = promoFactor(modal.promo_buy_input, modal.promo_get_input) < 1
+    const active = hasPromo(modal.promo_buy_input, modal.promo_get_input)
     return {
         list_cost_price: Number(modal.cost_price_input || 0),
         promo_buy: active ? Number(modal.promo_buy_input) : null,
@@ -741,30 +813,40 @@ const updateRowMoney = (row, key, event) => {
     }
 }
 
-// Không bật "Thêm nhiều": bấm Thêm là thêm dòng rồi đóng modal luôn (như Hoàn tất). Đang sửa dòng thì chỉ cập nhật.
-const addMultiple = ref(false)
+// Bấm Thêm: ghi thẳng vào danh sách bên ngoài. IMEI/biến thể giữ modal mở để nhập tiếp (đóng bằng nút X);
+// sản phẩm thường thì lưu rồi đóng.
 const handleAdd = async () => {
+    const modal = entryModal.value
     const wasEditing = editingEntryIndex.value !== null
-    const added = await addEntry()
-    if (!added || wasEditing || addMultiple.value) return
-    await complete()
+    const imei = String(modal.imei_input || '').trim()
+    const variantName = variantSearch.value
+
+    if (modal.mode === 'normal') {
+        if (await complete()) toast.success('Đã thêm sản phẩm vào danh sách', { duration: 2000 })
+        return
+    }
+
+    if (!(await addEntry())) return
+    if (wasEditing) toast.success('Đã cập nhật', { id: 'entry-updated', duration: 2000 })
+    else if (modal.mode === 'imei') toast.success(`Đã thêm IMEI ${imei}`, { id: `imei-added-${imei}`, duration: 2000 })
+    else toast.success(`Đã thêm biến thể ${variantName}`.trim(), { id: 'variant-added', duration: 2000 })
 }
 
 const complete = async () => {
     if (entryModal.value.mode === 'imei') {
         if (entryModal.value.imei_input.trim()) {
             const added = await addEntry()
-            if (!added) return
+            if (!added) return false
         }
         if (!props.item.imeis?.length) {
             entryError.value = 'Vui lòng thêm ít nhất một IMEI / Serial trước khi hoàn tất.'
-            return
+            return false
         }
     }
 
     if (entryModal.value.mode === 'variant' && !props.item.rows?.length) {
         entryError.value = 'Vui lòng thêm ít nhất một biến thể trước khi hoàn tất.'
-        return
+        return false
     }
 
     if (['normal', 'variant'].includes(entryModal.value.mode)) {
@@ -774,10 +856,12 @@ const complete = async () => {
     }
     emit('completed', props.item)
     emit('close')
+    return true
 }
 
 const removeImei = (item, index) => {
     item.imeis.splice(index, 1)
+    recalcImeiPromo(item)
     if (editingEntryIndex.value === index) resetEntryInputs()
     else if (editingEntryIndex.value > index) editingEntryIndex.value -= 1
 }
@@ -829,7 +913,6 @@ onBeforeUnmount(() => {
         "
         size="xl"
         body-class="p-3 sm:p-4"
-        footer-class="py-1.5"
         @close="close"
     >
         <div class="flex flex-col gap-3">
@@ -857,7 +940,7 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- KHU VỰC 1: KHUNG DỰT FORM NHẬP TẬP TRUNG (CONTROL PANEL) -->
-            <div ref="entryFormRef" class="order-1 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+            <div ref="entryFormRef" class="order-1">
                 <div v-if="entryModal.item?.has_unit_conversion && Number(entryModal.item.conversion_factor || 1) > 1" class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
                     <span class="font-semibold text-slate-700">Nhập giá theo:</span>
                     <label v-for="basis in ['base', 'conversion']" :key="basis" class="inline-flex cursor-pointer items-center gap-1.5">
@@ -985,50 +1068,64 @@ onBeforeUnmount(() => {
                         />
                     </div>
 
-                    <!-- KHUYẾN MẠI MUA X TẶNG Y -->
-                    <div class="min-w-0 max-md:!basis-full" :class="entryModal.item?.type === 'imei_variant' ? 'md:!basis-[calc(33.333%-0.5rem)]' : ''">
-                        <div class="grid grid-cols-2 gap-2">
-                            <FloatingInput
-                                v-if="entryModal.mode !== 'normal'"
-                                v-model.number="entryModal.promo_buy_input"
-                                type="number"
-                                min="0"
-                                label="Khuyến mại: mua"
-                            />
-                            <FloatingInput v-else v-model.number="normalPromoBuy" type="number" min="0" label="Khuyến mại: mua" />
-                            <FloatingInput
-                                v-if="entryModal.mode !== 'normal'"
-                                v-model.number="entryModal.promo_get_input"
-                                type="number"
-                                min="0"
-                                label="Tặng"
-                            />
-                            <FloatingInput v-else v-model.number="normalPromoGet" type="number" min="0" label="Tặng" />
-                        </div>
+                    <!-- BẢO HÀNH: hai ô luôn cùng một hàng -->
+                    <div class="grid min-w-0 gap-2.5 !basis-[300px]" :class="[props.customerImport ? 'grid-cols-1' : 'grid-cols-2', entryModal.item?.type === 'imei_variant' ? 'md:!basis-[calc(66.666%-0.5rem)]' : '']">
+                        <UnitInput v-if="!props.customerImport" stacked-label
+                            v-model="entryModal.warranty_duration_value_input"
+                            v-model:unit="entryModal.warranty_duration_unit_input"
+                            :unit-options="warrantyUnitOptions"
+                            type="number" min="0"
+                            label="BH nhà cung cấp" unit-label="Đơn vị bảo hành nhà cung cấp"
+                        />
+
+                        <UnitInput stacked-label
+                            v-model="entryModal.customer_warranty_duration_value_input"
+                            v-model:unit="entryModal.customer_warranty_duration_unit_input"
+                            :unit-options="warrantyUnitOptions"
+                            type="number" min="0"
+                            label="BH khách hàng" unit-label="Đơn vị bảo hành khách hàng"
+                        />
                     </div>
 
-                    <UnitInput v-if="!props.customerImport" stacked-label :class="entryModal.item?.type === 'imei_variant' ? 'md:!basis-[calc(33.333%-0.5rem)]' : ''"
-                        v-model="entryModal.warranty_duration_value_input"
-                        v-model:unit="entryModal.warranty_duration_unit_input"
-                        :unit-options="warrantyUnitOptions"
-                        type="number" min="0"
-                        label="BH nhà cung cấp" unit-label="Đơn vị bảo hành nhà cung cấp"
-                    />
+                <div v-if="entryModal.item" class="contents">
+                    <label class="inline-flex min-h-9 w-fit min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 text-xs font-semibold text-amber-800">
+                        <input v-model="entryModal.item.is_used" type="checkbox" class="h-4 w-4 rounded border-amber-300 text-amber-600 focus:ring-amber-500" @change="entryModal.item.is_used && (entryModal.item.has_vat = false)" />
+                        Sản phẩm cũ
+                    </label>
+                    <label class="inline-flex min-h-9 w-fit min-w-0 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800" :class="entryModal.item.is_used ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'" :title="entryModal.item.is_used ? 'Sản phẩm cũ không áp dụng VAT' : ''">
+                        <input v-model="entryModal.item.has_vat" :disabled="entryModal.item.is_used" type="checkbox" class="h-4 w-4 rounded border-emerald-300 text-emerald-600 focus:ring-emerald-500" />
+                        VAT
+                    </label>
+                </div>
 
-                    <UnitInput stacked-label :class="entryModal.item?.type === 'imei_variant' ? 'md:!basis-[calc(33.333%-0.5rem)]' : ''"
-                        v-model="entryModal.customer_warranty_duration_value_input"
-                        v-model:unit="entryModal.customer_warranty_duration_unit_input"
-                        :unit-options="warrantyUnitOptions"
-                        type="number" min="0"
-                        label="BH khách hàng" unit-label="Đơn vị bảo hành khách hàng"
-                    />
+                    <!-- THÔNG TIN THÊM -->
+                    <div v-if="entryModal.item" class="min-w-0 !flex-[0_0_auto]">
+                        <button
+                            type="button"
+                            class="inline-flex h-9 items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-blue-600"
+                            :class="showMoreInfo ? 'text-blue-600' : ''"
+                            :aria-expanded="showMoreInfo"
+                            @click="showMoreInfo = !showMoreInfo"
+                        >
+                            Thông tin thêm
+                            <span v-if="moreInfoFilled" class="h-2 w-2 shrink-0 rounded-full bg-blue-500" aria-hidden="true"></span>
+                            <ChevronDown class="h-4 w-4 shrink-0 transition-transform" :class="showMoreInfo ? 'rotate-180' : ''" />
+                        </button>
+                    </div>
 
-                    <div v-if="entryModal.mode === 'imei' || props.customerImport" class="min-w-0 max-md:!basis-full" :class="entryModal.item?.type === 'imei_variant' ? (props.customerImport ? 'md:!basis-[calc(66.666%-0.5rem)]' : 'md:!basis-[calc(33.333%-0.5rem)]') : ''">
-                        <label class="mb-0.5 block truncate text-[11px] font-medium text-slate-500">Thông tin thiết bị</label>
-                        <div class="relative">
+                    <div v-if="entryModal.item && showMoreInfo" class="grid min-w-0 grid-cols-2 gap-2.5 !basis-full" :class="showInfoField ? 'sm:grid-cols-4' : 'sm:max-w-sm'">
+                        <template v-if="entryModal.mode !== 'normal'">
+                            <FloatingInput v-model.number="entryModal.promo_buy_input" type="number" min="0" label="Khuyến mại: mua" />
+                            <FloatingInput v-model.number="entryModal.promo_get_input" type="number" min="0" label="Tặng" />
+                        </template>
+                        <template v-else>
+                            <FloatingInput v-model.number="normalPromoBuy" type="number" min="0" label="Khuyến mại: mua" />
+                            <FloatingInput v-model.number="normalPromoGet" type="number" min="0" label="Tặng" />
+                        </template>
+                        <div v-if="showInfoField" class="relative col-span-2 min-w-0">
                             <FloatingInput
                                 v-model="entryModal.info_text_input"
-                                label="Thông tin thiết bị"
+                                label="QR, ghi chú"
                                 :floating-label="false"
                                 placeholder-text="QR, service code, ghi chú..."
                                 placeholder-class="right-11 overflow-hidden text-ellipsis whitespace-nowrap"
@@ -1042,17 +1139,10 @@ onBeforeUnmount(() => {
                     </div>
 
                 <div v-if="entryModal.item" class="contents">
-                    <label class="inline-flex min-h-9 w-fit min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 text-xs font-semibold text-amber-800">
-                        <input v-model="entryModal.item.is_used" type="checkbox" class="h-4 w-4 rounded border-amber-300 text-amber-600 focus:ring-amber-500" @change="entryModal.item.is_used && (entryModal.item.has_vat = false)" />
-                        Sản phẩm cũ
-                    </label>
-                    <label class="inline-flex min-h-9 w-fit min-w-0 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800" :class="entryModal.item.is_used ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'" :title="entryModal.item.is_used ? 'Sản phẩm cũ không áp dụng VAT' : ''">
-                        <input v-model="entryModal.item.has_vat" :disabled="entryModal.item.is_used" type="checkbox" class="h-4 w-4 rounded border-emerald-300 text-emerald-600 focus:ring-emerald-500" />
-                        VAT
-                    </label>
                     <div v-if="promoPreview" class="max-w-full rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs">
                         <span class="font-bold text-violet-800">Giá nhập sau KM: {{ formatPrice(promoPreview.cost) }} {{ $currency() }}</span>
-                        <span class="ml-1 text-violet-700">(mua {{ promoPreview.buy }} tặng {{ promoPreview.get }}; số lượng nhập tính cả hàng tặng)</span>
+                        <span v-if="promoPreview.gifts > 0" class="ml-1 text-violet-700">(mua {{ promoPreview.buy }} tặng {{ promoPreview.get }}: {{ promoPreview.qty }} sp có {{ promoPreview.gifts }} sp tặng, giá chia đều; số lượng đã gồm hàng tặng)</span>
+                        <span v-else class="ml-1 text-violet-700">(mua {{ promoPreview.buy }} tặng {{ promoPreview.get }}: cần từ {{ promoPreview.buy + promoPreview.get }} sp mới được tặng, hiện {{ promoPreview.qty }} sp nên giữ giá gốc)</span>
                     </div>
                     <div v-if="entryModal.item.has_vat" class="max-w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs">
                         <span class="font-bold text-amber-800">Thuế dự kiến: {{ formatPrice(vatEstimate) }} {{ $currency() }}</span>
@@ -1061,7 +1151,7 @@ onBeforeUnmount(() => {
                 </div>
                 </div>
 
-                <div v-if="entryModal.item && entryModal.mode !== 'normal'" class="mt-3 flex items-center justify-center gap-2">
+                <div v-if="entryModal.item" class="mt-3 flex items-center justify-center gap-2">
                     <button
                         type="button"
                         class="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none sm:min-w-[220px] sm:px-6"
@@ -1071,12 +1161,8 @@ onBeforeUnmount(() => {
                     >
                         <Check v-if="editingEntryIndex !== null" class="h-4 w-4 shrink-0" />
                         <Plus v-else class="h-4 w-4 shrink-0" />
-                        {{ editingEntryIndex !== null ? 'Cập nhật' : (addMultiple ? 'Thêm vào đơn' : 'Thêm') }}
+                        {{ editingEntryIndex !== null ? 'Cập nhật' : 'Thêm' }}
                     </button>
-                    <label v-if="editingEntryIndex === null" class="inline-flex h-10 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-                        <input v-model="addMultiple" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
-                        Thêm nhiều
-                    </label>
                     <button
                         v-if="editingEntryIndex !== null"
                         type="button"
@@ -1100,135 +1186,45 @@ onBeforeUnmount(() => {
                     </div>
                     <span class="text-[10px] text-slate-500">Bấm dòng để sao chép, bấm ✎ để sửa</span>
                 </div>
-                <div v-if="entryModal.item?.imeis?.length" class="hidden max-h-60 overflow-y-auto overflow-x-hidden rounded-lg border border-slate-200 bg-white md:block">
-                    <table class="m-cards w-full table-fixed text-xs">
-                        <thead class="bg-slate-50 font-semibold text-slate-600 sticky top-0 z-10">
-                            <tr>
-                                <th class="px-3 py-2.5 text-left">IMEI / Serial</th>
-                                <th v-if="entryModal.item?.type === 'imei_variant'" class="w-48 px-3 py-2.5 text-left">Biến thể</th>
-                                <th class="w-28 px-2 py-2.5 text-right">Giá nhập</th>
-                                <th class="w-28 px-2 py-2.5 text-right">Giá bán</th>
-                                <th class="w-28 px-2 py-2.5 text-left">Bảo hành</th>
-                                <th v-if="hasAnyImeiExtraInfo" class="px-3 py-2.5 text-left">Thông tin thêm</th>
-                                <th class="w-10 px-2 py-2.5"></th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-100">
-                            <tr v-for="(row, index) in entryModal.item.imeis" :key="index" class="cursor-pointer hover:bg-blue-50/70" :class="editingEntryIndex === index ? 'bg-blue-50 ring-1 ring-inset ring-blue-300' : ''" @click="selectImeiEntry(index, true)">
-                                <td class="px-3 py-2 font-mono font-medium text-slate-800">
-                                    {{ typeof row === 'string' ? row : row.imei }}
-                                </td>
-                                <td v-if="entryModal.item?.type === 'imei_variant'" class="px-3 py-2">
-                                    <span class="block whitespace-normal break-words font-medium leading-snug text-slate-700" :title="imeiVariantLabel(row)">
-                                        {{ imeiVariantLabel(row) }}
-                                    </span>
-                                </td>
-                                <td class="px-3 py-2 text-right">
-                                    <input
-                                        v-if="typeof row !== 'string'"
-                                        :value="formatPrice(row.cost_price)"
-                                        type="text"
-                                        inputmode="numeric"
-                                        class="h-7 w-full max-w-[6.5rem] rounded-lg border border-slate-200 px-2 text-right text-xs outline-none focus:border-blue-500"
-                                        @input="updateRowMoney(row, 'cost_price', $event)"
-                                        @click.stop
-                                    />
-                                    <span v-else class="text-slate-700">{{ formatPrice(entryModal.item.cost_price) }} {{ $currency() }}</span>
-                                </td>
-                                <td class="px-3 py-2 text-right">
-                                    <input
-                                        v-if="typeof row !== 'string'"
-                                        :value="formatPrice(row.sell_price)"
-                                        type="text"
-                                        inputmode="numeric"
-                                        class="h-7 w-full max-w-[6.5rem] rounded-lg border border-slate-200 px-2 text-right text-xs outline-none focus:border-blue-500"
-                                        @input="updateRowMoney(row, 'sell_price', $event)"
-                                        @click.stop
-                                    />
-                                    <span v-else class="text-slate-700">{{ formatPrice(entryModal.item.sell_price) }} {{ $currency() }}</span>
-                                </td>
-                                <td class="px-3 py-2 text-slate-600">
-                                    <div v-if="!props.customerImport">{{
-                                        typeof row !== 'string' && row.warranty_expired_at
-                                            ? formatDate(row.warranty_expired_at)
-                                            : (
-                                                typeof row !== 'string' && row.warranty_duration_value
-                                                    ? formatWarranty(row.warranty_duration_value, row.warranty_duration_unit)
-                                                    : '-'
-                                            )
-                                    }}</div>
-                                    <div v-if="typeof row !== 'string' && row.extra_info?.customer_warranty_duration_value" :class="props.customerImport ? '' : 'mt-0.5 text-[11px] text-blue-700'">
-                                        Khách: {{ formatWarranty(row.extra_info.customer_warranty_duration_value, row.extra_info.customer_warranty_duration_unit) }}
-                                    </div>
-                                </td>
-                                <td v-if="hasAnyImeiExtraInfo" class="px-3 py-2 text-slate-600">
-                                    <div v-if="typeof row !== 'string' && hasExtraInfo(row)" class="space-y-0.5">
-                                        <div v-if="row.extra_info?.note" class="text-slate-500 truncate max-w-[150px]">{{ row.extra_info.note }}</div>
-                                    </div>
-                                    <span v-else class="text-slate-300">-</span>
-                                </td>
-                                <td class="px-2 text-center">
-                                    <div class="flex items-center justify-center gap-0.5">
-                                        <button type="button" class="p-1 text-slate-400 hover:text-blue-600" title="Sửa" @click.stop="selectImeiEntry(index)">
-                                            <SquarePen class="h-4 w-4" />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="p-1 text-slate-400 hover:text-red-500"
-                                            title="Xóa"
-                                            @click.stop="removeImei(entryModal.item, index)"
-                                        >
-                                            <Trash2 class="h-4 w-4" />
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-
-                <div v-if="entryModal.item?.imeis?.length" class="space-y-2 md:hidden">
+                <div v-if="entryModal.item?.imeis?.length" class="max-h-72 space-y-1.5 overflow-y-auto">
                     <button
                         v-for="(row, index) in entryModal.item.imeis"
                         :key="`mobile-imei-${index}`"
                         type="button"
-                        class="w-full rounded-xl border p-3 text-left shadow-sm transition"
+                        class="w-full rounded-lg border px-3 py-2 text-left transition"
                         :class="editingEntryIndex === index ? 'border-blue-400 bg-blue-50 ring-1 ring-blue-200' : 'border-slate-200 bg-white hover:border-blue-300'"
                         @click="selectImeiEntry(index, true)"
                     >
-                        <div class="flex items-start justify-between gap-3">
-                            <div class="min-w-0">
-                                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-500">IMEI / Serial · {{ index + 1 }}</div>
-                                <div class="mt-0.5 break-all font-mono text-sm font-bold text-slate-900">{{ typeof row === 'string' ? row : row.imei }}</div>
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                                <span class="inline-flex items-center gap-1.5">
+                                    <Smartphone class="h-4 w-4 shrink-0 text-blue-500" />
+                                    <span class="break-all font-mono text-sm font-bold text-slate-900">{{ typeof row === 'string' ? row : row.imei }}</span>
+                                </span>
+                                <span v-if="entryModal.item?.type === 'imei_variant'" class="inline-flex items-center gap-1 break-words text-xs font-medium text-slate-600">
+                                    <Layers class="h-3.5 w-3.5 shrink-0 text-violet-500" />
+                                    {{ imeiVariantLabel(row) }}
+                                </span>
+                                <span v-if="typeof row !== 'string' && row.promo_buy && row.promo_get" class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700" :title="`Khuyến mại: mua ${row.promo_buy} tặng ${row.promo_get}`">
+                                    <Gift class="h-3 w-3" />{{ row.promo_buy }}+{{ row.promo_get }}
+                                </span>
+                                <span v-if="typeof row !== 'string' && row.extra_info?.note" class="inline-flex items-center text-slate-500" :title="row.extra_info.note">
+                                    <FileText class="h-3.5 w-3.5" />
+                                </span>
                             </div>
                             <div class="flex shrink-0 items-center">
-                                <button type="button" class="rounded-lg p-2 text-slate-400 hover:bg-blue-50 hover:text-blue-600" aria-label="Sửa IMEI" @click.stop="selectImeiEntry(index)">
+                                <button type="button" class="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600" aria-label="Sửa IMEI" @click.stop="selectImeiEntry(index)">
                                     <SquarePen class="h-4 w-4" />
                                 </button>
-                                <button type="button" class="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Xóa IMEI" @click.stop="removeImei(entryModal.item, index)">
+                                <button type="button" class="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Xóa IMEI" @click.stop="removeImei(entryModal.item, index)">
                                     <Trash2 class="h-4 w-4" />
                                 </button>
                             </div>
                         </div>
-                        <div v-if="entryModal.item?.type === 'imei_variant'" class="mt-2 rounded-lg bg-slate-50 px-2.5 py-2">
-                            <div class="text-[10px] font-semibold uppercase text-slate-500">Biến thể</div>
-                            <div class="mt-0.5 break-words text-xs font-medium text-slate-800">{{ imeiVariantLabel(row) }}</div>
-                        </div>
-                        <div class="mt-2 grid grid-cols-2 gap-2">
-                            <label class="min-w-0 rounded-lg bg-slate-50 px-2.5 py-2 text-[10px] font-semibold text-slate-500" @click.stop>
-                                Giá nhập
-                                <input v-if="typeof row !== 'string'" :value="formatPrice(row.cost_price)" type="text" inputmode="numeric" class="mt-1 h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-right text-xs font-medium text-slate-800 outline-none focus:border-blue-500" @input="updateRowMoney(row, 'cost_price', $event)" />
-                                <span v-else class="mt-1 block text-right text-xs font-medium text-slate-800">{{ formatPrice(entryModal.item.cost_price) }} {{ $currency() }}</span>
-                            </label>
-                            <label class="min-w-0 rounded-lg bg-slate-50 px-2.5 py-2 text-[10px] font-semibold text-slate-500" @click.stop>
-                                Giá bán
-                                <input v-if="typeof row !== 'string'" :value="formatPrice(row.sell_price)" type="text" inputmode="numeric" class="mt-1 h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-right text-xs font-medium text-slate-800 outline-none focus:border-blue-500" @input="updateRowMoney(row, 'sell_price', $event)" />
-                                <span v-else class="mt-1 block text-right text-xs font-medium text-slate-800">{{ formatPrice(entryModal.item.sell_price) }} {{ $currency() }}</span>
-                            </label>
-                        </div>
-                        <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-100 pt-2 text-[11px]">
-                            <span v-if="!props.customerImport" class="text-slate-500">Bảo hành NCC: <strong class="text-slate-700">{{ typeof row !== 'string' && row.warranty_duration_value ? formatWarranty(row.warranty_duration_value, row.warranty_duration_unit) : '-' }}</strong></span>
-                            <span class="text-slate-500">Bảo hành khách: <strong class="text-blue-700">{{ typeof row !== 'string' && row.extra_info?.customer_warranty_duration_value ? formatWarranty(row.extra_info.customer_warranty_duration_value, row.extra_info.customer_warranty_duration_unit) : '-' }}</strong></span>
+                        <div class="mt-1 flex items-center gap-1 text-[11px] text-slate-500">
+                            <ShieldCheck class="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                            <span>Bảo hành:
+                            <template v-if="!props.customerImport">NCC: <strong class="text-slate-700">{{ typeof row !== 'string' && row.warranty_duration_value ? formatWarranty(row.warranty_duration_value, row.warranty_duration_unit) : '-' }}</strong> | </template>Khách: <strong class="text-blue-700">{{ typeof row !== 'string' && row.extra_info?.customer_warranty_duration_value ? formatWarranty(row.extra_info.customer_warranty_duration_value, row.extra_info.customer_warranty_duration_unit) : '-' }}</strong></span>
                         </div>
                     </button>
                 </div>
@@ -1252,115 +1248,39 @@ onBeforeUnmount(() => {
                     </div>
                     <span class="text-[10px] text-slate-500">Bấm dòng để sao chép, bấm ✎ để sửa</span>
                 </div>
-                <div v-if="entryModal.item?.rows?.length" class="hidden max-h-60 overflow-y-auto overflow-x-hidden rounded-lg border border-slate-200 bg-white md:block">
-                    <table class="m-cards w-full text-xs">
-                        <thead class="bg-slate-50 font-semibold text-slate-600 sticky top-0 z-10">
-                            <tr>
-                                <th class="px-3 py-2.5 text-left">Biến thể</th>
-                                <th class="w-24 px-3 py-2.5 text-center">Số lượng</th>
-                                <th class="w-32 px-3 py-2.5 text-right">Giá nhập</th>
-                                <th class="w-32 px-3 py-2.5 text-right">Giá bán</th>
-                                <th class="w-28 px-2 py-2.5 text-left">Bảo hành</th>
-                                <th class="w-16 px-2 py-2.5"></th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-100">
-                            <tr v-for="(row, index) in entryModal.item.rows" :key="`${index}-${row.variant_id}`" class="cursor-pointer hover:bg-blue-50/70" :class="editingEntryIndex === index ? 'bg-blue-50 ring-1 ring-inset ring-blue-300' : ''" @click="selectVariantEntry(index, true)">
-                                <td class="px-3 py-2 font-medium text-slate-800">{{ variantLabel(row.variant) }}</td>
-                                <td class="px-3 py-2">
-                                    <input
-                                        v-model.number="row.quantity"
-                                        type="number"
-                                        min="1"
-                                        class="h-7 w-full rounded-lg border border-slate-200 text-center text-xs outline-none focus:border-blue-500"
-                                        @click.stop
-                                    />
-                                </td>
-                                <td class="px-3 py-2">
-                                    <input
-                                        :value="formatPrice(row.cost_price)"
-                                        type="text"
-                                        inputmode="numeric"
-                                        class="h-7 w-full rounded-lg border border-slate-200 px-2 text-right text-xs outline-none focus:border-blue-500"
-                                        @input="updateRowMoney(row, 'cost_price', $event)"
-                                        @click.stop
-                                    />
-                                </td>
-                                <td class="px-3 py-2">
-                                    <input
-                                        :value="formatPrice(row.sell_price)"
-                                        type="text"
-                                        inputmode="numeric"
-                                        class="h-7 w-full rounded-lg border border-slate-200 px-2 text-right text-xs outline-none focus:border-blue-500"
-                                        @input="updateRowMoney(row, 'sell_price', $event)"
-                                        @click.stop
-                                    />
-                                </td>
-                                <td class="px-2 py-2 text-slate-600">
-                                    <template v-if="rowWarrantyLines(row).length">
-                                        <div v-for="line in rowWarrantyLines(row)" :key="line">{{ line }}</div>
-                                    </template>
-                                    <span v-else class="text-slate-300">-</span>
-                                </td>
-                                <td class="px-2 text-center">
-                                    <div class="flex items-center justify-center gap-0.5">
-                                        <button type="button" class="p-1 text-slate-400 hover:text-blue-600" title="Sửa" @click.stop="selectVariantEntry(index)">
-                                            <SquarePen class="h-4 w-4" />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="p-1 text-slate-400 hover:text-red-500"
-                                            title="Xóa"
-                                            @click.stop="removeVariantRow(entryModal.item, index)"
-                                        >
-                                            <Trash2 class="h-4 w-4" />
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-
-                <div v-if="entryModal.item?.rows?.length" class="space-y-2 md:hidden">
+                <div v-if="entryModal.item?.rows?.length" class="max-h-72 space-y-1.5 overflow-y-auto">
                     <button
                         v-for="(row, index) in entryModal.item.rows"
                         :key="`mobile-variant-${index}-${row.variant_id}`"
                         type="button"
-                        class="w-full rounded-xl border p-3 text-left shadow-sm transition"
+                        class="w-full rounded-lg border px-3 py-2 text-left transition"
                         :class="editingEntryIndex === index ? 'border-blue-400 bg-blue-50 ring-1 ring-blue-200' : 'border-slate-200 bg-white hover:border-blue-300'"
                         @click="selectVariantEntry(index, true)"
                     >
-                        <div class="flex items-start justify-between gap-3">
-                            <div class="min-w-0">
-                                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Biến thể · {{ index + 1 }}</div>
-                                <div class="mt-0.5 break-words text-sm font-bold text-slate-900">{{ variantLabel(row.variant) }}</div>
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                                <span class="inline-flex items-center gap-1.5">
+                                    <Layers class="h-4 w-4 shrink-0 text-violet-500" />
+                                    <span class="break-words text-sm font-bold text-slate-900">{{ variantLabel(row.variant) }}</span>
+                                </span>
+                                <span class="text-xs font-medium text-slate-600">SL: {{ row.quantity }}</span>
+                                <span v-if="row.promo_buy && row.promo_get" class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700" :title="`Khuyến mại: mua ${row.promo_buy} tặng ${row.promo_get}`">
+                                    <Gift class="h-3 w-3" />{{ row.promo_buy }}+{{ row.promo_get }}
+                                </span>
                             </div>
                             <div class="flex shrink-0 items-center">
-                                <button type="button" class="rounded-lg p-2 text-slate-400 hover:bg-blue-50 hover:text-blue-600" aria-label="Sửa biến thể" @click.stop="selectVariantEntry(index)">
+                                <button type="button" class="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600" aria-label="Sửa biến thể" @click.stop="selectVariantEntry(index)">
                                     <SquarePen class="h-4 w-4" />
                                 </button>
-                                <button type="button" class="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Xóa biến thể" @click.stop="removeVariantRow(entryModal.item, index)">
+                                <button type="button" class="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Xóa biến thể" @click.stop="removeVariantRow(entryModal.item, index)">
                                     <Trash2 class="h-4 w-4" />
                                 </button>
                             </div>
                         </div>
-                        <div v-if="rowWarrantyLines(row).length" class="mt-2 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-700">
-                            <span v-for="line in rowWarrantyLines(row)" :key="line" class="mr-3 inline-block">{{ line }}</span>
-                        </div>
-                        <div class="mt-2 grid grid-cols-3 gap-2">
-                            <label class="min-w-0 rounded-lg bg-slate-50 px-2 py-2 text-[10px] font-semibold text-slate-500" @click.stop>
-                                Số lượng
-                                <input v-model.number="row.quantity" type="number" min="1" class="mt-1 h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-center text-xs font-medium text-slate-800 outline-none focus:border-blue-500" />
-                            </label>
-                            <label class="min-w-0 rounded-lg bg-slate-50 px-2 py-2 text-[10px] font-semibold text-slate-500" @click.stop>
-                                Giá nhập
-                                <input :value="formatPrice(row.cost_price)" type="text" inputmode="numeric" class="mt-1 h-8 w-full rounded-md border border-slate-200 bg-white px-1.5 text-right text-xs font-medium text-slate-800 outline-none focus:border-blue-500" @input="updateRowMoney(row, 'cost_price', $event)" />
-                            </label>
-                            <label class="min-w-0 rounded-lg bg-slate-50 px-2 py-2 text-[10px] font-semibold text-slate-500" @click.stop>
-                                Giá bán
-                                <input :value="formatPrice(row.sell_price)" type="text" inputmode="numeric" class="mt-1 h-8 w-full rounded-md border border-slate-200 bg-white px-1.5 text-right text-xs font-medium text-slate-800 outline-none focus:border-blue-500" @input="updateRowMoney(row, 'sell_price', $event)" />
-                            </label>
+                        <div class="mt-1 flex items-center gap-1 text-[11px] text-slate-500">
+                            <ShieldCheck class="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                            <span>Bảo hành:
+                            <template v-if="!props.customerImport">NCC: <strong class="text-slate-700">{{ row.supplier_warranty_value ? formatWarranty(row.supplier_warranty_value, row.supplier_warranty_unit) : '-' }}</strong> | </template>Khách: <strong class="text-blue-700">{{ row.customer_warranty_value ? formatWarranty(row.customer_warranty_value, row.customer_warranty_unit) : '-' }}</strong></span>
                         </div>
                     </button>
                 </div>
@@ -1373,19 +1293,5 @@ onBeforeUnmount(() => {
             </div>
 
         </div>
-
-        <!-- FOOTER MODAL -->
-        <template #footer>
-            <div class="flex justify-end">
-                <button
-                    type="button"
-                    class="min-h-9 rounded-lg bg-blue-600 px-6 py-1.5 text-sm font-bold text-white shadow-md shadow-blue-600/20 transition-all hover:bg-blue-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
-                    :disabled="imeiLookupLoading"
-                    @click="complete"
-                >
-                    {{ imeiLookupLoading ? 'Đang kiểm tra...' : 'Lưu danh sách' }}
-                </button>
-            </div>
-        </template>
     </BaseModal>
 </template>

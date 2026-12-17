@@ -8,7 +8,7 @@ import { ensureZbarModule } from '@/utils/zbarSetup'
 defineOptions({ inheritAttrs: false })
 
 // continuous: quét liên tiếp nhiều mã (vd nhập danh sách IMEI) - quét xong KHÔNG đóng khung, mỗi mã phát ra một sự kiện 'scanned'.
-// multiToggle: hiện ô chọn "Quét nhiều sản phẩm" ngay trong khung quét.
+// multiToggle: hiện ô chọn "Quét liên tiếp" ngay trong khung quét.
 //   - Bật : quét xong tự thêm, camera vẫn mở để quét tiếp (như continuous).
 //   - Tắt : chỉ quét 1 mã, thêm xong tự đóng camera.
 const props = defineProps({
@@ -746,7 +746,7 @@ defineExpose({ start, close })
                     <label v-if="multiToggle" class="mb-3 flex cursor-pointer items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2.5">
                         <input v-model="multiScan" type="checkbox" class="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300 accent-emerald-600" />
                         <span class="min-w-0 text-sm">
-                            <span class="block font-semibold text-slate-800">Quét nhiều sản phẩm</span>
+                            <span class="block font-semibold text-slate-800">Quét liên tiếp</span>
                             <span class="block text-xs text-slate-500">{{ multiScan ? 'Quét xong tự thêm vào danh sách, camera vẫn mở để quét tiếp.' : 'Chỉ quét 1 lần: quét được sẽ tự thêm và đóng camera.' }}</span>
                         </span>
                     </label>

@@ -36,6 +36,13 @@ import {
     Plus,
     SquarePen,
     Trash2,
+    Layers,
+    Smartphone,
+    Boxes,
+    Gift,
+    FileText,
+    ArrowDownToLine,
+    Tag,
 } from 'lucide-vue-next'
 
 const props = defineProps({
@@ -821,6 +828,21 @@ const removeItem = (index) => {
 
 const formatPrice = formatNumber
 
+// Thông tin phụ nhập kèm theo sản phẩm: khuyến mại, ghi chú/QR (nằm ở chính sản phẩm, từng IMEI hoặc từng dòng biến thể).
+const itemEntries = (item) => [
+    item,
+    ...(item.imeis || []).filter((row) => typeof row !== 'string'),
+    ...(item.rows || []),
+]
+const itemPromoText = (item) => {
+    const entry = itemEntries(item).find((row) => Number(row.promo_buy) > 0 && Number(row.promo_get) > 0)
+    return entry ? `Khuyến mại: mua ${entry.promo_buy} tặng ${entry.promo_get}` : ''
+}
+const itemNoteText = (item) => itemEntries(item)
+    .map((row) => String(row.extra_info?.note || '').trim())
+    .filter(Boolean)
+    .join(' | ')
+
 const itemUnit = (item) =>
     item.unit_name ||
     unitLabel(item.unit)
@@ -1474,16 +1496,6 @@ const confirm = (payment = {}) => {
             <div
                 class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
             >
-                <div class="border-b border-slate-200 bg-white px-3 py-2">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div class="flex items-center gap-2 font-semibold text-slate-900">
-                            <Package class="h-4 w-4 text-blue-600" /> Danh sách hàng nhập
-                            <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{{ selectedItems.length }} mặt hàng</span>
-                        </div>
-                        <div class="text-sm font-semibold text-blue-700">{{ totalQuantity }} sản phẩm</div>
-                    </div>
-                </div>
-
                 <div
                     v-if="
                         !selectedItems.length
@@ -1507,10 +1519,13 @@ const confirm = (payment = {}) => {
                             <div class="min-w-0 flex-1">
                                 <div class="truncate text-sm font-semibold leading-5 text-slate-900" :title="item.name">{{ item.name }}</div>
                                 <div v-if="item.model" class="text-xs text-slate-500">Model: {{ item.model }}</div>
-                                <div class="mt-1 flex flex-wrap gap-1.5">
-                                    <span v-if="item.type === 'variant' || item.type === 'imei_variant'" class="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">{{ variantCount(item) }} biến thể</span>
-                                    <span v-if="item.type === 'imei' || item.type === 'imei_variant'" class="rounded-md bg-orange-50 px-2 py-0.5 text-[11px] font-medium text-orange-700">{{ (item.imeis || []).length }} IMEI</span>
-                                    <span class="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">{{ itemUnit(item) }}</span>
+                                <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                    <span class="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700"><Boxes class="h-3 w-3" />{{ itemQuantity(item) }} {{ itemUnit(item) }}</span>
+                                    <span v-if="itemConversionHint(item)" class="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-600">{{ itemConversionHint(item) }}</span>
+                                    <span v-if="item.type === 'variant' || item.type === 'imei_variant'" class="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700"><Layers class="h-3 w-3" />{{ variantCount(item) }} biến thể</span>
+                                    <span v-if="item.type === 'imei' || item.type === 'imei_variant'" class="inline-flex items-center gap-1 rounded-md bg-orange-50 px-2 py-0.5 text-[11px] font-medium text-orange-700"><Smartphone class="h-3 w-3" />{{ (item.imeis || []).length }} IMEI</span>
+                                    <span v-if="itemPromoText(item)" class="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700" :title="itemPromoText(item)"><Gift class="h-3 w-3" />Khuyến mại</span>
+                                    <span v-if="itemNoteText(item)" class="inline-flex items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700" :title="itemNoteText(item)"><FileText class="h-3 w-3" />Ghi chú</span>
                                     <span v-if="item.is_used" class="inline-flex min-h-6 items-center rounded-md border border-amber-300 bg-amber-100 px-2 text-[11px] font-bold text-amber-800">Sản phẩm cũ</span>
                                     <span v-if="item.has_vat" class="inline-flex min-h-6 items-center rounded-md bg-emerald-500 px-2 text-[11px] font-extrabold tracking-wide text-white shadow-sm shadow-emerald-300/60 ring-1 ring-emerald-300" title="Sản phẩm được đánh dấu có VAT">VAT</span>
                                 </div>
@@ -1524,18 +1539,13 @@ const confirm = (payment = {}) => {
                                 </button>
                             </div>
                         </div>
-                        <div class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-slate-50 px-3 py-2 text-xs">
+                        <div class="mt-2.5 grid grid-cols-2 gap-3 rounded-lg bg-slate-50 px-3 py-2 text-xs">
                             <div>
-                                <div class="text-slate-500">Số lượng</div>
-                                <div class="mt-0.5 font-semibold text-slate-900">{{ itemQuantity(item) }} {{ itemUnit(item) }}</div>
-                                <div v-if="itemConversionHint(item)" class="mt-0.5 text-[11px] font-medium text-indigo-600">{{ itemConversionHint(item) }}</div>
-                            </div>
-                            <div>
-                                <div class="text-slate-500">Giá nhập</div>
+                                <div class="flex items-center gap-1 text-slate-500"><ArrowDownToLine class="h-3.5 w-3.5" />Giá nhập</div>
                                 <div class="mt-0.5 font-semibold text-slate-900">{{ itemCostPrice(item) !== null ? formatPrice(itemCostPrice(item)) : 'Nhiều giá' }}</div>
                             </div>
-                            <div class="col-span-2 border-t border-slate-200 pt-2">
-                                <div class="text-slate-500">Giá bán</div>
+                            <div>
+                                <div class="flex items-center gap-1 text-slate-500"><Tag class="h-3.5 w-3.5" />Giá bán</div>
                                 <div class="mt-0.5 font-semibold text-slate-900">{{ itemSellPrice(item) !== null ? formatPrice(itemSellPrice(item)) : 'Nhiều giá' }}</div>
                             </div>
                         </div>
@@ -1544,7 +1554,7 @@ const confirm = (payment = {}) => {
 
                 <div class="hidden overflow-x-auto sm:block">
                     <table
-                        class="m-cards w-full min-w-[750px] text-sm"
+                        class="m-cards w-full min-w-[640px] text-sm"
                     >
                         <thead>
                             <tr
@@ -1557,13 +1567,7 @@ const confirm = (payment = {}) => {
                                 </th>
 
                                 <th
-                                    class="w-24 px-3 py-3 text-center"
-                                >
-                                    Đơn vị
-                                </th>
-
-                                <th
-                                    class="w-28 px-3 py-3 text-center"
+                                    class="w-32 px-3 py-3 text-center"
                                 >
                                     Số lượng
                                 </th>
@@ -1641,7 +1645,7 @@ const confirm = (payment = {}) => {
                                                     "
                                                     class="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 ring-1 ring-inset ring-blue-700/10"
                                                 >
-                                                    {{ variantCount(item) }}
+                                                    <Layers class="mr-1 h-3 w-3" />{{ variantCount(item) }}
                                                     biến thể
                                                 </span>
 
@@ -1654,7 +1658,7 @@ const confirm = (payment = {}) => {
                                                     "
                                                     class="inline-flex items-center rounded-md bg-orange-50 px-2 py-0.5 text-[11px] font-medium text-orange-700 ring-1 ring-inset ring-orange-700/10"
                                                 >
-                                                    {{
+                                                    <Smartphone class="mr-1 h-3 w-3" />{{
                                                         (
                                                             item.imeis ||
                                                             []
@@ -1662,39 +1666,16 @@ const confirm = (payment = {}) => {
                                                     }}
                                                     IMEI
                                                 </span>
+                                                <span v-if="itemPromoText(item)" class="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700" :title="itemPromoText(item)"><Gift class="h-3 w-3" />Khuyến mại</span>
+                                                <span v-if="itemNoteText(item)" class="inline-flex items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700" :title="itemNoteText(item)"><FileText class="h-3 w-3" />Ghi chú</span>
                                             </div>
                                         </div>
                                     </div>
                                 </td>
 
-                                <td
-                                    class="px-3 py-3 text-center text-slate-600"
-                                >
-                                <div class="font-medium">
-                                        {{
-                                            itemUnit(
-                                                item
-                                            )
-                                        }}
-                                </div>
-
-                                <div
-                                    v-if="itemConversionHint(item)"
-                                    class="mt-1 text-[11px] font-medium text-indigo-600"
-                                >
-                                    {{ itemConversionHint(item) }}
-                                </div>
-
-                                </td>
-
-                                <td
-                                    class="px-3 py-3 text-center font-semibold text-slate-900"
-                                >
-                                    {{
-                                        itemQuantity(
-                                            item
-                                        )
-                                    }}
+                                <td class="px-3 py-3 text-center">
+                                    <div class="font-semibold text-slate-900">{{ itemQuantity(item) }} {{ itemUnit(item) }}</div>
+                                    <div v-if="itemConversionHint(item)" class="mt-0.5 text-[11px] font-medium text-indigo-600">{{ itemConversionHint(item) }}</div>
                                 </td>
 
                                 <td
@@ -1806,11 +1787,11 @@ const confirm = (payment = {}) => {
                     "
                     class="flex items-center justify-between gap-3 border-t bg-slate-50/50 px-3 py-3 sm:px-4"
                 >
-                    <span
-                        class="font-semibold text-slate-700"
-                    >
-                        Tổng tiền
-                    </span>
+                    <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <span class="font-semibold text-slate-700">Tổng tiền</span>
+                        <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"><Package class="h-3 w-3" />{{ selectedItems.length }} mặt hàng</span>
+                        <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700"><Boxes class="h-3 w-3" />{{ totalQuantity }} sản phẩm</span>
+                    </div>
 
                     <span
                         class="text-right text-base font-bold text-green-600 sm:text-lg"
