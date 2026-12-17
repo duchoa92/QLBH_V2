@@ -834,9 +834,26 @@ const itemEntries = (item) => [
     ...(item.imeis || []).filter((row) => typeof row !== 'string'),
     ...(item.rows || []),
 ]
+// Số sản phẩm là hàng tặng (nhập kho giá 0đ) nằm trong số lượng nhập.
+const itemGiftQty = (item) => {
+    if (item.type === 'simple') return Math.max(0, Number(item.gift_quantity || 0))
+    if (item.type === 'variant') return (item.rows || []).reduce((sum, row) => sum + Math.max(0, Number(row.gift_quantity || 0)), 0)
+    return (item.imeis || []).filter((row) => typeof row !== 'string' && row.is_gift).length
+}
 const itemPromoText = (item) => {
-    const entry = itemEntries(item).find((row) => Number(row.promo_buy) > 0 && Number(row.promo_get) > 0)
-    return entry ? `Khuyến mại: mua ${entry.promo_buy} tặng ${entry.promo_get}` : ''
+    const entry = itemEntries(item).find((row) => (row.promo_type === 'discount' && Number(row.promo_discount_value) > 0)
+        || (Number(row.promo_buy) > 0 && Number(row.promo_get) > 0))
+    if (!entry) return ''
+    if (entry.promo_type === 'discount') {
+        return `Giảm tiền: ${entry.promo_discount_type === 'percent' ? `${entry.promo_discount_value}%` : formatPrice(entry.promo_discount_value)}`
+    }
+    const gifts = itemGiftQty(item)
+    return `Tặng hàng: mua ${entry.promo_buy} tặng ${entry.promo_get}${gifts ? ` (${gifts} sp tặng nhập kho giá 0đ)` : ''}`
+}
+const itemPromoLabel = (item) => {
+    const gifts = itemGiftQty(item)
+    if (gifts > 0) return `Tặng ${gifts}`
+    return itemPromoText(item).startsWith('Giảm') ? 'Giảm giá' : 'Khuyến mại'
 }
 const itemNoteText = (item) => itemEntries(item)
     .map((row) => String(row.extra_info?.note || '').trim())
@@ -1036,7 +1053,7 @@ const total = computed(() =>
                 return (
                     total +
                     Number(
-                        Math.max(0, Number(item.quantity || 0))
+                        Math.max(0, Number(item.quantity || 0) - Number(item.gift_quantity || 0))
                     ) *
                     Number(
                         importPrice(item, item.cost_price)
@@ -1057,7 +1074,7 @@ const total = computed(() =>
                         row
                     ) =>
                         sum +
-                        Math.max(0, Number(row.quantity || 0)) *
+                        Math.max(0, Number(row.quantity || 0) - Number(row.gift_quantity || 0)) *
                         importPrice(item, row.cost_price),
                     0
                 )
@@ -1114,6 +1131,17 @@ const itemVatSuggestion = (item) => item.has_vat
 
 // API và phiếu nhập lưu giá theo đơn vị nhập; nếu người dùng nhập theo
 // đơn vị cơ sở thì đổi sang giá mỗi đơn vị nhập trước khi gửi.
+// Hàng tặng từ NCC: tách thành dòng riêng giá 0đ (is_gift) để vẫn nhập kho bình thường; dòng tính tiền giữ phần còn lại.
+const withGiftLine = (line, giftQuantity) => {
+    const quantity = Number(line.quantity || 0)
+    const gifts = Math.min(Math.max(0, Math.round(Number(giftQuantity || 0))), Math.max(0, quantity - 1))
+    if (gifts <= 0) return [line]
+    return [
+        { ...line, quantity: gifts, cost_price: 0, is_gift: true },
+        { ...line, quantity: quantity - gifts },
+    ]
+}
+
 const importPrice = (item, value) => {
     const price = Number(value || 0)
     if (!item.has_unit_conversion || item.price_unit_basis !== 'base') return price
@@ -1232,7 +1260,7 @@ const confirm = (payment = {}) => {
     form.items = selectedItems.value.flatMap(item => {
         // Sản phẩm thường
         if (item.type === 'simple') {
-            return [{
+            return withGiftLine({
                 product_id: item.product_id,
                 variant_id: null,
                 unit_id: item.unit_id ?? null,
@@ -1246,14 +1274,14 @@ const confirm = (payment = {}) => {
                 supplier_warranty_unit: item.supplier_warranty_unit || 'months',
                 extra_info: itemExtraInfo(item),
                 imeis: [],
-            }]
+            }, item.gift_quantity)
         }
 
         // Sản phẩm có biến thể
         if (item.type === 'variant') {
             return (item.rows || [])
                 .filter(row => Number(row.quantity || 0) > 0)
-                .map(row => ({
+                .flatMap(row => withGiftLine({
                     product_id: item.product_id,
                     variant_id: row.variant_id ?? null,
                     unit_id: item.unit_id ?? null,
@@ -1277,7 +1305,7 @@ const confirm = (payment = {}) => {
                             },
                         }),
                     imeis: [],
-                }))
+                }, row.gift_quantity))
         }
 
         // Sản phẩm IMEI
@@ -1286,8 +1314,9 @@ const confirm = (payment = {}) => {
             ;(item.imeis || []).forEach(imei => {
                 const costPrice = importPrice(item, imei.cost_price ?? item.cost_price)
                 const sellPrice = importPrice(item, imei.sell_price ?? item.sell_price)
-                const key = `${costPrice}-${sellPrice}`
-                if (!groups.has(key)) groups.set(key, { costPrice, sellPrice, imeis: [] })
+                const isGift = Boolean(imei.is_gift)
+                const key = `${costPrice}-${sellPrice}-${isGift ? 1 : 0}`
+                if (!groups.has(key)) groups.set(key, { costPrice, sellPrice, isGift, imeis: [] })
                 groups.get(key).imeis.push(imei)
             })
             return [...groups.values()].map(group => ({
@@ -1297,6 +1326,7 @@ const confirm = (payment = {}) => {
                 unit_name: item.unit_name ?? itemUnit(item),
                 quantity: group.imeis.length,
                 cost_price: group.costPrice,
+                is_gift: group.isGift,
                 sell_price: group.sellPrice,
                 has_vat: item.is_used ? false : Boolean(item.has_vat),
                 is_used: Boolean(item.is_used),
@@ -1314,8 +1344,9 @@ const confirm = (payment = {}) => {
                 const variantId = imei.variant_id ?? null
                 const costPrice = importPrice(item, imei.cost_price ?? item.cost_price)
                 const sellPrice = importPrice(item, imei.sell_price ?? item.sell_price)
-                const key = `${variantId ?? 'none'}-${costPrice}-${sellPrice}`
-                if (!groups.has(key)) groups.set(key, { variantId, costPrice, sellPrice, imeis: [] })
+                const isGift = Boolean(imei.is_gift)
+                const key = `${variantId ?? 'none'}-${costPrice}-${sellPrice}-${isGift ? 1 : 0}`
+                if (!groups.has(key)) groups.set(key, { variantId, costPrice, sellPrice, isGift, imeis: [] })
                 groups.get(key).imeis.push(imei)
             })
             return [...groups.values()].map(group => ({
@@ -1325,6 +1356,7 @@ const confirm = (payment = {}) => {
                 unit_name: item.unit_name ?? itemUnit(item),
                 quantity: group.imeis.length,
                 cost_price: group.costPrice,
+                is_gift: group.isGift,
                 sell_price: group.sellPrice,
                 has_vat: item.is_used ? false : Boolean(item.has_vat),
                 is_used: Boolean(item.is_used),
@@ -1524,7 +1556,7 @@ const confirm = (payment = {}) => {
                                     <span v-if="itemConversionHint(item)" class="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-600">{{ itemConversionHint(item) }}</span>
                                     <span v-if="item.type === 'variant' || item.type === 'imei_variant'" class="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700"><Layers class="h-3 w-3" />{{ variantCount(item) }} biến thể</span>
                                     <span v-if="item.type === 'imei' || item.type === 'imei_variant'" class="inline-flex items-center gap-1 rounded-md bg-orange-50 px-2 py-0.5 text-[11px] font-medium text-orange-700"><Smartphone class="h-3 w-3" />{{ (item.imeis || []).length }} IMEI</span>
-                                    <span v-if="itemPromoText(item)" class="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700" :title="itemPromoText(item)"><Gift class="h-3 w-3" />Khuyến mại</span>
+                                    <span v-if="itemPromoText(item)" class="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700" :title="itemPromoText(item)"><Gift class="h-3 w-3" />{{ itemPromoLabel(item) }}</span>
                                     <span v-if="itemNoteText(item)" class="inline-flex items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700" :title="itemNoteText(item)"><FileText class="h-3 w-3" />Ghi chú</span>
                                     <span v-if="item.is_used" class="inline-flex min-h-6 items-center rounded-md border border-amber-300 bg-amber-100 px-2 text-[11px] font-bold text-amber-800">Sản phẩm cũ</span>
                                     <span v-if="item.has_vat" class="inline-flex min-h-6 items-center rounded-md bg-emerald-500 px-2 text-[11px] font-extrabold tracking-wide text-white shadow-sm shadow-emerald-300/60 ring-1 ring-emerald-300" title="Sản phẩm được đánh dấu có VAT">VAT</span>
@@ -1666,7 +1698,7 @@ const confirm = (payment = {}) => {
                                                     }}
                                                     IMEI
                                                 </span>
-                                                <span v-if="itemPromoText(item)" class="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700" :title="itemPromoText(item)"><Gift class="h-3 w-3" />Khuyến mại</span>
+                                                <span v-if="itemPromoText(item)" class="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700" :title="itemPromoText(item)"><Gift class="h-3 w-3" />{{ itemPromoLabel(item) }}</span>
                                                 <span v-if="itemNoteText(item)" class="inline-flex items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700" :title="itemNoteText(item)"><FileText class="h-3 w-3" />Ghi chú</span>
                                             </div>
                                         </div>

@@ -335,6 +335,9 @@ class StockImportController extends Controller
                 'boolean',
             ],
 
+            // Dòng hàng tặng từ nhà cung cấp: vẫn nhập kho bình thường nhưng giá nhập 0đ.
+            'items.*.is_gift' => ['nullable', 'boolean'],
+
             'items.*.is_used' => [
                 'nullable',
                 'boolean',

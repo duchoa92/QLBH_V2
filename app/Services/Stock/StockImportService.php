@@ -775,10 +775,13 @@ class StockImportService
 
                     // Chỉ dùng làm gợi ý cho lần nhập kế tiếp; giá vốn thực tế khi
                     // bán luôn lấy từ lô FIFO, không lấy từ hai cột này.
-                    if ($variantId !== null) {
-                        ProductVariant::whereKey($variantId)->update(['cost_price' => round($costPrice / $conversionFactor, 2)]);
-                    } else {
-                        Product::whereKey($productId)->update(['cost_price' => round($costPrice / $conversionFactor, 2)]);
+                    // Dòng hàng tặng (giá 0đ) không được làm thay đổi giá nhập gợi ý của sản phẩm.
+                    if (! filter_var($item['is_gift'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                        if ($variantId !== null) {
+                            ProductVariant::whereKey($variantId)->update(['cost_price' => round($costPrice / $conversionFactor, 2)]);
+                        } else {
+                            Product::whereKey($productId)->update(['cost_price' => round($costPrice / $conversionFactor, 2)]);
+                        }
                     }
 
                 }

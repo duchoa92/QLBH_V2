@@ -61,12 +61,9 @@ const editingEntryIndex = ref(null)
 // "Thông tin thêm" (mọi loại sản phẩm): gom Khuyến mại/Tặng và QR/ghi chú, bấm để mở.
 const showMoreInfo = ref(false)
 const showInfoField = computed(() => entryModal.value.mode === 'imei' || props.customerImport)
-const moreInfoFilled = computed(() => {
-    const modal = entryModal.value
-    const promoBuy = modal.mode === 'normal' ? normalPromoBuy.value : modal.promo_buy_input
-    const promoGet = modal.mode === 'normal' ? normalPromoGet.value : modal.promo_get_input
-    return Boolean((showInfoField.value && String(modal.info_text_input || '').trim()) || Number(promoBuy) > 0 || Number(promoGet) > 0)
-})
+const moreInfoFilled = computed(() => Boolean(
+    (showInfoField.value && String(entryModal.value.info_text_input || '').trim()) || currentPromo.value
+))
 
 /* MODAL STATE */
 const entryModal = ref({
@@ -84,9 +81,12 @@ const entryModal = ref({
     quantity_input: 1,
     cost_price_input: 0,
     sell_price_input: 0,
-    // Khuyến mại "mua X tặng Y": giá nhập thực tế của mỗi đơn vị = giá nhập × X / (X + Y). Số lượng nhập là tổng thực nhận (gồm hàng tặng).
+    // Khuyến mại: "gift" = mua X tặng Y (hàng tặng vẫn nhập kho, giá 0đ, số lượng đã gồm hàng tặng); "discount" = giảm tiền (số tiền hoặc %).
     promo_buy_input: null,
     promo_get_input: null,
+    promo_type_input: 'gift',
+    promo_discount_type_input: 'amount',
+    promo_discount_value_input: null,
     price_unit_basis: 'base',
 })
 const entryError = ref('')
@@ -134,52 +134,88 @@ const handleImeiScanned = (code, options = {}) => {
 /* HELPERS */
 const formatPrice = formatNumber
 
-// Khuyến mại mua X tặng Y: cứ mua X thì được tặng thêm Y, số lượng nhập ĐÃ GỒM hàng tặng.
-// Số hàng tặng = số trọn bộ (X + Y) x Y. Tiền phải trả = (số lượng - hàng tặng) x giá gốc, chia đều cho mọi sản phẩm
-// => giá nhập trung bình. Chưa đủ trọn một bộ thì chưa được tặng, giá nhập giữ nguyên giá gốc.
+// KHUYẾN MẠI (giống POS: tặng hàng hoặc giảm tiền)
+// - Tặng hàng "mua X tặng Y": cứ đủ một bộ (X + Y) thì Y sản phẩm là hàng tặng. Số lượng nhập ĐÃ GỒM hàng tặng.
+//   Hàng tặng vẫn là hàng nhập bình thường, vẫn vào kho nhưng giá nhập = 0đ (tách thành dòng riêng khi gửi phiếu).
+// - Giảm tiền: giảm theo số tiền (cho cả dòng) hoặc theo %, trừ thẳng vào giá nhập.
 const hasPromo = (buy, get) => Number(buy || 0) > 0 && Number(get || 0) > 0
 const promoGiftCount = (qty, buy, get) => {
     const q = Math.floor(Number(qty || 0))
     if (!hasPromo(buy, get) || q <= 0) return 0
     return Math.floor(q / (Number(buy) + Number(get))) * Number(get)
 }
-const effectiveCost = (listPrice, buy, get, qty = 1) => {
+// Đọc khuyến mại đang áp dụng từ một dòng (sản phẩm, dòng biến thể, IMEI). Dòng cũ chỉ có mua/tặng được coi là tặng hàng.
+const promoDescriptor = (src) => {
+    if (!src) return null
+    const type = src.promo_type || (hasPromo(src.promo_buy, src.promo_get) ? 'gift' : null)
+    if (type === 'discount' && Number(src.promo_discount_value) > 0) {
+        return { type: 'discount', dtype: src.promo_discount_type === 'percent' ? 'percent' : 'amount', value: Number(src.promo_discount_value) }
+    }
+    if (type === 'gift' && hasPromo(src.promo_buy, src.promo_get)) {
+        return { type: 'gift', buy: Number(src.promo_buy), get: Number(src.promo_get) }
+    }
+    return null
+}
+// Giá nhập cho một đơn vị tính tiền và số hàng tặng (giá 0đ) nằm trong số lượng nhập.
+const calcPromoCost = (listPrice, promo, qty = 1) => {
+    const base = Number(listPrice || 0)
     const q = Math.max(1, Math.floor(Number(qty || 1)))
-    return Math.round(Number(listPrice || 0) * (q - promoGiftCount(q, buy, get)) / q)
+    if (promo?.type === 'gift') return { unitCost: base, giftQty: promoGiftCount(q, promo.buy, promo.get) }
+    if (promo?.type === 'discount') {
+        const unit = promo.dtype === 'percent' ? base * (1 - Math.min(100, promo.value) / 100) : base - promo.value / q
+        return { unitCost: Math.max(0, Math.round(unit)), giftQty: 0 }
+    }
+    return { unitCost: base, giftQty: 0 }
 }
 
-// IMEI: mỗi IMEI là một dòng riêng nên khuyến mại tính theo nhóm các IMEI cùng giá gốc + cùng khuyến mại trong đơn.
-// Tổng tiền của nhóm = (số IMEI - hàng tặng) x giá gốc, chia đều cho từng IMEI (phần lẻ dồn vào các dòng đầu).
+// IMEI: mỗi IMEI là một dòng riêng nên "mua X tặng Y" tính theo nhóm IMEI cùng giá gốc + cùng khuyến mại trong đơn:
+// trong mỗi bộ (X + Y) IMEI, X IMEI đầu tính tiền, Y IMEI cuối là hàng tặng (giá nhập 0đ, vẫn nhập kho).
 const recalcImeiPromo = (item) => {
     const groups = new Map()
     ;(item?.imeis || []).forEach((row) => {
         if (typeof row === 'string') return
-        if (!hasPromo(row.promo_buy, row.promo_get)) {
-            if (row.list_cost_price != null) row.cost_price = Number(row.list_cost_price)
-            return
+        const list = Number(row.list_cost_price ?? row.cost_price ?? 0)
+        const promo = promoDescriptor(row)
+        row.is_gift = false
+        if (promo?.type === 'gift') {
+            const key = `${promo.buy}|${promo.get}|${list}`
+            if (!groups.has(key)) groups.set(key, [])
+            groups.get(key).push(row)
+        } else {
+            row.cost_price = promo ? calcPromoCost(list, promo, 1).unitCost : list
         }
-        const key = `${row.promo_buy}|${row.promo_get}|${row.list_cost_price}`
-        if (!groups.has(key)) groups.set(key, [])
-        groups.get(key).push(row)
     })
     groups.forEach((rows) => {
-        const { promo_buy: buy, promo_get: get, list_cost_price: list } = rows[0]
-        const count = rows.length
-        const total = Math.round(Number(list || 0) * (count - promoGiftCount(count, buy, get)))
-        const base = Math.floor(total / count)
-        let remainder = total - base * count
-        rows.forEach((row) => {
-            row.cost_price = base + (remainder > 0 ? 1 : 0)
-            if (remainder > 0) remainder -= 1
+        const buy = Number(rows[0].promo_buy)
+        const get = Number(rows[0].promo_get)
+        rows.forEach((row, index) => {
+            const gift = index % (buy + get) >= buy
+            row.is_gift = gift
+            row.cost_price = gift ? 0 : Number(row.list_cost_price ?? row.cost_price ?? 0)
         })
     })
+}
+
+// Huy hiệu khuyến mại hiển thị trong danh sách đã thêm.
+const promoBadge = (row) => {
+    if (!row || typeof row === 'string') return null
+    if (row.is_gift) return { text: 'Tặng · 0đ', title: 'Hàng tặng: giá nhập 0đ, vẫn nhập kho' }
+    const promo = promoDescriptor(row)
+    if (!promo) return null
+    if (promo.type === 'discount') {
+        return { text: promo.dtype === 'percent' ? `-${promo.value}%` : `-${formatPrice(promo.value)}`, title: 'Giảm tiền khi nhập' }
+    }
+    if (Number(row.gift_quantity) > 0) return { text: `Tặng ${row.gift_quantity}`, title: `Mua ${promo.buy} tặng ${promo.get}: ${row.gift_quantity} sp tặng giá 0đ` }
+    return { text: `${promo.buy}+${promo.get}`, title: `Khuyến mại: mua ${promo.buy} tặng ${promo.get}` }
 }
 
 // Sản phẩm thường sửa trực tiếp trên item: giá nhập gốc lưu ở list_cost_price, cost_price luôn là giá sau khuyến mại.
 const syncNormalCost = () => {
     const item = entryModal.value.item
     if (!item) return
-    item.cost_price = effectiveCost(item.list_cost_price ?? item.cost_price, item.promo_buy, item.promo_get, item.quantity)
+    const { unitCost, giftQty } = calcPromoCost(item.list_cost_price ?? item.cost_price, promoDescriptor(item), item.quantity)
+    item.cost_price = unitCost
+    item.gift_quantity = giftQty
 }
 const normalCostList = computed({
     get: () => Number(entryModal.value.item?.list_cost_price ?? entryModal.value.item?.cost_price ?? 0),
@@ -190,49 +226,81 @@ const normalCostList = computed({
         syncNormalCost()
     },
 })
-const normalPromoBuy = computed({
-    get: () => entryModal.value.item?.promo_buy ?? null,
-    set: (value) => {
-        const item = entryModal.value.item
+// Ô khuyến mại: sản phẩm thường ghi thẳng lên item, các loại khác dùng ô nhập của modal.
+const promoField = (key) => {
+    const modal = entryModal.value
+    return modal.mode === 'normal' ? (modal.item?.[`promo_${key}`] ?? null) : (modal[`promo_${key}_input`] ?? null)
+}
+const setPromoField = (key, value) => {
+    const modal = entryModal.value
+    if (modal.mode === 'normal') {
+        const item = modal.item
         if (!item) return
         if (item.list_cost_price == null) item.list_cost_price = Number(item.cost_price || 0)
-        item.promo_buy = value === '' ? null : value
+        item[`promo_${key}`] = value
         syncNormalCost()
-    },
+    } else {
+        modal[`promo_${key}_input`] = value
+    }
+}
+const setPromoNumber = (key, value) => setPromoField(key, value === '' || value == null ? null : Number(value))
+const promoType = computed(() => (promoField('type') === 'discount' ? 'discount' : 'gift'))
+const promoDiscountType = computed(() => (promoField('discount_type') === 'percent' ? 'percent' : 'amount'))
+const promoDiscountDisplay = computed(() => {
+    const value = promoField('discount_value')
+    if (!value) return ''
+    return promoDiscountType.value === 'percent' ? String(value) : formatPrice(value)
 })
-const normalPromoGet = computed({
-    get: () => entryModal.value.item?.promo_get ?? null,
-    set: (value) => {
-        const item = entryModal.value.item
-        if (!item) return
-        if (item.list_cost_price == null) item.list_cost_price = Number(item.cost_price || 0)
-        item.promo_get = value === '' ? null : value
-        syncNormalCost()
-    },
-})
+const setPromoDiscountValue = (raw) => {
+    let value
+    if (promoDiscountType.value === 'percent') value = Math.min(100, Number(String(raw).replace(',', '.').replace(/[^0-9.]/g, '')) || 0)
+    else value = parseMoneyInput(raw)
+    setPromoField('discount_value', value || null)
+}
+const togglePromoDiscountType = () => {
+    setPromoField('discount_type', promoDiscountType.value === 'percent' ? 'amount' : 'percent')
+    setPromoField('discount_value', null)
+}
+const currentPromo = computed(() => promoDescriptor({
+    promo_type: promoField('type'),
+    promo_buy: promoField('buy'),
+    promo_get: promoField('get'),
+    promo_discount_type: promoField('discount_type'),
+    promo_discount_value: promoField('discount_value'),
+}))
+
 const promoPreview = computed(() => {
     const modal = entryModal.value
     const item = modal.item
+    const promo = currentPromo.value
+    if (!item || !promo) return null
     const isNormal = modal.mode === 'normal'
-    const buy = Number(isNormal ? item?.promo_buy : modal.promo_buy_input)
-    const get = Number(isNormal ? item?.promo_get : modal.promo_get_input)
-    if (!hasPromo(buy, get)) return null
     const list = isNormal ? normalCostList.value : Number(modal.cost_price_input || 0)
-    let qty
-    if (isNormal) qty = Number(item?.quantity || 0)
-    else if (modal.mode === 'variant') qty = Number(modal.quantity_input || 0)
-    else {
-        const sameGroup = (item?.imeis || []).filter((row, index) => typeof row !== 'string'
-            && index !== editingEntryIndex.value
-            && Number(row.promo_buy) === buy && Number(row.promo_get) === get
-            && Number(row.list_cost_price) === list)
-        qty = sameGroup.length + 1
+
+    if (promo.type === 'discount') {
+        const qty = isNormal ? Number(item.quantity || 1) : (modal.mode === 'variant' ? Number(modal.quantity_input || 1) : 1)
+        return { type: 'discount', dtype: promo.dtype, value: promo.value, cost: calcPromoCost(list, promo, qty).unitCost, perImei: modal.mode === 'imei' }
     }
-    return { buy, get, qty, gifts: promoGiftCount(qty, buy, get), cost: effectiveCost(list, buy, get, qty) }
+
+    if (modal.mode === 'imei') {
+        const sameGroup = (item.imeis || []).map((row, index) => ({ row, index })).filter(({ row, index }) => typeof row !== 'string'
+            && index !== editingEntryIndex.value
+            && Number(row.promo_buy) === promo.buy && Number(row.promo_get) === promo.get
+            && Number(row.list_cost_price) === list)
+        const position = editingEntryIndex.value !== null
+            ? sameGroup.filter(({ index }) => index < editingEntryIndex.value).length
+            : sameGroup.length
+        const cycle = position % (promo.buy + promo.get)
+        return { type: 'gift', mode: 'imei', buy: promo.buy, get: promo.get, isGift: cycle >= promo.buy, cost: list, paidLeft: promo.buy - cycle }
+    }
+
+    const qty = isNormal ? Number(item.quantity || 0) : Number(modal.quantity_input || 0)
+    const gifts = promoGiftCount(qty, promo.buy, promo.get)
+    return { type: 'gift', mode: 'qty', buy: promo.buy, get: promo.get, qty, gifts, paid: qty - gifts, cost: list }
 })
 watch(() => entryModal.value.item?.quantity, () => {
     const item = entryModal.value.item
-    if (entryModal.value.mode === 'normal' && item && hasPromo(item.promo_buy, item.promo_get)) syncNormalCost()
+    if (entryModal.value.mode === 'normal' && item && (promoDescriptor(item) || Number(item.gift_quantity) > 0)) syncNormalCost()
 })
 const formatDate = (value) => value ? formatDateTime(value) : '-'
 const vatRate = computed(() => Math.min(100, Math.max(0, Number(props.vatRate || 0))))
@@ -496,6 +564,9 @@ const openEntryModal = (item) => {
         sell_price_input: defaultSell,
         promo_buy_input: null,
         promo_get_input: null,
+        promo_type_input: 'gift',
+        promo_discount_type_input: 'amount',
+        promo_discount_value_input: null,
         price_unit_basis: priceUnitBasis,
     }
 
@@ -523,6 +594,9 @@ const resetEntryModal = () => {
         sell_price_input: 0,
         promo_buy_input: null,
         promo_get_input: null,
+        promo_type_input: 'gift',
+        promo_discount_type_input: 'amount',
+        promo_discount_value_input: null,
         price_unit_basis: 'base',
     }
     variantSearch.value = ''
@@ -541,12 +615,14 @@ const changePriceUnitBasis = (basis) => {
         record.cost_price = Number(record.cost_price || 0) * multiplier
         if (record.list_cost_price != null) record.list_cost_price = Number(record.list_cost_price || 0) * multiplier
         record.sell_price = Number(record.sell_price || 0) * multiplier
+        if (record.promo_discount_type === 'amount' && record.promo_discount_value) record.promo_discount_value = Number(record.promo_discount_value) * multiplier
     }
     scale(item)
     ;(item.rows || []).forEach(scale)
     ;(item.imeis || []).forEach(scale)
     modal.cost_price_input = Number(modal.cost_price_input || 0) * multiplier
     modal.sell_price_input = Number(modal.sell_price_input || 0) * multiplier
+    if (modal.promo_discount_type_input === 'amount' && modal.promo_discount_value_input) modal.promo_discount_value_input = Number(modal.promo_discount_value_input) * multiplier
     modal.price_unit_basis = basis
     item.price_unit_basis = basis
 }
@@ -582,6 +658,9 @@ const resetEntryInputs = (keepPrices = false, keepVariant = false) => {
     if (!keepPrices) {
         modal.promo_buy_input = null
         modal.promo_get_input = null
+        modal.promo_type_input = 'gift'
+        modal.promo_discount_type_input = 'amount'
+        modal.promo_discount_value_input = null
     }
     modal.cost_price_input = keepPrices ? costPrice : Number(item.cost_price ?? item.import_price ?? 0)
     modal.sell_price_input = keepPrices ? sellPrice : Number(item.sell_price ?? item.price ?? 0)
@@ -607,8 +686,11 @@ const selectImeiEntry = (index, copy = false) => {
     imeiLookup.value = null
     const variant = (entryModal.value.item.available_variants || entryModal.value.item.variants || []).find((option) => Number(option.id) === Number(row.variant_id))
     variantSearch.value = variant ? variantLabel(variant) : ''
+    entryModal.value.promo_type_input = row.promo_type || 'gift'
     entryModal.value.promo_buy_input = row.promo_buy || null
     entryModal.value.promo_get_input = row.promo_get || null
+    entryModal.value.promo_discount_type_input = row.promo_discount_type || 'amount'
+    entryModal.value.promo_discount_value_input = row.promo_discount_value || null
     if (moreInfoFilled.value) showMoreInfo.value = true
     nextTick(() => {
         entryModal.value.cost_price_input = Number(row.list_cost_price ?? row.cost_price ?? entryModal.value.item.cost_price ?? 0)
@@ -661,8 +743,11 @@ const selectVariantEntry = (index, copy = false) => {
     entryModal.value.customer_warranty_duration_unit_input = row.customer_warranty_unit || 'months'
     variantSearch.value = variantLabel(row.variant || (entryModal.value.item.available_variants || []).find((option) => Number(option.id) === Number(row.variant_id)))
     showVariantDropdown.value = false
+    entryModal.value.promo_type_input = row.promo_type || 'gift'
     entryModal.value.promo_buy_input = row.promo_buy || null
     entryModal.value.promo_get_input = row.promo_get || null
+    entryModal.value.promo_discount_type_input = row.promo_discount_type || 'amount'
+    entryModal.value.promo_discount_value_input = row.promo_discount_value || null
     nextTick(() => {
         entryModal.value.cost_price_input = Number(row.list_cost_price ?? row.cost_price ?? 0)
         entryModal.value.sell_price_input = Number(row.sell_price || 0)
@@ -685,7 +770,8 @@ const addEntry = async () => {
 
         if (!item.rows) item.rows = []
         const promo = rowPromo(modal)
-        const rowCost = effectiveCost(promo.list_cost_price, promo.promo_buy, promo.promo_get, qty)
+        const promoInfo = promoDescriptor(promo)
+        const priced = calcPromoCost(promo.list_cost_price, promoInfo, qty)
         if (editingEntryIndex.value !== null) {
             item.rows[editingEntryIndex.value] = {
                 ...item.rows[editingEntryIndex.value],
@@ -693,7 +779,8 @@ const addEntry = async () => {
                 variant,
                 quantity: qty,
                 ...promo,
-                cost_price: rowCost,
+                cost_price: priced.unitCost,
+                gift_quantity: priced.giftQty,
                 sell_price: Number(modal.sell_price_input),
                 ...variantRowWarranty(modal),
             }
@@ -701,21 +788,28 @@ const addEntry = async () => {
             return true
         }
 
-        // Không gộp hai lô cùng biến thể nếu giá nhập/giá bán khác nhau.
+        // Không gộp hai lô cùng biến thể nếu giá nhập/giá bán/khuyến mại khác nhau.
         // Mỗi giá là một lô tồn riêng để xuất FIFO và tính lãi chính xác.
+        // Giảm theo số tiền là giảm cho cả dòng nên không gộp với dòng khác.
         const rowWarranty = variantRowWarranty(modal)
-        const exist = item.rows.find(row =>
+        const mergeable = !(promoInfo?.type === 'discount' && promoInfo.dtype === 'amount')
+        const exist = mergeable ? item.rows.find(row =>
             Number(row.variant_id) === Number(variant.id)
             && Number(row.list_cost_price ?? row.cost_price) === promo.list_cost_price
+            && (row.promo_type || null) === promo.promo_type
             && Number(row.promo_buy || 0) === Number(promo.promo_buy || 0)
             && Number(row.promo_get || 0) === Number(promo.promo_get || 0)
+            && (row.promo_discount_type || null) === promo.promo_discount_type
+            && Number(row.promo_discount_value || 0) === Number(promo.promo_discount_value || 0)
             && Number(row.sell_price) === Number(modal.sell_price_input)
             && sameRowWarranty(row, rowWarranty)
-        )
+        ) : null
 
         if (exist) {
             exist.quantity += qty
-            exist.cost_price = effectiveCost(promo.list_cost_price, promo.promo_buy, promo.promo_get, exist.quantity)
+            const merged = calcPromoCost(promo.list_cost_price, promoInfo, exist.quantity)
+            exist.cost_price = merged.unitCost
+            exist.gift_quantity = merged.giftQty
             exist.sell_price = Number(modal.sell_price_input)
         } else {
             item.rows.push({
@@ -723,7 +817,8 @@ const addEntry = async () => {
                 variant,
                 quantity: qty,
                 ...promo,
-                cost_price: rowCost,
+                cost_price: priced.unitCost,
+                gift_quantity: priced.giftQty,
                 sell_price: Number(modal.sell_price_input),
                 ...rowWarranty,
             })
@@ -795,11 +890,20 @@ const addEntry = async () => {
 
 // Thông tin khuyến mại lưu cùng dòng: list_cost_price là giá nhập gốc, cost_price là giá đã chia theo khuyến mại.
 const rowPromo = (modal) => {
-    const active = hasPromo(modal.promo_buy_input, modal.promo_get_input)
+    const promo = promoDescriptor({
+        promo_type: modal.promo_type_input,
+        promo_buy: modal.promo_buy_input,
+        promo_get: modal.promo_get_input,
+        promo_discount_type: modal.promo_discount_type_input,
+        promo_discount_value: modal.promo_discount_value_input,
+    })
     return {
         list_cost_price: Number(modal.cost_price_input || 0),
-        promo_buy: active ? Number(modal.promo_buy_input) : null,
-        promo_get: active ? Number(modal.promo_get_input) : null,
+        promo_type: promo?.type || null,
+        promo_buy: promo?.type === 'gift' ? promo.buy : null,
+        promo_get: promo?.type === 'gift' ? promo.get : null,
+        promo_discount_type: promo?.type === 'discount' ? promo.dtype : null,
+        promo_discount_value: promo?.type === 'discount' ? promo.value : null,
     }
 }
 
@@ -808,8 +912,12 @@ const updateRowMoney = (row, key, event) => {
     // Sửa trực tiếp giá nhập trong bảng = giá cuối cùng, bỏ khuyến mại đã gắn với dòng.
     if (key === 'cost_price') {
         row.list_cost_price = row[key]
+        row.promo_type = null
         row.promo_buy = null
         row.promo_get = null
+        row.promo_discount_type = null
+        row.promo_discount_value = null
+        row.gift_quantity = 0
     }
 }
 
@@ -1113,36 +1221,74 @@ onBeforeUnmount(() => {
                         </button>
                     </div>
 
-                    <div v-if="entryModal.item && showMoreInfo" class="grid min-w-0 grid-cols-2 gap-2.5 !basis-full" :class="showInfoField ? 'sm:grid-cols-4' : 'sm:max-w-sm'">
-                        <template v-if="entryModal.mode !== 'normal'">
-                            <FloatingInput v-model.number="entryModal.promo_buy_input" type="number" min="0" label="Khuyến mại: mua" />
-                            <FloatingInput v-model.number="entryModal.promo_get_input" type="number" min="0" label="Tặng" />
-                        </template>
-                        <template v-else>
-                            <FloatingInput v-model.number="normalPromoBuy" type="number" min="0" label="Khuyến mại: mua" />
-                            <FloatingInput v-model.number="normalPromoGet" type="number" min="0" label="Tặng" />
-                        </template>
-                        <div v-if="showInfoField" class="relative col-span-2 min-w-0">
-                            <FloatingInput
-                                v-model="entryModal.info_text_input"
-                                label="QR, ghi chú"
-                                :floating-label="false"
-                                placeholder-text="QR, service code, ghi chú..."
-                                placeholder-class="right-11 overflow-hidden text-ellipsis whitespace-nowrap"
-                                input-class="pr-12 !pt-2"
-                            />
-                            <BarcodeCameraButton
-                                class="absolute right-1 top-1/2 z-10 -translate-y-1/2"
-                                @scanned="appendScannedInfo"
-                            />
+                    <div v-if="entryModal.item && showMoreInfo" class="min-w-0 space-y-2.5 !basis-full">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="inline-flex items-center gap-1 text-xs font-semibold text-slate-500"><Gift class="h-3.5 w-3.5" />Khuyến mại</span>
+                            <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold">
+                                <button type="button" class="rounded-md px-3 py-1 transition" :class="promoType === 'gift' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'" @click="setPromoField('type', 'gift')">Tặng hàng</button>
+                                <button type="button" class="rounded-md px-3 py-1 transition" :class="promoType === 'discount' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'" @click="setPromoField('type', 'discount')">Giảm tiền</button>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5" :class="showInfoField ? 'sm:grid-cols-4' : 'sm:max-w-sm'">
+                            <template v-if="promoType === 'gift'">
+                                <FloatingInput :model-value="promoField('buy')" type="number" min="0" label="Mua" @update:model-value="setPromoNumber('buy', $event)" />
+                                <FloatingInput :model-value="promoField('get')" type="number" min="0" label="Tặng" @update:model-value="setPromoNumber('get', $event)" />
+                            </template>
+                            <div v-else class="relative col-span-2 min-w-0">
+                                <FloatingInput
+                                    :model-value="promoDiscountDisplay"
+                                    type="text"
+                                    inputmode="numeric"
+                                    input-class="pr-12"
+                                    :label="promoDiscountType === 'percent' ? 'Giảm (%)' : (entryModal.mode === 'imei' ? 'Số tiền giảm / IMEI' : 'Số tiền giảm (cả dòng)')"
+                                    @update:model-value="setPromoDiscountValue($event)"
+                                />
+                                <button
+                                    type="button"
+                                    class="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-sm font-extrabold text-white shadow-sm"
+                                    :class="promoDiscountType === 'percent' ? 'bg-amber-500 hover:bg-amber-600' : 'bg-blue-600 hover:bg-blue-700'"
+                                    title="Đổi giữa số tiền và %"
+                                    @click="togglePromoDiscountType"
+                                >{{ promoDiscountType === 'percent' ? '%' : $currency() }}</button>
+                            </div>
+                            <div v-if="showInfoField" class="relative col-span-2 min-w-0">
+                                <FloatingInput
+                                    v-model="entryModal.info_text_input"
+                                    label="QR, ghi chú"
+                                    :floating-label="false"
+                                    placeholder-text="QR, service code, ghi chú..."
+                                    placeholder-class="right-11 overflow-hidden text-ellipsis whitespace-nowrap"
+                                    input-class="pr-12 !pt-2"
+                                />
+                                <BarcodeCameraButton
+                                    class="absolute right-1 top-1/2 z-10 -translate-y-1/2"
+                                    @scanned="appendScannedInfo"
+                                />
+                            </div>
                         </div>
                     </div>
 
                 <div v-if="entryModal.item" class="contents">
-                    <div v-if="promoPreview" class="max-w-full rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs">
-                        <span class="font-bold text-violet-800">Giá nhập sau KM: {{ formatPrice(promoPreview.cost) }} {{ $currency() }}</span>
-                        <span v-if="promoPreview.gifts > 0" class="ml-1 text-violet-700">(mua {{ promoPreview.buy }} tặng {{ promoPreview.get }}: {{ promoPreview.qty }} sp có {{ promoPreview.gifts }} sp tặng, giá chia đều; số lượng đã gồm hàng tặng)</span>
-                        <span v-else class="ml-1 text-violet-700">(mua {{ promoPreview.buy }} tặng {{ promoPreview.get }}: cần từ {{ promoPreview.buy + promoPreview.get }} sp mới được tặng, hiện {{ promoPreview.qty }} sp nên giữ giá gốc)</span>
+                    <div v-if="promoPreview" class="max-w-full rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-700">
+                        <template v-if="promoPreview.type === 'discount'">
+                            <span class="font-bold text-violet-800">Giá nhập sau giảm: {{ formatPrice(promoPreview.cost) }} {{ $currency() }}</span>
+                            <span class="ml-1">(giảm {{ promoPreview.dtype === 'percent' ? `${promoPreview.value}%` : `${formatPrice(promoPreview.value)} ${$currency()}` }}{{ promoPreview.dtype === 'amount' ? (promoPreview.perImei ? ' / IMEI' : ' cho cả dòng') : '' }})</span>
+                        </template>
+                        <template v-else-if="promoPreview.mode === 'imei'">
+                            <span v-if="promoPreview.isGift" class="font-bold text-violet-800">IMEI này là hàng tặng: giá nhập 0 {{ $currency() }}, vẫn nhập kho</span>
+                            <template v-else>
+                                <span class="font-bold text-violet-800">IMEI này tính tiền: {{ formatPrice(promoPreview.cost) }} {{ $currency() }}</span>
+                                <span class="ml-1">(còn {{ promoPreview.paidLeft }} IMEI tính tiền kể cả IMEI này, sau đó {{ promoPreview.get }} IMEI tặng giá 0 {{ $currency() }})</span>
+                            </template>
+                        </template>
+                        <template v-else-if="promoPreview.gifts > 0">
+                            <span class="font-bold text-violet-800">{{ promoPreview.paid }} sp tính tiền × {{ formatPrice(promoPreview.cost) }} + {{ promoPreview.gifts }} sp tặng giá 0 {{ $currency() }}</span>
+                            <span class="ml-1">(mua {{ promoPreview.buy }} tặng {{ promoPreview.get }}; số lượng đã gồm hàng tặng, hàng tặng vẫn nhập kho)</span>
+                        </template>
+                        <template v-else>
+                            <span class="font-bold text-violet-800">Mua {{ promoPreview.buy }} tặng {{ promoPreview.get }}</span>
+                            <span class="ml-1">(cần từ {{ promoPreview.buy + promoPreview.get }} sp mới được tặng, hiện {{ promoPreview.qty }} sp)</span>
+                        </template>
                     </div>
                     <div v-if="entryModal.item.has_vat" class="max-w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs">
                         <span class="font-bold text-amber-800">Thuế dự kiến: {{ formatPrice(vatEstimate) }} {{ $currency() }}</span>
@@ -1205,8 +1351,8 @@ onBeforeUnmount(() => {
                                     <Layers class="h-3.5 w-3.5 shrink-0 text-violet-500" />
                                     {{ imeiVariantLabel(row) }}
                                 </span>
-                                <span v-if="typeof row !== 'string' && row.promo_buy && row.promo_get" class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700" :title="`Khuyến mại: mua ${row.promo_buy} tặng ${row.promo_get}`">
-                                    <Gift class="h-3 w-3" />{{ row.promo_buy }}+{{ row.promo_get }}
+                                <span v-if="promoBadge(row)" class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700" :title="promoBadge(row).title">
+                                    <Gift class="h-3 w-3" />{{ promoBadge(row).text }}
                                 </span>
                                 <span v-if="typeof row !== 'string' && row.extra_info?.note" class="inline-flex items-center text-slate-500" :title="row.extra_info.note">
                                     <FileText class="h-3.5 w-3.5" />
@@ -1264,8 +1410,8 @@ onBeforeUnmount(() => {
                                     <span class="break-words text-sm font-bold text-slate-900">{{ variantLabel(row.variant) }}</span>
                                 </span>
                                 <span class="text-xs font-medium text-slate-600">SL: {{ row.quantity }}</span>
-                                <span v-if="row.promo_buy && row.promo_get" class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700" :title="`Khuyến mại: mua ${row.promo_buy} tặng ${row.promo_get}`">
-                                    <Gift class="h-3 w-3" />{{ row.promo_buy }}+{{ row.promo_get }}
+                                <span v-if="promoBadge(row)" class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700" :title="promoBadge(row).title">
+                                    <Gift class="h-3 w-3" />{{ promoBadge(row).text }}
                                 </span>
                             </div>
                             <div class="flex shrink-0 items-center">
