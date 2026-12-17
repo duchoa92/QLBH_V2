@@ -1,4 +1,5 @@
 <script setup>
+import { showRepairPaymentResult } from '@/utils/paymentResult';
 import { ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import axios from 'axios';
@@ -28,7 +29,7 @@ const confirmPayment = async (payment) => {
     loading.value = true;
     try {
         await axios.post(route('repairs.return', props.repair.id), payment);
-        toast.success('Đã thanh toán và trả máy cho khách');
+        showRepairPaymentResult(props.repair, payment);
         refreshRepairsPage();
         emit('close');
     } catch (error) {
@@ -47,7 +48,7 @@ const confirmZeroReturn = async () => {
             paid_amount: 0,
             note: props.repair.warranty_covered_amount > 0 ? 'Toàn bộ chi phí được bảo hành' : 'Không phát sinh thanh toán',
         });
-        toast.success('Đã xác nhận trả máy, không phát sinh thanh toán');
+        showRepairPaymentResult(props.repair, { paid_amount: 0 });
         refreshRepairsPage();
         emit('close');
     } catch (error) {

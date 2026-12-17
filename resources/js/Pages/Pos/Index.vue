@@ -500,7 +500,7 @@ const handleCheckout = async (data) => {
             return
         }
 
-        presentPaymentOutcome(res?.data, expectedAmount)
+        presentPaymentOutcome(res?.data, expectedAmount, true)
         await refreshShiftSummary()
         // sau khi TT thành công chuyển về tab có DL
         switchToNextTab()

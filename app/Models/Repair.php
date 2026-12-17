@@ -80,6 +80,7 @@ class Repair extends Model
         'labor_cost',
         'surcharge',
         'final_cost',
+        'discount_amount',
         'paid_amount',
         'change_amount',
         'payment_method',

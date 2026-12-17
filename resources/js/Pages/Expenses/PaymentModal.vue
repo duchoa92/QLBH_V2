@@ -1,4 +1,5 @@
 <script setup>
+import { showPaymentResult } from '@/utils/paymentResult'
 import { computed, ref } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import { Banknote, Check, CircleCheck, Coins, CreditCard, Landmark, TriangleAlert, Wallet, Zap } from 'lucide-vue-next'
@@ -63,7 +64,11 @@ const submit = () => {
         clientError.value = `Chỉ số mới phải lớn hơn chỉ số cũ (${fmtNum(oldIndex)})!`
         return
     }
-    const options = { preserveScroll: true, onFinish: () => { if (form.wasSuccessful) emit('close') } }
+    const options = { preserveScroll: true, onFinish: () => {
+        if (!form.wasSuccessful) return
+        showPaymentResult({ paid: num(form.paid_amount), change: Math.max(0, diff.value), debt: Math.max(0, -diff.value) })
+        emit('close')
+    } }
     if (isRecurring) {
         form.transform(data => ({ ...data, period: props.period, new_index: isMeter ? data.new_index : null, unit_price: isMeter ? data.unit_price : null }))
             .post(route('expenses.recurring.paid', row.id), options)

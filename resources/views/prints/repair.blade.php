@@ -466,6 +466,27 @@
 
     </div>
 
+    <!-- THANH TOÁN -->
+
+    @if(in_array($repair->status, ['done', 'returned'], true))
+        @php($money = fn ($v) => number_format((float) $v, 0, '.', $thousandsSeparator) . ' ' . setting('currency_symbol', '₫'))
+        <div class="section">
+            <div class="section-title">Chi phí sửa chữa</div>
+            @foreach($repair->parts as $part)
+                <div class="item">{{ $part->product_name }} × {{ $part->quantity }}: {{ $money($part->subtotal) }}</div>
+            @endforeach
+            <div class="item">Công sửa: {{ $money($repair->labor_cost) }}</div>
+            <div class="item">Phụ phí: {{ $money($repair->surcharge) }}</div>
+            @if((float) $repair->warranty_covered_amount > 0)
+                <div class="item">Được bảo hành: −{{ $money($repair->warranty_covered_amount) }}</div>
+            @endif
+            @if((float) $repair->discount_amount > 0)
+                <div class="item">Giảm giá: −{{ $money($repair->discount_amount) }}</div>
+            @endif
+            <div class="item"><strong>Khách cần thanh toán: {{ $money($repair->final_cost) }}</strong></div>
+        </div>
+    @endif
+
     <!-- IMAGES -->
 
     @if($repair->images->count())

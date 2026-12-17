@@ -6,6 +6,7 @@ import { computed, ref } from 'vue'
 import { allocateSaleVat } from '@/utils/lineVat'
 import {
     CheckCircle2,
+    BadgePercent,
     Gift,
     Printer,
     SquarePen,
@@ -396,16 +397,13 @@ const cancelReason = computed(() =>
                                                 {{ item.warranty_note }}
                                             </div>
 
-                                            <div
-                                                v-if="Number(item.discount_value || 0) > 0"
-                                                class="mt-1 text-xs font-bold text-rose-600"
-                                            >
-                                                <template v-if="item.discount_type === 'percent'">
-                                                    (Giảm {{ item.discount_value }}%)
-                                                </template>
-                                                <template v-else>
-                                                    (Giảm {{ money(item.discount_value) }})
-                                                </template>
+                                            <div v-if="Number(item.discount_value || 0) > 0 || item.gifts?.length || item.gift_product" class="mt-1.5 flex flex-wrap gap-1.5 text-xs font-semibold">
+                                                <span v-if="Number(item.discount_value || 0) > 0" class="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-0.5 text-rose-700">
+                                                    <BadgePercent :size="13" /> Giảm {{ item.discount_type === 'percent' ? `${item.discount_value}%` : money(item.discount_value) }}
+                                                </span>
+                                                <span v-for="(gift, giftIndex) in [...(item.gifts || []), ...(item.gift_product ? [{ product: item.gift_product }] : [])]" :key="giftIndex" class="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-800">
+                                                    <Gift :size="13" /> Tặng {{ gift.product?.name || gift.product_name || 'quà' }} × {{ gift.quantity || 1 }}
+                                                </span>
                                             </div>
 
                                             <div v-if="item.note" class="mt-1 text-xs italic text-slate-400">
@@ -441,57 +439,6 @@ const cancelReason = computed(() =>
                                         <td v-if="showVatColumn" class="px-3 py-2.5 text-right text-xs font-bold whitespace-nowrap" :class="lineVats[index] > 0 ? 'text-emerald-700' : 'text-slate-300'" :data-m-hide="lineVats[index] > 0 ? null : ''">
                                             {{ lineVats[index] > 0 ? money(lineVats[index]) : '—' }}
                                         </td>
-                                    </tr>
-
-                                    <!-- QUÀ TẶNG -->
-                                    <tr
-                                        v-for="(gift, giftIndex) in item.gifts || []"
-                                        :key="`gift-${item.id || index}-${gift.id || giftIndex}`"
-                                        class="bg-emerald-50/40 text-xs"
-                                    >
-                                        <td class="px-3 py-2 text-center text-slate-300" data-m-hide>-</td>
-                                        <td class="px-3 py-2 text-emerald-800" data-m-wide>
-                                            <span class="inline-flex items-center gap-1 font-bold">
-                                                <Gift :size="13" class="text-emerald-600" />
-                                                {{ gift.product?.name || gift.product_name || 'Quà tặng' }}
-                                                <span class="rounded-full border border-emerald-200 bg-emerald-100/60 px-2 py-0.5 text-[10px] font-bold text-emerald-700 md:hidden">Quà tặng</span>
-                                            </span>
-                                        </td>
-                                        <td class="px-3 py-2 text-center whitespace-nowrap" data-m-hide>
-                                            <span class="inline-block rounded-full border border-emerald-200 bg-emerald-100/60 px-2.5 py-0.5 text-xs font-bold text-emerald-700 whitespace-nowrap">
-                                                Quà tặng
-                                            </span>
-                                        </td>
-                                        <td class="px-3 py-2 text-center font-bold text-slate-700">
-                                            {{ gift.quantity || 1 }}
-                                        </td>
-                                        <td class="px-3 py-2 text-right text-xs text-slate-400 line-through whitespace-nowrap">
-                                            {{ money(gift.product?.retail_price || gift.product?.sell_price || gift.product?.price) }}
-                                        </td>
-                                        <td class="px-3 py-2 text-right font-bold text-emerald-600 whitespace-nowrap">{{ money(0) }}</td>
-                                        <td v-if="showVatColumn" data-m-hide></td>
-                                    </tr>
-
-                                    <tr v-if="item.gift_product" class="bg-emerald-50/40 text-xs">
-                                        <td class="px-3 py-2 text-center text-slate-300" data-m-hide>-</td>
-                                        <td class="px-3 py-2 text-emerald-800" data-m-wide>
-                                            <span class="inline-flex items-center gap-1 font-bold">
-                                                <Gift :size="13" class="text-emerald-600" />
-                                                {{ item.gift_product.name }}
-                                                <span class="rounded-full border border-emerald-200 bg-emerald-100/60 px-2 py-0.5 text-[10px] font-bold text-emerald-700 md:hidden">Quà tặng</span>
-                                            </span>
-                                        </td>
-                                        <td class="px-3 py-2 text-center whitespace-nowrap" data-m-hide>
-                                            <span class="inline-block rounded-full border border-emerald-200 bg-emerald-100/60 px-2.5 py-0.5 text-xs font-bold text-emerald-700 whitespace-nowrap">
-                                                Quà tặng
-                                            </span>
-                                        </td>
-                                        <td class="px-3 py-2 text-center font-bold text-slate-700">1</td>
-                                        <td class="px-3 py-2 text-right text-xs text-slate-400 line-through whitespace-nowrap">
-                                            {{ money(item.gift_product.retail_price || item.gift_product.sell_price || item.gift_product.price) }}
-                                        </td>
-                                        <td class="px-3 py-2 text-right font-bold text-emerald-600 whitespace-nowrap">{{ money(0) }}</td>
-                                        <td v-if="showVatColumn" data-m-hide></td>
                                     </tr>
                                 </template>
                             </tbody>
@@ -542,11 +489,11 @@ const cancelReason = computed(() =>
                             v-if="Number(invoice.discount || 0) > 0"
                             class="flex justify-between text-rose-600 font-medium"
                         >
-                            <span>Chiết khấu sản phẩm:</span>
+                            <span class="inline-flex items-center gap-1"><BadgePercent :size="13" /> Chiết khấu sản phẩm:</span>
                             <span>-{{ money(invoice.discount) }}</span>
                         </div>
 
-                        <div v-if="Number(invoice.invoice_discount || 0) > 0" class="flex justify-between text-rose-600 font-medium"><span>Chiết khấu đơn:</span><span>-{{ money(invoice.invoice_discount) }}</span></div>
+                        <div v-if="Number(invoice.invoice_discount || 0) > 0" class="flex justify-between text-rose-600 font-medium"><span class="inline-flex items-center gap-1"><BadgePercent :size="13" /> Chiết khấu đơn:</span><span>-{{ money(invoice.invoice_discount) }}</span></div>
                         <div v-if="Number(invoice.tax || 0) > 0" class="flex justify-between text-emerald-700 font-medium"><span>VAT:</span><span>{{ money(invoice.tax) }}</span></div>
                         <div v-else-if="invoice.items?.some(item => item.has_vat)" class="flex justify-between text-slate-500 font-medium"><span>Nhãn VAT hàng nhập:</span><span>Chỉ để nhận biết</span></div>
                         <div v-if="Number(invoice.extra_fee || 0) > 0" class="flex justify-between text-slate-600 font-medium"><span>Phí phụ thu:</span><span>{{ money(invoice.extra_fee) }}</span></div>

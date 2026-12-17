@@ -1,4 +1,5 @@
 <script setup>
+import { showRepairPaymentResult } from '@/utils/paymentResult';
 import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import PaginationBar from '@/Components/UI/PaginationBar.vue';
@@ -338,7 +339,7 @@ const confirmZeroReturn = async () => {
             paid_amount: 0,
             note: repair.warranty_covered_amount > 0 ? 'Toàn bộ chi phí được bảo hành' : 'Không phát sinh thanh toán',
         });
-        toast.success('Đã xác nhận trả máy, không phát sinh thanh toán');
+        showRepairPaymentResult(repair, { paid_amount: 0 });
         returnConfirmRepair.value = null;
         requestRepairs(currentPage.value);
     } catch (error) {
@@ -474,7 +475,7 @@ const quickStatuses = [
     { value: '', label: 'Tất cả', countKey: 'total_count' },
     { value: 'pending', label: 'Tiếp nhận', countKey: 'pending_count' },
     { value: 'repairing', label: 'Đang sửa', countKey: 'repairing_count' },
-    { value: 'done', label: 'Hoàn tất sửa', countKey: 'done_count' },
+    { value: 'done', label: 'Chờ trả khách', countKey: 'done_count' },
     { value: 'returned', label: 'Đã trả khách', countKey: 'returned_count' },
     { value: 'cancelled', label: 'Đã hủy', countKey: 'cancelled_count' },
 ];
@@ -531,7 +532,7 @@ const confirmPayment = async (payment) => {
     paymentLoading.value = true;
     try {
         await axios.post(route('repairs.return', paymentRepair.value.id), payment);
-        toast.success('Đã thanh toán và trả máy cho khách');
+        showRepairPaymentResult(paymentRepair.value, payment);
         paymentRepair.value = null;
         requestRepairs(currentPage.value);
     } catch (error) {

@@ -220,6 +220,7 @@ class RepairController extends Controller
                 'estimated_cost' => $repair->estimated_cost,
 
                 'final_cost' => $repair->final_cost,
+                'discount_amount' => $repair->discount_amount,
                 'parts_total' => $repair->parts_total,
                 'labor_cost' => $repair->labor_cost,
                 'surcharge' => $repair->surcharge,
@@ -398,7 +399,11 @@ class RepairController extends Controller
                 ->pluck('issue')
                 ->flatten()
                 ->filter()
-                ->unique()
+                // Lỗi gặp nhiều nhất đứng trước.
+                ->countBy()
+                ->sortDesc()
+                ->keys()
+                ->map(fn ($issue) => (string) $issue)
                 ->values();
 
             $accessories = Repair::query()
@@ -1330,6 +1335,7 @@ class RepairController extends Controller
             'description' => ['nullable', 'string', 'max:1000'],
             'issue' => ['nullable', 'array'],
             'issue.*' => ['string', 'max:255'],
+            'note' => ['nullable', 'string', 'max:1000'],
             'waiting_for_parts' => ['nullable', 'boolean'],
             'waiting_mode' => ['nullable', 'in:repair_now,parts,wait_repair'],
             'parts_needed' => ['required_if:waiting_mode,parts', 'nullable', 'string', 'max:1000'],
@@ -1358,6 +1364,9 @@ class RepairController extends Controller
         DB::transaction(function () use ($request, $repair, $status, $waitingMode, $wasWaitingForParts, $waitingForParts): void {
             $progressIssues = $request->input('issue', []);
             $repairChanges = ['status' => $status];
+            if ($request->has('note')) {
+                $repairChanges['note'] = $request->input('note');
+            }
             if ($progressIssues !== []) {
                 $repairChanges['issue'] = array_values(array_unique(array_merge($repair->issue ?? [], $progressIssues)));
             }
@@ -1437,6 +1446,9 @@ class RepairController extends Controller
             'parts.*.variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
             'parts.*.quantity' => ['required', 'integer', 'min:1'],
             'parts.*.unit_price' => ['required', 'numeric', 'min:0'],
+            'parts.*.is_gift' => ['nullable', 'boolean'],
+            'note' => ['nullable', 'string', 'max:1000'],
+            'discount_amount' => ['nullable', 'numeric', 'min:0'],
             'labor_cost' => ['required', 'numeric', 'min:0'],
             'surcharge' => ['required', 'numeric', 'min:0'],
             'warranty_covered_amount' => ['nullable', 'numeric', 'min:0'],
@@ -1526,14 +1538,15 @@ class RepairController extends Controller
                     $product->decrement('stock', $line['quantity']);
                 }
 
-                $unitPrice = (float) $line['unit_price'];
+                $isGift = (bool) ($line['is_gift'] ?? false);
+                $unitPrice = $isGift ? 0.0 : (float) $line['unit_price'];
                 $subtotal = $unitPrice * (int) $line['quantity'];
                 $partsTotal += $subtotal;
                 $repairPart = RepairPart::query()->create([
                     'repair_id' => $repair->id,
                     'product_id' => $product->id,
                     'variant_id' => $variant?->id,
-                    'product_name' => $product->name . ($variant ? ' · ' . collect($variant->attributes ?? [])->values()->implode(' / ') : ''),
+                    'product_name' => ($isGift ? 'Quà tặng: ' : '') . $product->name . ($variant ? ' · ' . collect($variant->attributes ?? [])->values()->implode(' / ') : ''),
                     'sku' => $variant?->sku ?: $product->sku,
                     'quantity' => $line['quantity'],
                     'unit_price' => $unitPrice,
@@ -1555,7 +1568,8 @@ class RepairController extends Controller
             $coveredAmount = $data['billing_type'] === 'warranty' && ! $declineWarranty
                 ? min($grossTotal, (float) ($data['warranty_covered_amount'] ?? 0))
                 : 0.0;
-            $total = max(0, $grossTotal - $coveredAmount);
+            $discount = min(max(0, $grossTotal - $coveredAmount), (float) ($data['discount_amount'] ?? 0));
+            $total = max(0, $grossTotal - $coveredAmount - $discount);
             $finalType = $data['billing_type'] === 'warranty' && ! $declineWarranty ? 'warranty' : 'repair';
             $warrantyStatus = $declineWarranty ? 'declined' : ($finalType === 'warranty' ? 'accepted' : ($hasWarrantySource ? 'service' : null));
             $repair->update([
@@ -1568,6 +1582,8 @@ class RepairController extends Controller
                 'labor_cost' => $labor,
                 'surcharge' => $surcharge,
                 'final_cost' => $total,
+                'discount_amount' => $discount,
+                'note' => array_key_exists('note', $data) ? $data['note'] : $repair->note,
                 'warranty_covered_amount' => $coveredAmount,
                 'repair_warranty_days' => (int) $data['repair_warranty_days'],
                 'status' => 'done',
@@ -1581,6 +1597,7 @@ class RepairController extends Controller
                 'description' => 'Linh kiện: ' . number_format($partsTotal, 0, ',', '.') . 'đ · Công sửa: ' . number_format($labor, 0, ',', '.') . 'đ · Phụ phí: ' . number_format($surcharge, 0, ',', '.') . 'đ'
                     . ($finalType === 'warranty' ? ' · Loại xử lý: bảo hành' : ' · Loại xử lý: sửa dịch vụ')
                     . ($coveredAmount > 0 ? ' · Tổng chi phí: ' . number_format($grossTotal, 0, ',', '.') . 'đ · Được bảo hành: ' . number_format($coveredAmount, 0, ',', '.') . 'đ' : '')
+                    . ($discount > 0 ? ' · Giảm giá: ' . number_format($discount, 0, ',', '.') . 'đ' : '')
                     . ' · Khách thanh toán: ' . number_format($total, 0, ',', '.') . 'đ'
                     . ($declineWarranty ? ' · Từ chối bảo hành: ' . $data['decline_reason'] : '')
                     . ($data['repair_warranty_days'] > 0 ? ' · Bảo hành lần sửa: ' . $data['repair_warranty_days'] . ' ngày từ lúc trả máy' : ''),

@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\CustomerDebt;
 use App\Models\Supplier;
 use App\Models\SupplierDebt;
+use App\Models\Repair;
 use App\Models\Sale;
 use App\Models\StockImport;
 use App\Support\FuzzyMatcher;
@@ -78,6 +79,10 @@ class DebtPaymentController extends Controller
                     'due' => max(0, (float) $import->grand_total - (float) $import->paid_amount), 'href' => route('stock.show', $import),
                 ])->values();
 
+        if ($isCustomer) {
+            $orders = $this->withRepairDebts($orders, $partyIds);
+        }
+
         $history = $this->history($isCustomer);
 
         return Inertia::render('Debts/Index', [
@@ -92,6 +97,50 @@ class DebtPaymentController extends Controller
             'history' => $history,
             'bank' => $this->bankSettings(),
         ]);
+    }
+
+    /** Còn nợ của phiếu sửa theo sổ công nợ: phát sinh trừ các lần đã thu / giảm trừ. */
+    private function repairDue(int $repairId): float
+    {
+        $rows = CustomerDebt::query()->where('source_type', Repair::class)->where('source_id', $repairId)->get();
+
+        return max(0, (float) $rows->where('type', 'increase')->sum('amount')
+            - (float) $rows->where('type', 'decrease')->whereNotNull('payment_method')->sum('amount'));
+    }
+
+    /**
+     * Thêm phiếu sửa còn nợ (id âm để không trùng id hóa đơn). Nếu tổng nợ các đơn lớn hơn
+     * công nợ khách (đã trả nợ cũ mà không gắn đơn) thì trừ dần vào đơn cũ nhất.
+     */
+    private function withRepairDebts($orders, $partyIds)
+    {
+        $repairIds = CustomerDebt::query()->whereIn('customer_id', $partyIds)
+            ->where('source_type', Repair::class)->where('type', 'increase')->pluck('source_id')->unique();
+
+        $repairs = Repair::query()->whereIn('id', $repairIds)->get()->map(fn (Repair $repair) => [
+            'id' => -$repair->id, 'code' => $repair->code, 'party_id' => $repair->customer_id,
+            'date' => $repair->created_at?->format('d/m/Y H:i'), 'at' => $repair->created_at?->timestamp,
+            'total' => (float) $repair->final_cost, 'due' => $this->repairDue($repair->id),
+        ]);
+
+        $sales = $orders->map(fn (array $row) => $row + [
+            'at' => \Carbon\Carbon::createFromFormat('d/m/Y H:i', $row['date'])->timestamp,
+        ]);
+        $balances = Customer::query()->whereIn('id', $partyIds)->pluck('debt_balance', 'id');
+
+        return collect($sales->all())->concat($repairs->all())->where('due', '>', 0)->groupBy('party_id')
+            ->flatMap(function ($group, $partyId) use ($balances) {
+                $excess = max(0, $group->sum('due') - (float) ($balances[$partyId] ?? 0));
+
+                return $group->sortBy('at')->map(function (array $row) use (&$excess) {
+                    $cut = min($excess, $row['due']);
+                    $excess -= $cut;
+                    $row['due'] -= $cut;
+                    $row['paid'] = max(0, $row['total'] - $row['due']);
+
+                    return $row;
+                })->where('due', '>', 0);
+            })->sortBy('at')->values();
     }
 
     /**
@@ -163,13 +212,15 @@ class DebtPaymentController extends Controller
                 $cashRows = $group->where('payment_method', '!=', 'discount');
                 $discountRows = $group->where('payment_method', 'discount');
 
-                $orders = $group->groupBy(fn ($row) => $row->source_id ?: 0)->map(function ($items) {
+                $orders = $group->groupBy(fn ($row) => $row->source_type.':'.$row->source_id)->map(function ($items) {
                     $source = $items->first()->source;
 
+                    $isRepair = $items->first()->source_type === Repair::class;
+
                     return [
-                        'id' => $items->first()->source_id,
+                        'id' => $isRepair ? -$items->first()->source_id : $items->first()->source_id,
                         'code' => $source?->code,
-                        'total' => $source ? (float) $source->grand_total : null,
+                        'total' => $source ? (float) ($isRepair ? $source->final_cost : $source->grand_total) : null,
                         'amount' => (float) $items->where('payment_method', '!=', 'discount')->sum('amount'),
                         'discount' => (float) $items->where('payment_method', 'discount')->sum('amount'),
                     ];
@@ -269,6 +320,18 @@ class DebtPaymentController extends Controller
             $allocatedDiscount = 0.0;
 
             foreach ($this->normalizeAllocations($data, $amount, $discount) as $orderId => $row) {
+                if ($orderId < 0) {
+                    $repair = Repair::query()->lockForUpdate()->where('customer_id', $locked->id)->find(-$orderId);
+                    if (! $repair || $row['amount'] + $row['discount'] > $this->repairDue($repair->id) + 0.005) {
+                        throw ValidationException::withMessages(['amount' => 'Phiếu sửa không hợp lệ hoặc số tiền vượt quá khoản còn nợ.']);
+                    }
+                    $this->recordCustomerDebt($locked->id, $row['amount'], $row['discount'], $data, $repair->id, $meta, Repair::class);
+                    $allocatedAmount += $row['amount'];
+                    $allocatedDiscount += $row['discount'];
+
+                    continue;
+                }
+
                 $sale = Sale::query()->lockForUpdate()->where('customer_id', $locked->id)->where('status', 'completed')->find($orderId);
                 if (! $sale) {
                     throw ValidationException::withMessages(['amount' => 'Hóa đơn không tồn tại hoặc không thuộc khách hàng này.']);
@@ -294,12 +357,12 @@ class DebtPaymentController extends Controller
         return back()->with('success', 'Đã ghi nhận thu công nợ khách hàng.');
     }
 
-    private function recordCustomerDebt(int $customerId, float $amount, float $discount, array $data, ?int $saleId, array $meta = []): void
+    private function recordCustomerDebt(int $customerId, float $amount, float $discount, array $data, ?int $saleId, array $meta = [], string $sourceType = Sale::class): void
     {
         $base = [
             'customer_id' => $customerId,
             'type' => 'decrease',
-            'source_type' => $saleId ? Sale::class : null,
+            'source_type' => $saleId ? $sourceType : null,
             'source_id' => $saleId,
             'user_id' => auth()->id(),
         ] + $meta;

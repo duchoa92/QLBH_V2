@@ -1,4 +1,5 @@
 <script setup>
+import { showPaymentResult } from '@/utils/paymentResult'
 import { computed, ref, watch } from 'vue'
 import { useForm, usePage } from '@inertiajs/vue3'
 import { Plus, Save, Trash2, MessageSquare, Gift, Receipt } from 'lucide-vue-next'
@@ -405,7 +406,7 @@ const itemWarrantyEndDate = (item) => {
     }
     return ''
 }
-const persistSaleEdit = () => form.transform(data => ({
+const persistSaleEdit = (result = null) => form.transform(data => ({
     ...data,
     items: data.items.map(item => {
         const { price, customer_warranty_days, customer_warranty_note, ...saleItem } = item
@@ -426,7 +427,10 @@ const persistSaleEdit = () => form.transform(data => ({
     }),
 })).put(route('sales.update', props.sale.id), {
     preserveScroll: true,
-    onSuccess: () => emit('saved'),
+    onSuccess: () => {
+        if (result) showPaymentResult(result)
+        emit('saved')
+    },
 })
 const submit = () => {
     if (needsSettlement.value) {
@@ -442,7 +446,8 @@ const confirmCheckoutPayment = (payment) => {
     form.cash_received_amount = Number(payment.cash_received_amount || 0)
     form.bank_received_amount = Number(payment.bank_received_amount || 0)
     form.bank_account = payment.bank_account || ''
-    persistSaleEdit()
+    const paid = Number(payment.paid_amount || 0)
+    persistSaleEdit({ paid, change: Math.max(0, paid - Number(newGrandTotal.value)), debt: Math.max(0, Number(newGrandTotal.value) - paid) })
 }
 // `price` (khung sửa dùng chung) và `unit_price` (ô Đơn giá) phải luôn bằng nhau, nếu không giá cũ sẽ được gửi đi khi lưu.
 const setUnitPrice = (item, value) => {

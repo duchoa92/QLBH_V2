@@ -77,6 +77,13 @@ const paymentLabels = {
     debt: 'Ghi nợ',
 };
 const paymentLabel = computed(() => paymentLabels[props.repair.payment_method] || props.repair.payment_method || '');
+// Phần thiếu của phiếu này; không vượt tổng nợ hiện tại của khách (nợ có thể đã trả sau đó).
+const customerDebt = computed(() => Number(props.repair.customer?.debt_balance || 0));
+const repairDebt = computed(() => {
+    if (props.repair.status !== 'returned' || !props.repair.customer) return 0;
+    const short = Math.max(0, Number(props.repair.final_cost || 0) - Number(props.repair.paid_amount || 0));
+    return Math.min(short, customerDebt.value);
+});
 const hasPaid = computed(() => Number(props.repair.paid_amount || 0) > 0);
 const showEstimate = computed(() => Number(props.repair.estimated_cost || 0) > 0);
 const estimateStruck = computed(() => showEstimate.value
@@ -381,6 +388,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onLightboxKey, true)
                             <span>Phụ phí phát sinh:</span>
                             <span class="font-mono">{{ money(repair.surcharge) }}</span>
                         </div>
+                        <div v-if="Number(repair.discount_amount || 0) > 0" class="flex justify-between text-rose-300">
+                            <span>Giảm giá:</span>
+                            <span class="font-mono">−{{ money(repair.discount_amount) }}</span>
+                        </div>
                         <div v-if="coveredAmount > 0" class="flex justify-between text-emerald-300">
                             <span>Được bảo hành chi trả:</span>
                             <span class="font-mono">{{ money(coveredAmount) }}</span>
@@ -402,6 +413,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onLightboxKey, true)
                             </span>
                             <span class="font-mono font-bold">{{ money(repair.paid_amount) }}</span>
                         </div>
+                        <div v-if="repairDebt > 0" class="flex items-center justify-between rounded-lg border border-rose-800/60 bg-rose-950/50 px-2.5 py-1.5 text-xs text-rose-300">
+                            <span class="font-bold">Đơn đang nợ:</span>
+                            <span class="font-mono text-sm font-black">{{ money(repairDebt) }}</span>
+                        </div>
+                        <p v-if="customerDebt > repairDebt" class="text-[11px] text-slate-400">Khách đang nợ tổng cộng: {{ money(customerDebt) }}</p>
                         <div v-if="Number(repair.change_amount || 0) > 0" class="flex justify-between text-[11px] text-slate-400">
                             <span>Tiền thừa trả khách:</span>
                             <span class="font-mono">{{ money(repair.change_amount) }}</span>

@@ -1,4 +1,5 @@
 <script setup>
+import RepairPartsPicker from './RepairPartsPicker.vue'
 import { computed, ref, watch } from 'vue'
 import axios from 'axios'
 import FloatingInput from '@/Components/UI/FloatingInput.vue'
@@ -7,8 +8,8 @@ import ActionButton from '@/Components/UI/ActionButton.vue'
 import { toast } from 'vue-sonner'
 import { formatCurrency, formatDate } from '@/utils/format'
 
-const props = defineProps({ repair: { type: Object, required: true }, showSubmit: { type: Boolean, default: true }, modelValue: { type: Array, default: () => [] }, declineWarranty: { type: Boolean, default: false }, declineReason: { type: String, default: '' } })
-const emit = defineEmits(['updated', 'update:modelValue'])
+const props = defineProps({ repair: { type: Object, required: true }, showSubmit: { type: Boolean, default: true }, modelValue: { type: Array, default: () => [] }, declineWarranty: { type: Boolean, default: false }, declineReason: { type: String, default: '' }, note: { type: String, default: '' } })
+const emit = defineEmits(['updated', 'update:modelValue', 'update:note'])
 
 const parts = computed({
     get: () => props.modelValue,
@@ -21,6 +22,8 @@ const repairWarrantyDays = ref(30)
 const coverageTouched = ref(false)
 const billingType = ref('service')
 const saving = ref(false)
+const discount = ref('')
+const gifts = ref([])
 const errors = ref({})
 
 const totalParts = computed(() => parts.value.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0), 0))
@@ -33,7 +36,8 @@ const hasWarrantyCandidate = computed(() => {
 })
 const isWarrantyBilling = computed(() => billingType.value === 'warranty')
 const coveredAmount = computed(() => isWarrantyBilling.value ? Math.min(total.value, Number(warrantyCoveredAmount.value || 0)) : 0)
-const payableTotal = computed(() => Math.max(0, total.value - coveredAmount.value))
+const discountAmount = computed(() => Math.min(Math.max(0, total.value - coveredAmount.value), Number(discount.value || 0)))
+const payableTotal = computed(() => Math.max(0, total.value - coveredAmount.value - discountAmount.value))
 const money = formatCurrency
 
 watch([total, billingType], ([value, type]) => {
@@ -60,14 +64,19 @@ const submit = async () => {
             billing_type: billingType.value,
             decline_warranty: props.declineWarranty,
             decline_reason: props.declineWarranty ? props.declineReason.trim() : null,
-            parts: parts.value.map(({ product_id, variant_id, quantity, unit_price }) => ({ product_id, variant_id, quantity: Number(quantity), unit_price: Number(unit_price) })),
+            parts: [
+                ...parts.value.map((item) => ({ ...item, is_gift: false })),
+                ...gifts.value.map((item) => ({ ...item, unit_price: 0, is_gift: true })),
+            ].map(({ product_id, variant_id, quantity, unit_price, is_gift }) => ({ product_id, variant_id, quantity: Number(quantity), unit_price: Number(unit_price), is_gift })),
+            discount_amount: discountAmount.value,
+            note: props.note,
             labor_cost: Number(laborCost.value || 0),
             surcharge: Number(surcharge.value || 0),
             warranty_covered_amount: coveredAmount.value,
             repair_warranty_days: Number(repairWarrantyDays.value || 0),
         })
         toast.success('Đã hoàn tất sửa chữa')
-        emit('updated', { ...props.repair, intake_type: isWarrantyBilling.value ? 'warranty' : 'repair', warranty_status: props.declineWarranty ? 'declined' : (isWarrantyBilling.value ? 'accepted' : (hasWarrantyCandidate.value ? 'service' : null)), warranty_covered_amount: coveredAmount.value, final_cost: payableTotal.value, parts_total: totalParts.value, labor_cost: Number(laborCost.value || 0), surcharge: Number(surcharge.value || 0), status: 'done' })
+        emit('updated', { ...props.repair, note: props.note, intake_type: isWarrantyBilling.value ? 'warranty' : 'repair', warranty_status: props.declineWarranty ? 'declined' : (isWarrantyBilling.value ? 'accepted' : (hasWarrantyCandidate.value ? 'service' : null)), warranty_covered_amount: coveredAmount.value, final_cost: payableTotal.value, discount_amount: discountAmount.value, parts_total: totalParts.value, labor_cost: Number(laborCost.value || 0), surcharge: Number(surcharge.value || 0), status: 'done' })
     } catch (error) {
         errors.value = error.response?.data?.errors || {}
         toast.error(Object.values(errors.value).flat()[0] || 'Không thể hoàn tất sửa chữa')
@@ -95,18 +104,18 @@ defineExpose({ submit, saving: computed(() => saving.value) })
                 <span v-if="repair.warranty_expires_at"> · Căn cứ còn hạn đến {{ formatDate(repair.warranty_expires_at) }}</span>
                 <p class="mt-1">Phần bảo hành được duyệt trừ vào tiền khách trả; phần ngoài bảo hành vẫn tính phí.</p>
             </div>
-            <div class="rounded-xl border border-slate-200 bg-white p-3">
-                <div class="mb-2 text-xs font-bold uppercase tracking-wide text-slate-600">Linh kiện đã chọn ở bước sửa ngay</div>
-                <div v-if="parts.length" class="overflow-x-auto rounded-lg border border-slate-100">
+            <div>
+                <div class="mb-1 text-xs font-bold uppercase tracking-wide text-slate-600">Linh kiện đã chọn ở bước sửa ngay</div>
+                <div v-if="parts.length" class="overflow-x-auto">
                     <table class="m-cards w-full text-sm">
-                        <thead class="bg-slate-50 text-[10px] uppercase text-slate-500"><tr><th class="p-2 text-left">Linh kiện</th><th class="p-2 text-center">SL</th><th class="p-2 text-right">Giá bán</th><th class="p-2 text-right font-normal text-slate-400">Giá nhập</th><th class="p-2 text-right">Thành tiền</th></tr></thead>
+                        <thead class="bg-slate-50 text-[10px] uppercase text-slate-500"><tr><th class="px-1 py-1.5 text-left">Linh kiện</th><th class="px-1 py-1.5 text-center">SL</th><th class="px-1 py-1.5 text-right">Giá bán</th><th class="px-1 py-1.5 text-right font-normal text-slate-400">Giá nhập</th><th class="px-1 py-1.5 text-right">Thành tiền</th></tr></thead>
                         <tbody class="divide-y divide-slate-100">
                             <tr v-for="part in parts" :key="`${part.product_id}-${part.variant_id}`">
-                                <td class="p-2"><span class="font-medium text-slate-800">{{ part.product_name }}</span><small class="ml-1 text-slate-400">{{ part.sku }}</small></td>
-                                <td class="p-2 text-center">{{ part.quantity }}</td>
-                                <td class="p-2 text-right font-semibold">{{ money(part.unit_price) }}</td>
-                                <td class="p-2 text-right text-slate-400">{{ money(part.cost_price) }}</td>
-                                <td class="p-2 text-right font-semibold">{{ money(part.quantity * part.unit_price) }}</td>
+                                <td class="px-1 py-1.5"><span class="font-medium text-slate-800">{{ part.product_name }}</span><small class="ml-1 text-slate-400">{{ part.sku }}</small></td>
+                                <td class="px-1 py-1.5 text-center">{{ part.quantity }}</td>
+                                <td class="px-1 py-1.5 text-right font-semibold">{{ money(part.unit_price) }}</td>
+                                <td class="px-1 py-1.5 text-right text-slate-400">{{ money(part.cost_price) }}</td>
+                                <td class="px-1 py-1.5 text-right font-semibold">{{ money(part.quantity * part.unit_price) }}</td>
                             </tr>
                         </tbody>
                     </table>
@@ -114,10 +123,15 @@ defineExpose({ submit, saving: computed(() => saving.value) })
                 <p v-else class="text-xs text-slate-500">Không sử dụng linh kiện thay thế.</p>
             </div>
             <p v-if="errors.parts" class="text-sm text-rose-600">{{ errors.parts[0] }}</p>
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div class="grid grid-cols-2 gap-3">
                 <FloatingInput v-model="laborCost" type="number" format-thousands min="0" step="1000" label="Công sửa (VNĐ)" id="repair_labor_cost" :error="errors.labor_cost?.[0]" />
+                <FloatingInput v-model.number="repairWarrantyDays" type="number" min="0" max="3650" step="1" label="BH (ngày, 0 = không)" id="repair_warranty_days" />
                 <FloatingInput v-model="surcharge" type="number" format-thousands min="0" step="1000" label="Phụ phí (VNĐ)" id="repair_surcharge" :error="errors.surcharge?.[0]" />
-                <FloatingInput v-model.number="repairWarrantyDays" type="number" min="0" max="3650" step="1" label="BH cho lần sửa này (ngày, 0 = không BH)" id="repair_warranty_days" />
+                <FloatingInput v-model="discount" type="number" format-thousands min="0" step="1000" label="Giảm giá (VNĐ)" id="repair_discount" :error="errors.discount_amount?.[0]" />
+            </div>
+            <div>
+                <div class="mb-1 text-xs font-bold uppercase tracking-wide text-slate-600">Quà tặng (không tính tiền)</div>
+                <RepairPartsPicker v-model="gifts" search-label="Nhập để tìm quà tặng" search-id="repair_gift_search" empty-text="Chưa chọn quà tặng." />
             </div>
             <div v-if="isWarrantyBilling" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <FloatingInput v-model.number="warrantyCoveredAmount" type="number" format-thousands min="0" :max="total" step="1000" label="Chi phí được bảo hành (VNĐ)" id="repair_warranty_covered" @input="coverageTouched = true" />
@@ -127,9 +141,11 @@ defineExpose({ submit, saving: computed(() => saving.value) })
                 <div class="flex justify-between"><span>Công sửa + phụ phí</span><strong>{{ money(Number(laborCost || 0) + Number(surcharge || 0)) }}</strong></div>
                 <div v-if="isWarrantyBilling" class="flex justify-between"><span>Tổng chi phí sửa</span><strong>{{ money(total) }}</strong></div>
                 <div v-if="isWarrantyBilling" class="flex justify-between text-emerald-700"><span>Được bảo hành</span><strong>− {{ money(coveredAmount) }}</strong></div>
+                <div v-if="discountAmount > 0" class="flex justify-between text-rose-700"><span>Giảm giá</span><strong>− {{ money(discountAmount) }}</strong></div>
                 <div class="flex justify-between border-t border-emerald-200 pt-2 text-base font-bold text-emerald-800"><span>{{ isWarrantyBilling ? 'Khách cần thanh toán' : 'Thành tiền' }}</span><span>{{ money(payableTotal) }}</span></div>
             </div>
         </div>
+        <div class="mt-3"><FloatingInput :model-value="note" label="Ghi chú" id="repair_complete_note" maxlength="1000" @update:model-value="emit('update:note', $event)" /></div>
         <div v-if="showSubmit" class="mt-4 flex justify-end">
             <ActionButton :disabled="saving" @click="submit">{{ saving ? 'Đang lưu...' : 'Hoàn tất & thanh toán' }}</ActionButton>
         </div>

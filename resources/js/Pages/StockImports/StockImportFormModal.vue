@@ -1,4 +1,5 @@
 <script setup>
+import { showPaymentResult } from '@/utils/paymentResult'
 import {
     computed,
     ref,
@@ -1224,6 +1225,14 @@ const handlePaymentAction = () => {
 }
 
 const confirm = (payment = {}) => {
+    const due = Math.max(0, Number(total.value || 0) - Number(payment.discount || 0) + Number(payment.extra_fee || 0))
+    const paidNow = Number(payment.tendered_amount ?? payment.paid_amount ?? due)
+    const result = {
+        paid: paidNow,
+        change: Math.max(0, Number(payment.change_amount || 0)),
+        debt: partyType.value === 'supplier' ? Math.max(0, due - Number(payment.paid_amount || 0)) : 0,
+        oldDebtPaid: Number(payment.old_debt_paid || 0),
+    }
 
     // Giảm giá / phí phụ / ghi chú nhập ở modal thanh toán; tổng phiếu = tiền hàng - giảm giá + phí phụ.
     form.discount = Math.max(0, Number(payment.discount || 0))
@@ -1382,6 +1391,7 @@ const confirm = (payment = {}) => {
             preserveScroll: true,
             forceFormData: true,
             onSuccess: () => {
+                showPaymentResult(result)
                 emit('created')
             },
             onError: (errors) => {
@@ -1397,7 +1407,8 @@ const confirm = (payment = {}) => {
         forceFormData: true,
 
         onSuccess: () => {
-            emit('created')
+            showPaymentResult(result)
+                emit('created')
         },
 
         onError: (errors) => {

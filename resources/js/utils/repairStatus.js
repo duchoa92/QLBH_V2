@@ -11,7 +11,7 @@ export const REPAIR_STATUS_CLASSES = {
 export const REPAIR_STATUS_LABELS = {
     pending: 'Tiếp nhận',
     repairing: 'Đang sửa',
-    done: 'Hoàn tất sửa',
+    done: 'Chờ trả khách',
     returned: 'Đã trả khách',
     cancelled: 'Đã hủy',
 }

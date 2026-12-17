@@ -1,8 +1,8 @@
 <script setup>
+import { showPaymentResult } from '@/utils/paymentResult'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { router, useForm } from '@inertiajs/vue3'
-import { toast } from 'vue-sonner'
-import { Banknote, Check, CreditCard, FileText, Landmark, Receipt, X } from 'lucide-vue-next'
+import { Banknote, CreditCard, FileText, Landmark, Receipt, X } from 'lucide-vue-next'
 import QrPayment from '@/Modules/POS/Payment/Components/QrPayment.vue'
 import { formatMoney, formatNumber } from '@/utils/format'
 
@@ -23,8 +23,13 @@ const emit = defineEmits(['close'])
 const isCustomer = computed(() => props.entity === 'customer')
 const partyName = computed(() => (isCustomer.value ? props.party.full_name : props.party.name))
 const debt = computed(() => Number(props.party.debt_balance || 0))
-const hasOrders = computed(() => props.orders.length > 0)
-
+// Phần nợ không gắn mã đơn (id 0) cũng là một dòng để tất toán được hết công nợ.
+const lines = computed(() => {
+    const other = debt.value - props.orders.reduce((sum, order) => sum + Number(order.due || 0), 0)
+    return other > 0.005
+        ? [{ id: 0, code: 'Nợ khác (không có mã đơn)', date: '', total: other, due: other }, ...props.orders]
+        : props.orders
+})
 const parseMoney = value => parseInt(String(value ?? '').replace(/\D/g, ''), 10) || 0
 const text = value => (value ? formatNumber(value) : '')
 
@@ -32,26 +37,22 @@ const text = value => (value ? formatNumber(value) : '')
 const selected = ref({})
 const initSelection = () => {
     const next = {}
-    props.orders.forEach((order) => {
+    lines.value.forEach((order) => {
         next[order.id] = props.initialOrderId ? Number(order.id) === Number(props.initialOrderId) : true
     })
     selected.value = next
 }
-// Hiển thị đơn gần nhất lên trước; việc chia tiền vẫn thu đơn cũ nhất trước (props.orders: cũ -> mới).
-const displayOrders = computed(() => [...props.orders].reverse())
-const selectedOrders = computed(() => props.orders.filter(order => selected.value[order.id]))
-const allSelected = computed(() => hasOrders.value && selectedOrders.value.length === props.orders.length)
+// Hiển thị đơn gần nhất lên trước; việc chia tiền vẫn thu đơn cũ nhất trước (lines.value: cũ -> mới).
+const displayOrders = computed(() => [...lines.value].reverse())
+const selectedOrders = computed(() => lines.value.filter(order => selected.value[order.id]))
+const allSelected = computed(() => lines.value.length > 0 && selectedOrders.value.length === lines.value.length)
 const toggleAll = () => {
     const next = {}
-    props.orders.forEach((order) => { next[order.id] = !allSelected.value })
+    lines.value.forEach((order) => { next[order.id] = !allSelected.value })
     selected.value = next
 }
 
-// Không có đơn nợ riêng: nhập số tiền công nợ tổng cần thanh toán.
-const manualBase = ref(0)
-const baseDue = computed(() => (hasOrders.value
-    ? selectedOrders.value.reduce((sum, order) => sum + Number(order.due || 0), 0)
-    : Math.min(manualBase.value, debt.value)))
+const baseDue = computed(() => selectedOrders.value.reduce((sum, order) => sum + Number(order.due || 0), 0))
 
 /* ---------- Giảm trừ / chiết khấu ---------- */
 const discountType = ref('amount') // amount | percent
@@ -84,10 +85,6 @@ const onReceivedInput = (event) => {
     event.target.value = text(received.value)
 }
 const setReceived = (value) => { receivedTouched.value = value !== payable.value; received.value = Math.max(0, Math.round(value)) }
-const onManualInput = (event) => {
-    manualBase.value = Math.min(parseMoney(event.target.value), debt.value)
-    event.target.value = text(manualBase.value)
-}
 const onDiscountInput = (event) => {
     const digits = parseMoney(event.target.value)
     discountInput.value = discountType.value === 'percent' ? Math.min(100, digits) : digits
@@ -130,7 +127,7 @@ watch(accounts, (list) => {
 }, { immediate: true })
 const account = computed(() => accounts.value.find(item => String(item.id) === String(accountId.value)) || null)
 const transferNote = computed(() => {
-    const codes = selectedOrders.value.map(order => order.code)
+    const codes = selectedOrders.value.filter(order => order.id).map(order => order.code)
     const label = isCustomer.value ? 'Thu no' : 'Tra no'
     return codes.length ? `${label} ${codes.slice(0, 3).join(' ')}${codes.length > 3 ? '...' : ''}` : `${label} ${props.party.code || ''}`.trim()
 })
@@ -169,7 +166,7 @@ const status = computed(() => {
 
 /* ---------- Gửi ---------- */
 const form = useForm({ amount: 0, discount: 0, received: 0, base_due: 0, payment_method: 'cash', note: '', allocations: [] })
-const canSubmit = computed(() => !form.processing && (applied.value + discountAmount.value) > 0 && (!hasOrders.value || selectedOrders.value.length > 0))
+const canSubmit = computed(() => !form.processing && (applied.value + discountAmount.value) > 0 && selectedOrders.value.length > 0)
 const submit = () => {
     if (!canSubmit.value) return
     error.value = ''
@@ -179,15 +176,13 @@ const submit = () => {
     form.base_due = baseDue.value
     form.payment_method = method.value
     form.note = note.value
-    form.allocations = hasOrders.value
-        ? allocations.value.filter(row => row.pay > 0 || row.discount > 0).map(row => ({ order_id: row.order.id, amount: row.pay, discount: row.discount }))
-        : []
+    form.allocations = allocations.value.filter(row => row.order.id && (row.pay > 0 || row.discount > 0)).map(row => ({ order_id: row.order.id, amount: row.pay, discount: row.discount }))
     const url = isCustomer.value ? route('debts.customers.payments', props.party.id) : route('debts.suppliers.payments', props.party.id)
     form.post(url, {
         preserveScroll: true,
         onSuccess: () => {
             const message = isCustomer.value ? 'Đã ghi nhận thu công nợ khách hàng.' : 'Đã ghi nhận thanh toán công nợ nhà cung cấp.'
-            toast.success(message, { id: message })
+            showPaymentResult({ title: message, paid: Number(form.received || form.amount), change: Math.max(0, Number(form.received || 0) - Number(form.amount)), debt: Math.max(0, Number(form.base_due) - Number(form.discount) - Number(form.amount)) })
             emit('close')
             // Cập nhật rõ ràng cả bảng lịch sử lẫn số dư sau khi lưu, kể cả khi
             // trình duyệt giữ state của trang công nợ trong lần POST vừa rồi.
@@ -201,7 +196,6 @@ const onKey = (event) => { if (event.key === 'Escape') emit('close') }
 onMounted(() => {
     window.addEventListener('keydown', onKey)
     initSelection()
-    manualBase.value = debt.value
     received.value = payable.value
 })
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
@@ -235,21 +229,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                         <div class="space-y-3">
                             <div class="overflow-hidden rounded-xl border border-slate-200">
                                 <div class="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-3 py-2">
-                                    <label v-if="hasOrders" class="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
-                                        <input type="checkbox" class="h-4 w-4 rounded border-slate-300 text-blue-600" :checked="allSelected" @change="toggleAll" />
-                                        Tất cả ({{ selectedOrders.length }}/{{ orders.length }})
+                                    <label class="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
+<input type="checkbox" class="h-4 w-4 rounded border-slate-300 text-blue-600" :checked="allSelected" @change="toggleAll" />
+                                        Tất cả ({{ selectedOrders.length }}/{{ lines.length }})
                                     </label>
-                                    <span v-else class="text-xs font-bold text-slate-700">Công nợ tổng</span>
                                     <span class="text-[11px] text-slate-500">Nợ hiện tại <b class="text-amber-600">{{ formatMoney(debt) }}</b></span>
                                 </div>
 
-                                <ul v-if="hasOrders" class="max-h-64 divide-y divide-slate-100 overflow-y-auto">
+                                <ul class="max-h-64 divide-y divide-slate-100 overflow-y-auto">
                                     <li v-for="order in displayOrders" :key="order.id">
                                         <label class="flex cursor-pointer items-center gap-2.5 px-3 py-2 transition hover:bg-blue-50/40" :class="selected[order.id] ? 'bg-blue-50/30' : ''">
                                             <input v-model="selected[order.id]" type="checkbox" class="h-4 w-4 shrink-0 rounded border-slate-300 text-blue-600" />
                                             <span class="min-w-0 flex-1">
                                                 <span class="block truncate font-mono text-xs font-bold text-slate-800">{{ order.code }}</span>
-                                                <span class="block truncate text-[11px] text-slate-500">{{ order.date }} · Tổng {{ formatMoney(order.total) }}</span>
+                                                <span class="block truncate text-[11px] text-slate-500">{{ order.date ? `${order.date} · ` : '' }}Tổng {{ formatMoney(order.total) }}</span>
                                             </span>
                                             <span class="shrink-0 text-right">
                                                 <span class="block text-sm font-bold text-rose-600">{{ formatMoney(order.due) }}</span>
@@ -260,16 +253,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                                         </label>
                                     </li>
                                 </ul>
-                                <div v-else class="p-3">
-                                    <label class="block text-xs font-semibold text-slate-600">Số tiền công nợ cần thanh toán (đ)
-                                        <input :value="text(manualBase)" inputmode="numeric" class="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-base font-bold text-slate-900 outline-none focus:border-blue-400" @input="onManualInput" />
-                                    </label>
                                 </div>
-                            </div>
 
                             <!-- Tổng tiền + giảm trừ -->
                             <div class="rounded-xl border border-blue-100 bg-blue-50/40 p-3">
-                                <div class="flex justify-between text-xs text-slate-500"><span>Tổng nợ {{ hasOrders ? 'đã chọn' : '' }}</span><b class="text-slate-700">{{ formatMoney(baseDue) }}</b></div>
+                                <div v-if="discountAmount > 0" class="flex justify-between text-xs text-slate-500"><span>Nợ đã chọn</span><b class="text-slate-700">{{ formatMoney(baseDue) }}</b></div>
                                 <div class="mt-2 flex items-center gap-2">
                                     <span class="shrink-0 text-xs text-slate-500">Giảm trừ</span>
                                     <input :value="text(discountInput)" inputmode="numeric" placeholder="0" class="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right text-sm font-semibold outline-none focus:border-blue-400" @input="onDiscountInput" />
@@ -278,7 +266,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                                         <button type="button" class="px-2.5 py-1.5" :class="discountType === 'percent' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600'" @click="setDiscountType('percent')">%</button>
                                     </div>
                                 </div>
-                                <p v-if="discountAmount > 0" class="mt-1 text-right text-[11px] font-semibold text-emerald-700">− {{ formatMoney(discountAmount) }}</p>
                                 <div class="mt-2 flex items-baseline justify-between border-t border-blue-100 pt-2"><span class="text-xs font-bold text-slate-700">Cần thanh toán</span><b class="text-xl font-black text-blue-700">{{ formatMoney(payable) }}</b></div>
                             </div>
 
@@ -329,19 +316,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                                 </label>
                                 <div v-if="method === 'cash'" class="mt-1.5 flex flex-wrap gap-1.5">
                                     <button type="button" class="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100" @click="setReceived(payable)">Đủ</button>
-                                    <button v-for="value in quickCash" :key="value" type="button" class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50" @click="setReceived(value)">{{ formatNumber(value) }}</button>
+                                    <button v-for="value in quickCash.filter(v => v > payable)" :key="value" type="button" class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50" @click="setReceived(value)">{{ formatNumber(value) }}</button>
                                 </div>
                             </div>
 
-                            <!-- Trạng thái: thừa / thiếu / đủ (đổi màu theo từng trường hợp) -->
-                            <div class="rounded-xl border px-3 py-2.5 transition-colors" :class="toneClass[status.tone]">
+                            <!-- Chỉ hiện khi thừa hoặc thiếu -->
+                            <div v-if="change > 0 || shortage > 0" class="rounded-xl border px-3 py-2.5 transition-colors" :class="toneClass[status.tone]">
                                 <div class="flex items-center justify-between gap-3">
                                     <div class="min-w-0">
                                         <div class="text-xs font-bold">{{ status.title }}</div>
-                                        <div class="text-[11px] opacity-80">{{ status.hint }}</div>
                                     </div>
                                     <div v-if="status.amount !== null" class="shrink-0 text-lg font-black">{{ formatMoney(status.amount) }}</div>
-                                    <Check v-else-if="status.tone === 'blue'" :size="20" class="shrink-0" />
                                 </div>
                                 <div class="mt-1.5 flex justify-between border-t border-current/15 pt-1.5 text-[11px]"><span class="opacity-80">Nợ còn lại sau thanh toán</span><b>{{ formatMoney(debtAfter) }}</b></div>
                             </div>
@@ -351,14 +336,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     <p v-if="error" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{{ error }}</p>
 
                     <!-- FOOTER (trượt theo nội dung) -->
-                    <div class="-mx-4 -mb-4 mt-4 flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/60 px-5 py-3 sm:-mx-5 sm:-mb-5 sm:px-6">
-                    <div class="min-w-0 text-xs text-slate-500">
-                        {{ isCustomer ? 'Thu' : 'Chi' }}: <b class="text-sm text-slate-900">{{ formatMoney(applied) }}</b>
-                        <template v-if="discountAmount > 0"> · Giảm: <b class="text-emerald-700">{{ formatMoney(discountAmount) }}</b></template>
-                    </div>
+                    <div class="-mx-4 -mb-4 mt-4 flex items-center justify-end gap-3 border-t border-slate-100 bg-slate-50/60 px-5 py-3 sm:-mx-5 sm:-mb-5 sm:px-6">
                     <div class="flex shrink-0 gap-2">
                         <button type="button" class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50" @click="emit('close')">Hủy</button>
-                        <button type="button" :disabled="!canSubmit" class="rounded-xl bg-blue-600 px-5 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50" @click="submit">{{ form.processing ? 'Đang lưu…' : 'Xác nhận' }}</button>
+                        <button type="button" :disabled="!canSubmit" class="rounded-xl bg-blue-600 px-5 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50" @click="submit">{{ form.processing ? 'Đang lưu…' : `${isCustomer ? 'Thu' : 'Chi'} ${formatMoney(applied)}` }}</button>
                     </div>
                     </div>
                 </div>

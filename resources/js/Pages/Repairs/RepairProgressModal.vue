@@ -206,10 +206,12 @@ watch(waitingMode, (value) => {
     form.waiting_for_parts = value !== 'repair_now'
 })
 
+const note = ref(props.repair.note || '')
+
 const submit = (targetStatus = 'repairing', { advanceToCompletion = false } = {}) => new Promise((resolve) => {
     form.issue = issueText.value.split(',').map((item) => item.trim()).filter(Boolean)
     // Keep multipart uploads compatible with PHP request parsing.
-    form.transform((data) => ({ ...data, waiting_mode: targetStatus === 'cancelled' ? 'repair_now' : waitingMode.value, waiting_for_parts: targetStatus !== 'cancelled' && isWaiting.value, status: targetStatus, _method: 'patch' }))
+    form.transform((data) => ({ ...data, note: note.value, waiting_mode: targetStatus === 'cancelled' ? 'repair_now' : waitingMode.value, waiting_for_parts: targetStatus !== 'cancelled' && isWaiting.value, status: targetStatus, _method: 'patch' }))
     form.post(route('repairs.update-status', props.repair.id), {
         forceFormData: true,
         preserveScroll: true,
@@ -231,6 +233,7 @@ const submit = (targetStatus = 'repairing', { advanceToCompletion = false } = {}
 
                 emit('updated', refreshedRepair || {
                     ...props.repair,
+                    note: note.value,
                     status: targetStatus,
                     waiting_for_parts: savedWaiting,
                     waiting_mode: savedWaitingMode,
@@ -279,33 +282,18 @@ const startPayment = () => {
 
 const footerBusy = computed(() => form.processing || decliningWarranty.value || Boolean(completionModalRef.value?.saving))
 // Nhãn nút chính theo đúng bước kế tiếp của phiếu (không dùng chung "Lưu & tiếp tục").
-const repairNowLabel = computed(() => {
-    if (declineWarranty.value && continueAsService.value) return 'Sửa dịch vụ & sang bước hoàn tất'
-    if (props.repair.status === 'pending') return 'Nhận sửa & sang bước hoàn tất'
-    if (props.repair.waiting_for_parts) return 'Tiếp tục sửa & sang bước hoàn tất'
-    return 'Lưu tiến trình & sang bước hoàn tất'
-})
-const footerActionLabel = computed(() => footerBusy.value
-    ? 'Đang xử lý...'
-    : (completionStep.value
-        ? (payImmediately.value ? 'Hoàn tất & thanh toán' : 'Hoàn tất sửa chữa')
-        : (declineWarranty.value && !continueAsService.value
-            ? 'Từ chối BH & kết thúc'
-            : (isWaiting.value
-            ? (waitingMode.value === 'parts' ? 'Lưu chờ linh kiện' : 'Lưu tạm chờ sửa')
-            : repairNowLabel.value))))
-// Nhãn rút gọn cho điện thoại (nút chính chỉ còn 1-2 từ, không còn chồng chữ nhiều dòng).
-const footerActionShort = computed(() => footerBusy.value
-    ? 'Đang xử lý...'
-    : (completionStep.value
-        ? (payImmediately.value ? 'Hoàn tất & thu' : 'Hoàn tất')
-        : (declineWarranty.value && !continueAsService.value
-            ? 'Từ chối BH'
-            : (isWaiting.value
-                ? (waitingMode.value === 'parts' ? 'Chờ linh kiện' : 'Tạm chờ sửa')
-                : (declineWarranty.value && continueAsService.value
-                    ? 'Sửa dịch vụ'
-                    : (props.repair.status === 'pending' ? 'Nhận sửa' : (props.repair.waiting_for_parts ? 'Tiếp tục sửa' : 'Lưu & tiếp')))))))
+const footerLabel = (short) => {
+    if (footerBusy.value) return 'Đang xử lý...'
+    if (completionStep.value) return payImmediately.value ? 'Thanh toán' : 'Lưu chờ trả khách'
+    if (declineWarranty.value && !continueAsService.value) return short ? 'Từ chối BH' : 'Từ chối BH & kết thúc'
+    if (isWaiting.value) {
+        if (waitingMode.value === 'parts') return short ? 'Chờ linh kiện' : 'Lưu chờ linh kiện'
+        return short ? 'Tạm chờ sửa' : 'Lưu tạm chờ sửa'
+    }
+    return 'Hoàn tất và thanh toán'
+}
+const footerActionLabel = computed(() => footerLabel(false))
+const footerActionShort = computed(() => footerLabel(true))
 const footerShowCancel = computed(() => !completionStep.value && ['pending', 'repairing'].includes(props.repair.status))
 const footerShowSave = computed(() => activeTab.value !== 'history' && ['pending', 'repairing'].includes(props.repair.status))
 const saveProgress = async () => {
@@ -380,7 +368,7 @@ const openProgressStep = () => {
 const openHistory = () => { historyModalOpen.value = true }
 const closeProgress = () => emit('close')
 
-defineExpose({ footerActionLabel, footerActionShort, footerBusy, footerShowCancel, footerShowSave, footerShowBack: computed(() => completionStep.value), credentialsModalOpen: computed(() => credentialsModalOpen.value), historyModalOpen: computed(() => historyModalOpen.value), imageViewerOpen: computed(() => Boolean(imageViewer.value)), cameraOpen: computed(() => progressCameraOpen.value), canDeclineWarranty, declineWarranty: computed(() => declineWarranty.value), toggleDeclineWarranty, hasUnsavedChanges: computed(() => form.isDirty || Boolean(issueText.value.trim()) || Boolean(declineReason.value.trim()) || declineWarranty.value || continueAsService.value || form.images.length > 0), cancelRepair, saveProgress, returnToProgress, openCompletionStep, openProgressStep, openHistory, openCredentials, closeProgress })
+defineExpose({ footerActionLabel, footerActionShort, footerBusy, footerShowCancel, footerShowSave, footerShowBack: computed(() => completionStep.value), credentialsModalOpen: computed(() => credentialsModalOpen.value), historyModalOpen: computed(() => historyModalOpen.value), imageViewerOpen: computed(() => Boolean(imageViewer.value)), cameraOpen: computed(() => progressCameraOpen.value), canDeclineWarranty, declineWarranty: computed(() => declineWarranty.value), toggleDeclineWarranty, hasUnsavedChanges: computed(() => note.value !== (props.repair.note || '') || form.isDirty || Boolean(issueText.value.trim()) || Boolean(declineReason.value.trim()) || declineWarranty.value || continueAsService.value || form.images.length > 0), cancelRepair, saveProgress, returnToProgress, openCompletionStep, openProgressStep, openHistory, openCredentials, closeProgress })
 </script>
 
 <template>
@@ -420,9 +408,10 @@ defineExpose({ footerActionLabel, footerActionShort, footerBusy, footerShowCance
                         <FloatingInput v-model="form.expected_days" type="number" min="0" max="365" step="1" label="Dự kiến chờ (ngày) *" id="repair_progress_days" :error="form.errors.expected_days" />
                     </div>
 
-                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div class="grid grid-cols-1 gap-2">
+                        <FloatingInput v-model="form.description" :label="waitingMode === 'wait_repair' ? 'Ghi chú' : 'Công việc đã làm'" id="repair_progress_note" :error="form.errors.description" />
                         <FloatingInput v-model="issueText" label="Lỗi phát sinh" id="repair_progress_issue" :error="form.errors.issue" />
-                        <FloatingInput v-model="form.description" :label="waitingMode === 'wait_repair' ? 'Ghi chú' : 'Ghi chú công việc đã làm...'" id="repair_progress_note" :error="form.errors.description" />
+                        <FloatingInput v-model="note" label="Ghi chú" id="repair_progress_intake_note" maxlength="1000" />
                     </div>
                 </div>
 
@@ -468,12 +457,13 @@ defineExpose({ footerActionLabel, footerActionShort, footerBusy, footerShowCance
                 :decline-warranty="declineWarranty"
                 :decline-reason="declineReason"
                 :show-submit="false"
+                v-model:note="note"
                 @updated="onCompleted"
             />
             <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-900">
                 <input v-model="payImmediately" type="checkbox" class="rounded border-blue-300 text-blue-600 focus:ring-blue-500" />
                 <span>Thanh toán luôn sau khi hoàn tất</span>
-                <span class="ml-auto text-[11px] font-normal text-blue-700">{{ payImmediately ? 'Hoàn tất xong sẽ mở thanh toán' : 'Hoàn tất xong sẽ đóng cửa sổ' }}</span>
+                <span class="ml-auto text-[11px] font-normal text-blue-700">{{ payImmediately ? 'Sẽ mở thanh toán' : 'Lưu vào chờ trả khách' }}</span>
             </label>
         </section>
         </Transition>
