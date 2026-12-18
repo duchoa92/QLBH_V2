@@ -24,12 +24,17 @@ import WorkShiftAutoOpen from '@/Components/WorkShiftAutoOpen.vue'
 import NoticeBanner from '@/Components/NoticeBanner.vue'
 import BackupCatchUpDock from '@/Components/BackupCatchUpDock.vue'
 import SoftwareUpdateNotice from '@/Components/SoftwareUpdateNotice.vue'
+import FloatingActions from '@/Components/FloatingActions.vue'
+import { useFloatingActionsHost } from '@/Stores/floatingActions'
 import { openModal } from '@/Stores/modal'
 import { startBackupStatePolling, stopBackupStatePolling } from '@/Services/backupState'
 import { prepareOpenPos } from '@/utils/pos'
 import { imageUrl } from '@/utils/imageUrl'
 import { appBasePath } from '@/utils/appPaths'
 import { pageTitles } from '@/utils/pageTitles'
+
+// Báo cho các trang biết đã có nút nổi để gom nút chức năng vào đó (phải gọi trước khi trang được dựng).
+useFloatingActionsHost()
 
 const sidebarOpen = ref(false)
 const isDesktop = ref(false)
@@ -318,4 +323,5 @@ onBeforeUnmount(() => {
 <GlobalSearchDialog />
 <WorkShiftAutoOpen />
 <BackupCatchUpDock />
+<FloatingActions />
 </template>

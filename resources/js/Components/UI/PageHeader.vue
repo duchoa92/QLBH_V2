@@ -1,4 +1,5 @@
 <script setup>
+import { useFloatingActionsSource } from '@/Stores/floatingActions'
 
 defineProps({
     title: {
@@ -11,6 +12,9 @@ defineProps({
     },
 })
 
+// Nút hành động của trang được gom vào nút nổi (FloatingActions); không có nút nổi thì vẽ tại chỗ.
+const { floated } = useFloatingActionsSource('actions')
+
 // Không có mô tả/nút hành động thì không render gì (tránh thẻ rỗng làm phát sinh khoảng cách space-y thừa).
 </script>
 
@@ -21,7 +25,7 @@ defineProps({
         </div>
     </div>
 
-    <div v-if="$slots.actions" class="flex flex-wrap items-center gap-2">
+    <div v-if="$slots.actions && !floated" class="flex flex-wrap items-center gap-2">
         <slot name="actions" />
     </div>
 </template>

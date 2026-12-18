@@ -1,6 +1,7 @@
 <script setup>
 import { computed, Fragment, ref, useSlots } from 'vue'
 import { FilterX, LoaderCircle, Search, SlidersHorizontal, X } from 'lucide-vue-next'
+import { useFloatingActionsSource } from '@/Stores/floatingActions'
 
 const props = defineProps({
     modelValue: { type: [String, Number], default: '' },
@@ -12,6 +13,8 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'clear', 'clear-filters', 'focus', 'blur', 'submit'])
 const slots = useSlots()
+// Nút chức năng của trang được gom vào nút nổi (FloatingActions); không có nút nổi thì vẽ tại chỗ.
+const { floated } = useFloatingActionsSource('actions')
 const hasValue = computed(() => String(props.modelValue ?? '').length > 0)
 
 const input = event => emit('update:modelValue', event.target.value)
@@ -109,7 +112,7 @@ const toggleFilters = () => { manualOpen.value = !filtersOpen.value }
                 </button>
 
                 <!-- NÚT CHỨC NĂNG của trang: nằm ngay trên thanh công cụ (điện thoại: xuống hàng riêng bên dưới ô tìm kiếm) -->
-                <div v-if="$slots.actions" class="app-list-toolbar__actions"><slot name="actions" /></div>
+                <div v-if="$slots.actions && !floated" class="app-list-toolbar__actions"><slot name="actions" /></div>
             </div>
 
             <!-- v-show (không v-if) để các ô lọc giữ nguyên trạng thái khi đóng/mở -->
