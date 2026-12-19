@@ -181,15 +181,17 @@ useAutoRefresh({
     enabled: () => !loadingRepairs.value && !filterTimeout,
 });
 
-const openCreate = () => {
-    openRepairWorkflow();
+const openCreate = (prefill = {}) => {
+    openRepairWorkflow(null, 'repair', prefill);
 };
 
-const openRepairWorkflow = (repair = null, startAt = 'repair') => {
+const openRepairWorkflow = (repair = null, startAt = 'repair', prefill = {}) => {
     openModal(RepairFormModal, {
         props: {
             initialRepair: repair,
             startAt,
+            prefillImei: prefill.imei || '',
+            tradeAdjustmentId: prefill.trade || null,
             onCompleted: onRepairCompleted,
             onPay: onProgressPayment,
         },
@@ -200,8 +202,8 @@ const openRepairWorkflow = (repair = null, startAt = 'repair') => {
 const openCreateFromQuery = () => {
     const url = new URL(window.location.href);
     if (url.searchParams.get('create') === '1') {
-        openCreate();
-        url.searchParams.delete('create');
+        openCreate({ imei: url.searchParams.get('imei') || '', trade: url.searchParams.get('trade') || null });
+        ['create', 'imei', 'trade'].forEach((key) => url.searchParams.delete(key));
         window.history.replaceState(window.history.state, '', url);
     }
 };
@@ -553,7 +555,7 @@ const confirmPayment = async (payment) => {
                             <ListFilterSelect v-model="status" label="Trạng thái" :show-placeholder="false" :options="statusOptions" />
                             <DateRangeFilter v-model:from="dateFrom" v-model:to="dateTo" />
                         </template>
-                        <template #actions><ActionButton v-if="can('repairs.create')" @click="openCreate"><Plus :size="16" />Nhận máy mới</ActionButton></template>
+                        <template #actions><ActionButton v-if="can('repairs.create')" @click="openCreate()"><Plus :size="16" />Nhận máy mới</ActionButton></template>
                     </ListToolbar>
             </template>
 

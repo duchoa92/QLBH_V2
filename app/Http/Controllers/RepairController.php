@@ -1229,6 +1229,14 @@ class RepairController extends Controller
                 }
             }
 
+            // Phiếu sửa mở từ hồ sơ bảo hành (trang Bảo hành & đổi trả): gắn hai bên với nhau.
+            if ($tradeId = (int) $request->input('trade_adjustment_id')) {
+                \App\Models\TradeAdjustment::query()
+                    ->whereKey($tradeId)->where('kind', 'customer_warranty')->whereNull('repair_id')
+                    ->whereIn('stage', ['received', 'processing'])
+                    ->update(['repair_id' => $repair->id, 'resolution' => 'repair', 'stage' => 'processing']);
+            }
+
             DB::commit();
 
             $this->notifyRepairEvent(

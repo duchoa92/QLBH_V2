@@ -59,6 +59,14 @@ class HandleInertiaRequests extends Middleware
 
                 ],
 
+                // Công tắc điều chỉnh thời gian (Super Admin bật/tắt) áp dụng riêng cho người đang đăng nhập.
+                'timeAdjust' => fn () => ! $isSetupRequest && $request->user()
+                    ? [
+                        'import' => \App\Support\TimeAdjustment::canAdjustImport($request->user()),
+                        'sale' => \App\Support\TimeAdjustment::canAdjustSale($request->user()),
+                    ]
+                    : ['import' => false, 'sale' => false],
+
                 // Hệ điều hành của máy chủ ('windows' | 'linux'): để hiện đúng cách khắc phục theo từng hệ điều hành.
                 'serverOs' => PHP_OS_FAMILY === 'Windows' ? 'windows' : 'linux',
 

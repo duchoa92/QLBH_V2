@@ -1437,6 +1437,7 @@ const confirm = (payment = {}) => {
                 :customer="selectedCustomer"
                 :can-print-contract="selectedItems.some(item => itemQuantity(item) > 0) && Boolean(customerDraft.full_name?.trim())"
                 :date="form.import_date"
+                :date-locked="!page.props.timeAdjust?.import"
                 :error="form.errors.supplier_id"
                 @selected="selectSupplier"
                 @customer-selected="selectCustomer"

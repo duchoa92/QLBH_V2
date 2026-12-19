@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Models\ProductImei;
 use App\Models\ProductImeiHistory;
 use App\Models\Repair;
+use App\Models\TradeAdjustment;
 use App\Models\SaleItem;
 use App\Models\StockImport;
 use App\Models\Supplier;
@@ -273,6 +274,17 @@ class ProductImeiController extends Controller
             'customer_warranty' => $this->customerWarrantyInfo($imei, $saleItems),
             'repair_warranty' => $this->repairWarrantyInfo($repairs),
             'customer' => $customer,
+            // Hồ sơ bảo hành / đổi trả của chính thiết bị này (để từ trang Tra cứu nhảy sang xử lý tiếp).
+            'trade_cases' => $imei
+                ? TradeAdjustment::query()
+                    ->whereHas('items', fn ($query) => $query->where('product_imei_id', $imei->id))
+                    ->latest('id')->limit(10)
+                    ->get(['id', 'code', 'kind', 'stage', 'resolution', 'created_at'])
+                    ->map(fn (TradeAdjustment $case) => [
+                        'id' => $case->id, 'code' => $case->code, 'kind' => $case->kind, 'stage' => $case->stage,
+                        'resolution' => $case->resolution, 'created_at' => $case->created_at,
+                    ])->values()
+                : [],
             'summary' => [
                 'import_count' => $importHistories->count() ?: ($imei ? 1 : 0),
                 'sale_count' => $saleItems->count(),

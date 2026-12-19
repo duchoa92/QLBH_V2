@@ -216,6 +216,7 @@ class SaleController extends Controller
             'customer_id' => ['nullable', 'exists:customers,id'],
             'note' => ['nullable', 'string', 'max:2000'],
             'edit_reason' => ['nullable', 'string', 'max:500'],
+            'sold_at' => ['nullable', 'date'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
             'items.*.variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
@@ -269,6 +270,23 @@ class SaleController extends Controller
             ])->findOrFail($sale->id);
             $reason = $this->saleEditBlockedReason($sale);
             if ($reason) throw \Illuminate\Validation\ValidationException::withMessages(['sale' => $reason]);
+
+            // Hóa đơn đã có lần thu nợ (chỉ Super Admin sửa được): không cho đổi khách vì sổ công nợ gắn theo khách.
+            $laterPayments = (float) CustomerDebt::query()->where('source_type', Sale::class)->where('source_id', $sale->id)
+                ->where('type', 'decrease')->whereNotNull('payment_method')->sum('amount');
+            if ($laterPayments > 0 && (int) ($data['customer_id'] ?? 0) !== (int) $sale->customer_id) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['customer_id' => 'Hóa đơn đã có lịch sử thu nợ nên không thể đổi khách hàng. Hãy xóa phiếu thu nợ tương ứng trong Trung tâm dữ liệu trước.']);
+            }
+
+            // Điều chỉnh thời gian bán (theo công tắc của Super Admin); các bước sau đọc lại created_at.
+            $editReason = $data['edit_reason'] ?? null;
+            $oldSoldAt = $sale->created_at?->copy();
+            $newSoldAt = \App\Support\TimeAdjustment::resolveSaleDate(auth()->user(), $data['sold_at'] ?? null, $sale->created_at);
+            if ($newSoldAt) {
+                $sale->created_at = $newSoldAt;
+                $sale->save();
+                $editReason = trim(($editReason ? $editReason . ' ' : '') . '(đổi thời gian bán: ' . ($oldSoldAt?->format('d/m/Y H:i') ?? '—') . ' → ' . $newSoldAt->format('d/m/Y H:i') . ')');
+            }
 
             $oldInvoiceTotal = max(0, (float) $sale->grand_total);
             $oldPaidAfterRefund = max(0, (float) $sale->paid_amount - (float) $sale->change_amount);
@@ -593,7 +611,7 @@ class SaleController extends Controller
                     'price' => $item['price'],
                     'discount' => $item['lineDiscount'],
                 ], $newItems),
-            ], $data['edit_reason'] ?? null);
+            ], $editReason);
         });
 
         return back()->with('success', 'Đã cập nhật hóa đơn.');
@@ -624,6 +642,8 @@ class SaleController extends Controller
     private function saleEditBlockedReason(Sale $sale): ?string
     {
         if ($sale->status !== 'completed') return 'Chỉ có thể sửa hóa đơn đang hoàn thành.';
+        // Super Admin được sửa cả hóa đơn đã có lịch sử thu nợ (sổ công nợ được cân lại khi lưu).
+        if (auth()->user()?->isSuperAdmin()) return null;
         if (CustomerDebt::query()->where('source_type', Sale::class)->where('source_id', $sale->id)->where('type', 'decrease')->exists()) return 'Hóa đơn đã có lịch sử thu công nợ nên không thể sửa.';
         return null;
     }
@@ -1078,7 +1098,7 @@ class SaleController extends Controller
         return $request->expectsJson() && ! $request->header('X-Inertia');
     }
 
-    private function reverseCancelledSaleDebt(Sale $sale): void
+    public function reverseCancelledSaleDebt(Sale $sale): void
     {
         if (! $sale->customer_id) {
             return;
@@ -1129,7 +1149,7 @@ class SaleController extends Controller
         }
     }
 
-    private function restoreSaleItemStock(SaleItem $item): void
+    public function restoreSaleItemStock(SaleItem $item): void
     {
         $quantity = max(1, (int) $item->quantity);
         $baseQuantity = max(1, (int) ($item->base_quantity ?: $quantity));
@@ -1203,7 +1223,7 @@ class SaleController extends Controller
         }
     }
 
-    private function restoreCancelledSaleImeis(Sale $sale): void
+    public function restoreCancelledSaleImeis(Sale $sale): void
     {
         $sale->load(['items.productImei']);
 

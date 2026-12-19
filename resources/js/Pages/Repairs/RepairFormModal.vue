@@ -21,7 +21,7 @@ import { imageUrl } from '@/utils/imageUrl';
 import { Barcode, History, KeyRound, Search, ShieldAlert, Smartphone, Trash2, UserRound } from 'lucide-vue-next';
 
 const emit = defineEmits(['close', 'updated']);
-const props = defineProps({ initialRepair: { type: Object, default: null }, startAt: { type: String, default: 'repair' }, onCompleted: Function, onPay: Function, modalId: { type: Number, default: null } });
+const props = defineProps({ initialRepair: { type: Object, default: null }, startAt: { type: String, default: 'repair' }, onCompleted: Function, onPay: Function, prefillImei: { type: String, default: '' }, tradeAdjustmentId: { type: [Number, String], default: null }, modalId: { type: Number, default: null } });
 const step = ref(props.initialRepair ? props.startAt : 'intake');
 const createdRepair = ref(props.initialRepair || null);
 const progressModalRef = ref(null);
@@ -63,6 +63,7 @@ const credentialsLoadFailed = ref(false);
 const lightboxImage = ref(null);
 
 const form = useForm({
+    trade_adjustment_id: props.tradeAdjustmentId ? Number(props.tradeAdjustmentId) : null,
     customer_id: initial?.customer?.id || null,
     customer_conflict_action: '',
     customer_name: initial?.customer?.name || '',
@@ -1133,6 +1134,8 @@ const loadInitialCredentials = async () => {
 onMounted(async () => {
     document.addEventListener('pointerdown', handleDocumentPointerDown);
     if (props.initialRepair?.id) await loadInitialCredentials();
+    // Mở từ hồ sơ bảo hành: tự tra cứu IMEI để form nhận diện khách + bảo hành (cùng luồng với quét IMEI).
+    if (!props.initialRepair && props.prefillImei) { await nextTick(); handleScannedImei(props.prefillImei); }
     try {
         const response = await axios.get(route('repairs.suggestions'));
         issueSuggestions.value = response.data.issues ?? [];

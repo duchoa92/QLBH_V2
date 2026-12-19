@@ -70,10 +70,21 @@ const saleProductsById = new Map((props.sale.items || []).map(item => [Number(it
 const loadedSaleVariantProducts = new Set((props.sale.items || [])
     .filter(item => Array.isArray(item.product?.variants))
     .map(item => Number(item.product_id)))
+// Ngày giờ bán (điều chỉnh được khi Super Admin bật công tắc, hoặc người sửa là Super Admin).
+const canAdjustSaleTime = computed(() => Boolean(page.props.timeAdjust?.sale))
+const toLocalInput = (value) => {
+    const date = value ? new Date(value) : null
+    if (!date || Number.isNaN(date.getTime())) return ''
+    const pad = (n) => String(n).padStart(2, '0')
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+const soldAtInitial = toLocalInput(props.sale.created_at)
+const nowLocalInput = () => toLocalInput(new Date())
 const form = useForm({
     customer_id: props.sale.customer_id ?? '',
     note: props.sale.note || '',
     edit_reason: '',
+    sold_at: soldAtInitial,
     paid_amount: previouslyPaidAmount,
     payment_method: initialPaymentMethod,
     bank_account: props.sale.bank_account || '',
@@ -408,6 +419,8 @@ const itemWarrantyEndDate = (item) => {
 }
 const persistSaleEdit = (result = null) => form.transform(data => ({
     ...data,
+    // Chỉ gửi khi người dùng thật sự đổi thời gian; máy chủ còn kiểm tra công tắc và chặn ngày tương lai.
+    sold_at: canAdjustSaleTime.value && data.sold_at && data.sold_at !== soldAtInitial ? data.sold_at : null,
     items: data.items.map(item => {
         const { price, customer_warranty_days, customer_warranty_note, ...saleItem } = item
         return {
@@ -732,6 +745,11 @@ const confirmItemOptions = ({ variant, imei }) => {
                     <div class="rounded-lg border border-slate-200 bg-slate-50/50 p-3">
                         <label for="sale-edit-order-note" class="mb-1.5 flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400"><MessageSquare :size="12" /> Ghi chú đơn hàng</label>
                         <textarea id="sale-edit-order-note" v-model="form.note" rows="3" maxlength="2000" placeholder="Nhập ghi chú cho toàn đơn hàng…" class="w-full resize-y rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 outline-none placeholder:italic placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100" />
+                        <template v-if="canAdjustSaleTime">
+                            <label for="sale-edit-sold-at" class="mb-1.5 mt-2 block text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Ngày giờ bán</label>
+                            <input id="sale-edit-sold-at" v-model="form.sold_at" type="datetime-local" :max="nowLocalInput()" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100">
+                            <p v-if="form.errors.sold_at" class="mt-1 text-xs font-semibold text-rose-600">{{ form.errors.sold_at }}</p>
+                        </template>
                         <label for="sale-edit-reason" class="mb-1.5 mt-2 block text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Lý do sửa đơn (không bắt buộc)</label>
                         <input id="sale-edit-reason" v-model="form.edit_reason" maxlength="500" placeholder="Ví dụ: khách đổi sản phẩm, nhập sai giá…" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 outline-none placeholder:italic placeholder:text-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-100">
                     </div>

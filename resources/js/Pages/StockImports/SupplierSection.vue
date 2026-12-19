@@ -60,6 +60,12 @@ const props = defineProps({
         default: '',
     },
 
+    // Super Admin đã tắt "điều chỉnh thời gian nhập hàng": ngày nhập do hệ thống tự ghi.
+    dateLocked: {
+        type: Boolean,
+        default: false,
+    },
+
     error: {
         type: String,
         default: '',
@@ -651,7 +657,7 @@ const handleCustomerOutsideClick = event => {
             <!-- NGÀY NHẬP HÀNG -->
             <!-- ================================================= -->
 
-            <div class="relative min-w-0">
+            <div class="relative min-w-0" :class="dateLocked ? 'pointer-events-none opacity-60' : ''" :title="dateLocked ? 'Ngày nhập hàng do hệ thống tự ghi (Super Admin đã tắt điều chỉnh thời gian nhập)' : ''">
 
                 <!-- Điện thoại: biểu tượng lịch + ngày đang chọn, bấm vào là chọn ngày -->
                 <label class="relative flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-blue-600 sm:hidden" :title="'Ngày nhập: ' + importDate">

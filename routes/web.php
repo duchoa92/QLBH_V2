@@ -11,6 +11,8 @@ use App\Http\Controllers\CategoryAttributeController;
 use App\Http\Controllers\CategoryAttributeValueController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CustomerController;
+use App\Http\Controllers\DataCenterController;
+use App\Http\Middleware\EnsureSuperAdmin;
 use App\Http\Controllers\DebtPaymentController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\TaxDeclarationController;
@@ -278,6 +280,15 @@ Route::middleware(['auth'])->group(function () {
     | Users, Categories & Brands
     |--------------------------------------------------------------------------
     */
+    // Trung tâm dữ liệu: chỉ Super Admin (xóa toàn bộ dữ liệu có kiểm tra ràng buộc, công tắc thời gian, ẩn/hiện báo cáo)
+    Route::middleware(EnsureSuperAdmin::class)->prefix('data-center')->name('data-center.')->group(function () {
+        Route::get('/', [DataCenterController::class, 'index'])->name('index');
+        Route::get('/search', [DataCenterController::class, 'search'])->name('search');
+        Route::get('/inspect', [DataCenterController::class, 'inspect'])->name('inspect');
+        Route::delete('/purge', [DataCenterController::class, 'destroy'])->name('purge');
+        Route::post('/settings', [DataCenterController::class, 'settings'])->name('settings');
+    });
+
     // Users
     Route::get('/users', [UserController::class, 'index'])->middleware('permission:users.view')->name('users.index');
     Route::post('/users', [UserController::class, 'store'])->middleware('permission:users.create')->name('users.store');
@@ -423,6 +434,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/debts/suppliers/orders/{stockImport}', [DebtPaymentController::class, 'supplierOrderDetail'])->middleware('permission:supplier_debts.view')->name('debts.suppliers.orders.show');
     Route::post('/debts/suppliers/{supplier}/payments', [DebtPaymentController::class, 'paySupplier'])->middleware('permission:supplier_debts.pay')->name('debts.suppliers.payments');
     Route::get('/trade-adjustments', [TradeAdjustmentController::class, 'index'])->middleware('permission:stock_imports.view')->name('trade-adjustments.index');
+    Route::get('/trade-adjustments/devices', [TradeAdjustmentController::class, 'devices'])->middleware('permission:stock_imports.view')->name('trade-adjustments.devices');
+    Route::get('/trade-adjustments/products/{product}/imeis', [TradeAdjustmentController::class, 'availableImeis'])->middleware('permission:stock_imports.create')->name('trade-adjustments.product-imeis');
+    Route::post('/trade-adjustments/{tradeAdjustment}/transition', [TradeAdjustmentController::class, 'transition'])->middleware('permission:stock_imports.create')->name('trade-adjustments.transition');
     Route::post('/trade-adjustments', [TradeAdjustmentController::class, 'store'])->middleware('permission:stock_imports.create')->name('trade-adjustments.store');
     Route::post('/trade-adjustments/{tradeAdjustment}/settlements', [TradeAdjustmentController::class, 'settle'])->middleware('permission:stock_imports.create')->name('trade-adjustments.settle');
     Route::get('/expenses', [ExpenseController::class, 'index'])->middleware('permission:expenses.view')->name('expenses.index');

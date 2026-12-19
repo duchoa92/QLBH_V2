@@ -24,6 +24,9 @@ const props = defineProps({
     categories: { type: Array, default: () => [] },
     brands: { type: Array, default: () => [] },
     staff: { type: Array, default: () => [] },
+    // Các mục báo cáo được xem (Super Admin có thể ẩn bớt với vai trò khác) và quyền lọc theo trạng thái hóa đơn.
+    visibleSections: { type: Array, default: () => ['revenue', 'profit', 'best-sellers', 'inventory', 'debts'] },
+    canFilterStatus: { type: Boolean, default: false },
 })
 
 // Tùy chọn cho các ô lọc dùng chung giữa các tab
@@ -60,7 +63,7 @@ const debtLevelOptions = withAll('Mọi mức nợ', [
 |--------------------------------------------------------------------------
 */
 
-const tabs = [
+const allTabs = [
     { key: 'revenue', label: 'Doanh thu', icon: TrendingUp },
     { key: 'profit', label: 'Lợi nhuận', icon: PiggyBank },
     { key: 'best-sellers', label: 'Bán chạy', icon: Flame },
@@ -68,10 +71,12 @@ const tabs = [
     { key: 'debts', label: 'Công nợ', icon: Wallet },
 ]
 
+const tabs = allTabs.filter(tab => props.visibleSections.includes(tab.key))
+
 const validTabKeys = tabs.map(tab => tab.key)
 const readActiveTab = () => {
     const requested = new URL(window.location.href).searchParams.get('tab')
-    return validTabKeys.includes(requested) ? requested : 'revenue'
+    return validTabKeys.includes(requested) ? requested : (validTabKeys[0] || 'revenue')
 }
 const activeTab = ref(readActiveTab())
 const loading = ref(false)
@@ -120,6 +125,22 @@ const revenue = reactive({
     by_payment_method: [],
 })
 
+// Điều kiện nâng cao dùng chung cho các tab bán hàng (Doanh thu, Lợi nhuận, Bán chạy).
+const advanced = reactive({ customer: '', min_total: '', max_total: '', status: '' })
+const advancedParams = () => ({
+    customer: advanced.customer.trim() || undefined,
+    min_total: advanced.min_total !== '' ? advanced.min_total : undefined,
+    max_total: advanced.max_total !== '' ? advanced.max_total : undefined,
+    status: props.canFilterStatus && advanced.status ? advanced.status : undefined,
+})
+const advancedActive = computed(() => Object.values(advancedParams()).some(value => value !== undefined))
+const clearAdvanced = () => { advanced.customer = ''; advanced.min_total = ''; advanced.max_total = ''; advanced.status = '' }
+const statusOptions = [
+    { value: '', label: 'Hóa đơn hoàn thành (mặc định)' },
+    { value: 'cancelled', label: 'Chỉ hóa đơn đã hủy' },
+    { value: 'all', label: 'Tất cả (gồm đã hủy)' },
+]
+
 const revenueFilters = reactive({ source: '', payment_method: '', user_id: '' })
 const revenueError = ref('')
 
@@ -134,6 +155,7 @@ const loadRevenue = async () => {
                 source: revenueFilters.source || undefined,
                 payment_method: revenueFilters.payment_method || undefined,
                 user_id: revenueFilters.user_id || undefined,
+                ...advancedParams(),
             },
         })
 
@@ -181,7 +203,7 @@ const profit = reactive({
     by_product: [],
 })
 
-const profitFilters = reactive({ search: '', category_id: '', user_id: '', source: '' })
+const profitFilters = reactive({ search: '', category_id: '', brand_id: '', user_id: '', source: '' })
 
 const loadProfit = async () => {
     if (!silentLoad) loading.value = true
@@ -195,6 +217,8 @@ const loadProfit = async () => {
                 category_id: profitFilters.category_id || undefined,
                 user_id: profitFilters.user_id || undefined,
                 source: profitFilters.source || undefined,
+                brand_id: profitFilters.brand_id || undefined,
+                ...advancedParams(),
             },
         })
 
@@ -234,7 +258,7 @@ const bestSellerLimitOptions = [
     { value: 50, label: 'Top 50' },
 ]
 const bestSellerLimit = ref(10)
-const bestSellerFilters = reactive({ search: '', category_id: '', brand_id: '' })
+const bestSellerFilters = reactive({ search: '', category_id: '', brand_id: '', user_id: '' })
 
 const loadBestSellers = async () => {
     if (!silentLoad) loading.value = true
@@ -249,6 +273,8 @@ const loadBestSellers = async () => {
                 search: bestSellerFilters.search.trim() || undefined,
                 category_id: bestSellerFilters.category_id || undefined,
                 brand_id: bestSellerFilters.brand_id || undefined,
+                user_id: bestSellerFilters.user_id || undefined,
+                ...advancedParams(),
             },
         })
 
@@ -394,11 +420,19 @@ watch(() => debtFilters.level, () => {
     if (activeTab.value === 'debts') loadDebts()
 })
 
+let advancedDebounce = null
+watch(() => [advanced.customer, advanced.min_total, advanced.max_total, advanced.status], () => {
+    clearTimeout(advancedDebounce)
+    advancedDebounce = setTimeout(() => {
+        if (['revenue', 'profit', 'best-sellers'].includes(activeTab.value)) loadCurrentTab()
+    }, 400)
+})
+
 watch(() => [revenueFilters.source, revenueFilters.payment_method, revenueFilters.user_id], () => {
     if (activeTab.value === 'revenue') loadRevenue()
 })
 
-watch(() => [profitFilters.category_id, profitFilters.user_id, profitFilters.source], () => {
+watch(() => [profitFilters.category_id, profitFilters.brand_id, profitFilters.user_id, profitFilters.source], () => {
     if (activeTab.value === 'profit') loadProfit()
 })
 
@@ -411,7 +445,7 @@ watch(() => profitFilters.search, () => {
     }, 350)
 })
 
-watch(() => [bestSellerFilters.category_id, bestSellerFilters.brand_id], () => {
+watch(() => [bestSellerFilters.category_id, bestSellerFilters.brand_id, bestSellerFilters.user_id], () => {
     if (activeTab.value === 'best-sellers') loadBestSellers()
 })
 
@@ -512,6 +546,29 @@ onBeforeUnmount(() => {
                     <Loader2 :size="14" class="animate-spin" />
                     Đang tải...
                 </div>
+            </section>
+
+            <!-- ĐIỀU KIỆN NÂNG CAO: khách hàng, khoảng tiền hóa đơn, thương hiệu / nhân viên, trạng thái hóa đơn (Super Admin) -->
+            <section
+                v-if="['revenue', 'profit', 'best-sellers'].includes(activeTab)"
+                class="flex w-full flex-col items-stretch gap-2.5 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm sm:flex-row sm:flex-wrap sm:items-end sm:p-4"
+            >
+                <label class="flex min-w-[180px] flex-1 flex-col gap-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                    Khách hàng
+                    <input v-model="advanced.customer" type="search" placeholder="Tên, SĐT hoặc mã khách" class="rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-normal normal-case tracking-normal text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100">
+                </label>
+                <label class="flex w-full flex-col gap-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 sm:w-40">
+                    Tổng hóa đơn từ (đ)
+                    <input v-model="advanced.min_total" type="number" min="0" class="rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-normal text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100">
+                </label>
+                <label class="flex w-full flex-col gap-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 sm:w-40">
+                    Đến (đ)
+                    <input v-model="advanced.max_total" type="number" min="0" class="rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-normal text-slate-700 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100">
+                </label>
+                <ListFilterSelect v-if="activeTab === 'profit'" v-model="profitFilters.brand_id" label="Thương hiệu" :show-placeholder="false" :options="brandOptions" />
+                <ListFilterSelect v-if="activeTab === 'best-sellers'" v-model="bestSellerFilters.user_id" label="Nhân viên" :show-placeholder="false" :options="staffOptions" />
+                <ListFilterSelect v-if="canFilterStatus" v-model="advanced.status" label="Trạng thái hóa đơn" :show-placeholder="false" :options="statusOptions" />
+                <button v-if="advancedActive" type="button" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50" @click="clearAdvanced">Xóa điều kiện</button>
             </section>
 
             <!-- BỘ LỌC: mỗi tab chỉ có MỘT thanh lọc; ngày + các ô lọc nằm chung, đổi là tự lọc -->

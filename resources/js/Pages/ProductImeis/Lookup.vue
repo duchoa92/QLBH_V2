@@ -2,6 +2,7 @@
 import { formatCurrency, formatDate as formatDateOnly, formatDateTime } from '@/utils/format'
 import { imageUrl } from '@/utils/imageUrl'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Link, usePage } from '@inertiajs/vue3'
 import {
     AlertTriangle,
     ArrowDownLeft,
@@ -23,6 +24,8 @@ import {
     ShieldX,
     SlidersHorizontal,
     Smartphone,
+    Truck,
+    Undo2,
     StickyNote,
     UserRound,
     Users,
@@ -43,6 +46,9 @@ defineOptions({
     layout: AdminLayout,
 })
 
+const page = usePage()
+const permissions = computed(() => page.props.auth?.permissions || [])
+const canTrade = computed(() => permissions.value.includes('stock_imports.create'))
 const keyword = ref('')
 const loading = ref(false)
 const result = ref(null)
@@ -186,9 +192,23 @@ const deviceStatusMeta = computed(() => {
 
     if (data.imei.status === 'in_stock') return { label: 'Còn trong kho', class: 'bg-emerald-50 text-emerald-700 ring-emerald-200' }
     if (data.imei.status === 'sold') return { label: 'Đã bán', class: 'bg-blue-50 text-blue-700 ring-blue-200' }
+    if (data.imei.status === 'at_supplier') return { label: 'Đang ở nhà cung cấp (BH)', class: 'bg-violet-50 text-violet-700 ring-violet-200' }
+    if (data.imei.status === 'supplier_returned') return { label: 'Đã trả nhà cung cấp', class: 'bg-slate-100 text-slate-600 ring-slate-200' }
 
     return { label: data.imei.status || 'Không rõ', class: 'bg-slate-50 text-slate-600 ring-slate-200' }
 })
+
+// Nghiệp vụ sau bán / sau nhập mở được cho thiết bị này (đi thẳng sang trang Bảo hành & đổi trả với máy chọn sẵn).
+const tradeKindLabels = { customer_warranty: 'Bảo hành khách', customer_return: 'Đổi trả khách', supplier_warranty: 'Gửi BH NCC', supplier_return: 'Trả NCC' }
+const tradeStageLabels = { received: 'Tiếp nhận', processing: 'Đang xử lý', completed: 'Hoàn tất', rejected: 'Từ chối' }
+const tradeActions = computed(() => {
+    const status = result.value?.imei?.status
+    if (status === 'sold') return [{ kind: 'customer_warranty', label: 'Tiếp nhận bảo hành', hint: 'Khách mang máy đến bảo hành', icon: ShieldCheck, tone: 'indigo' }, { kind: 'customer_return', label: 'Khách trả / đổi hàng', hint: 'Nhận máy về kho, hoàn tiền hoặc đổi máy', icon: Undo2, tone: 'amber' }]
+    if (status === 'in_stock') return [{ kind: 'supplier_warranty', label: 'Gửi bảo hành NCC', hint: 'Máy tồn kho bị lỗi', icon: Truck, tone: 'violet' }, { kind: 'supplier_return', label: 'Trả hàng NCC', hint: 'Xuất máy trả nhà cung cấp', icon: Undo2, tone: 'slate' }]
+    return []
+})
+const tradeTab = (kind) => (kind.startsWith('supplier_') ? 'supplier' : kind.startsWith('customer_') ? 'customer' : 'interstore')
+const tradeCode = computed(() => result.value?.imei?.imei || result.value?.imei?.serial || '')
 
 const deviceNotice = computed(() => {
     const data = result.value
@@ -1109,6 +1129,31 @@ const historyCount = type => type === 'all'
                         <Info class="mt-0.5 h-4 w-4 shrink-0" />
                         <span>{{ deviceNotice }}</span>
                     </div>
+                </section>
+
+                <!-- Xử lý bảo hành / đổi trả cho đúng thiết bị này -->
+                <section v-if="result.imei && (tradeActions.length || result.trade_cases?.length)" class="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="flex items-center gap-2 font-bold text-slate-900"><ShieldCheck class="h-5 w-5 text-indigo-600" />Xử lý bảo hành &amp; đổi trả</h3>
+                        <span v-if="result.customer_warranty?.status === 'expired'" class="rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-bold text-rose-700 ring-1 ring-inset ring-rose-200">Đã hết bảo hành cửa hàng</span>
+                        <span v-else-if="result.customer_warranty?.status === 'active'" class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 ring-1 ring-inset ring-emerald-200">Còn bảo hành · {{ result.customer_warranty.remaining_days }} ngày</span>
+                    </div>
+                    <div v-if="canTrade && tradeActions.length" class="mt-3 grid gap-2 sm:grid-cols-2">
+                        <Link v-for="action in tradeActions" :key="action.kind" :href="route('trade-adjustments.index', { tab: tradeTab(action.kind), device: tradeCode, kind: action.kind })" class="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-3 transition hover:border-indigo-300 hover:shadow-sm">
+                            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"><component :is="action.icon" class="h-5 w-5" /></span>
+                            <span class="min-w-0 flex-1"><span class="block text-sm font-bold text-slate-900">{{ action.label }}</span><span class="block text-xs text-slate-500">{{ action.hint }}</span></span>
+                            <ChevronRight class="h-4 w-4 text-slate-300 group-hover:text-indigo-500" />
+                        </Link>
+                    </div>
+                    <p v-else-if="!tradeActions.length" class="mt-2 text-xs text-slate-500">Thiết bị đang ở trạng thái "{{ deviceStatusMeta.label }}" nên chưa mở thêm hồ sơ mới.</p>
+                    <ul v-if="result.trade_cases?.length" class="mt-3 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                        <li v-for="c in result.trade_cases" :key="c.id">
+                            <Link :href="route('trade-adjustments.index', { tab: tradeTab(c.kind), stage: 'all', search: c.code })" class="flex items-center justify-between gap-3 px-3.5 py-2 text-sm hover:bg-slate-50">
+                                <span class="min-w-0"><span class="font-mono font-semibold text-indigo-700">{{ c.code }}</span><span class="ml-2 text-slate-600">{{ tradeKindLabels[c.kind] || c.kind }}</span></span>
+                                <span class="shrink-0 text-xs font-semibold" :class="['received', 'processing'].includes(c.stage) ? 'text-amber-700' : c.stage === 'rejected' ? 'text-rose-700' : 'text-emerald-700'">{{ tradeStageLabels[c.stage] || c.stage }}</span>
+                            </Link>
+                        </li>
+                    </ul>
                 </section>
 
                 <div class="grid gap-4 lg:grid-cols-3">

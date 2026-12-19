@@ -280,8 +280,9 @@ class StockImportController extends Controller
             'payment_reference' => ['nullable', 'string', 'max:80'],
             'payment_method' => ['nullable', Rule::in(['cash', 'bank', 'card', 'mixed'])],
 
+            // Bị bỏ qua (dùng giờ máy chủ / giữ ngày cũ khi sửa phiếu) nếu Super Admin đã tắt điều chỉnh thời gian nhập hàng.
             'import_date' => [
-                'required',
+                'nullable',
                 'date',
             ],
 
@@ -463,6 +464,11 @@ class StockImportController extends Controller
         }
 
         $replacement = $request->attributes->get('replacement_stock_import');
+        $validated['import_date'] = \App\Support\TimeAdjustment::resolveImportDate(
+            $request->user(),
+            $validated['import_date'] ?? null,
+            $replacement instanceof StockImport ? $replacement->import_date : null,
+        )->format('Y-m-d H:i:s');
         if ($replacement instanceof StockImport) {
             $this->service->replace($replacement, $validated);
         } else {

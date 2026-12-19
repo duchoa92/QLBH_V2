@@ -23,6 +23,7 @@ export const pageTitles = {
     'Expenses/Index': 'Chi phí cửa hàng',
     'Taxes/Index': 'Khai thuế',
     'Reports/Index': 'Báo cáo & Thống kê',
+    'DataCenter/Index': 'Trung tâm dữ liệu',
     'WorkShifts/History': 'Lịch sử kiểm kê',
     'Settings/Index': 'Thiết lập',
     'Profile/Edit': 'Tài khoản cá nhân',

@@ -20,6 +20,7 @@ class RepairRequest extends FormRequest
             'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
             'customer_conflict_action' => ['nullable', 'in:replace,contact'],
             'intake_type' => ['nullable', 'in:repair,warranty'],
+            'trade_adjustment_id' => ['nullable', 'integer', 'min:1'],
             'warranty_source_type' => ['nullable', 'required_with:warranty_source_id', 'in:sale_item,repair'],
             'warranty_source_id' => ['nullable', 'required_with:warranty_source_type', 'integer', 'min:1'],
 

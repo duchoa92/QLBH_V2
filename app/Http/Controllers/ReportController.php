@@ -12,6 +12,7 @@ use App\Models\SaleItem;
 use App\Models\SaleItemGift;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Support\ReportAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +31,69 @@ class ReportController extends Controller
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             'brands' => Brand::optionsWithCategories(),
             'staff' => User::query()->orderBy('name')->get(['id', 'name']),
+            // Mục báo cáo người đang đăng nhập được xem (Super Admin có thể ẩn bớt với vai trò khác).
+            'visibleSections' => ReportAccess::visibleFor(auth()->user()),
+            'canFilterStatus' => (bool) auth()->user()?->isSuperAdmin(),
         ]);
+    }
+
+    /** Chặn truy cập trực tiếp vào mục báo cáo đã bị Super Admin ẩn. */
+    private function guard(string $section): void
+    {
+        abort_unless(ReportAccess::can(auth()->user(), $section), 403, 'Mục báo cáo này đã được Super Admin ẩn.');
+    }
+
+    /**
+     * Trạng thái hóa đơn đưa vào thống kê: mặc định chỉ hóa đơn chưa hủy.
+     * Riêng Super Admin được chọn status=cancelled (chỉ hóa đơn đã hủy) hoặc status=all (tất cả).
+     */
+    private function applyStatus($query, string $column): void
+    {
+        $status = auth()->user()?->isSuperAdmin() ? (string) request('status', '') : '';
+
+        match ($status) {
+            'cancelled' => $query->where($column, 'cancelled'),
+            'all' => null,
+            default => $query->where($column, '!=', 'cancelled'),
+        };
+    }
+
+    /** Điều kiện khách hàng (tên/SĐT/mã) và khoảng tổng tiền áp dụng cho hóa đơn. */
+    private function applySaleConditions($query, string $customerColumn, string $totalColumn): void
+    {
+        $customer = trim((string) request('customer', ''));
+        if ($customer !== '') {
+            $query->whereIn($customerColumn, Customer::withTrashed()
+                ->where(fn ($sub) => $sub->where('full_name', 'like', "%{$customer}%")
+                    ->orWhere('phone', 'like', "%{$customer}%")
+                    ->orWhere('code', 'like', "%{$customer}%"))
+                ->select('id'));
+        }
+        if (is_numeric(request('min_total'))) {
+            $query->where($totalColumn, '>=', (float) request('min_total'));
+        }
+        if (is_numeric(request('max_total'))) {
+            $query->where($totalColumn, '<=', (float) request('max_total'));
+        }
+    }
+
+    /** Cùng điều kiện khách hàng / khoảng tiền cho phiếu sửa chữa để doanh thu nhất quán với hóa đơn. */
+    private function applyRepairConditions($query, string $customerColumn, string $totalExpression): void
+    {
+        $customer = trim((string) request('customer', ''));
+        if ($customer !== '') {
+            $query->whereIn($customerColumn, Customer::withTrashed()
+                ->where(fn ($sub) => $sub->where('full_name', 'like', "%{$customer}%")
+                    ->orWhere('phone', 'like', "%{$customer}%")
+                    ->orWhere('code', 'like', "%{$customer}%"))
+                ->select('id'));
+        }
+        if (is_numeric(request('min_total'))) {
+            $query->whereRaw("{$totalExpression} >= ?", [(float) request('min_total')]);
+        }
+        if (is_numeric(request('max_total'))) {
+            $query->whereRaw("{$totalExpression} <= ?", [(float) request('max_total')]);
+        }
     }
 
     /** Mức nợ: [lớn hơn, nhỏ hơn hoặc bằng] — null là không giới hạn. */
@@ -60,6 +123,10 @@ class ReportController extends Controller
         if ($staffId > 0) {
             $query->where('sales.user_id', $staffId);
         }
+        if ((int) request('brand_id') > 0) {
+            $query->where('products.brand_id', (int) request('brand_id'));
+        }
+        $this->applySaleConditions($query, 'sales.customer_id', 'sales.grand_total');
     }
 
     /**
@@ -85,6 +152,7 @@ class ReportController extends Controller
     */
     public function revenue(): JsonResponse
     {
+        $this->guard('revenue');
         [$from, $to] = $this->dateRange();
 
         $paymentMethod = in_array(request('payment_method'), ['cash', 'bank', 'mixed', 'card', 'debt'], true)
@@ -97,7 +165,8 @@ class ReportController extends Controller
         $includeRepair = $source !== 'sales';
 
         $base = Sale::query()
-            ->where('status', '!=', 'cancelled')
+            ->tap(fn ($query) => $this->applyStatus($query, 'status'))
+            ->tap(fn ($query) => $this->applySaleConditions($query, 'customer_id', 'grand_total'))
             ->whereBetween('created_at', [$from, $to])
             ->when($paymentMethod === 'debt', fn ($query) => $query->where('grand_total', '>', 0)->where('paid_amount', '<=', 0))
             ->when($paymentMethod !== '' && $paymentMethod !== 'debt', fn ($query) => $query->where('payment_method', $paymentMethod)->where('paid_amount', '>', 0))
@@ -110,7 +179,8 @@ class ReportController extends Controller
             ->whereRaw("{$repairDate} BETWEEN ? AND ?", [$from, $to])
             ->when($paymentMethod === 'debt', fn ($query) => $query->whereRaw('1 = 0'))
             ->when($paymentMethod !== '' && $paymentMethod !== 'debt', fn ($query) => $query->where('payment_method', $paymentMethod))
-            ->when($staffId > 0, fn ($query) => $query->where('technician_id', $staffId));
+            ->when($staffId > 0, fn ($query) => $query->where('technician_id', $staffId))
+            ->tap(fn ($query) => $this->applyRepairConditions($query, 'customer_id', 'COALESCE(final_cost, estimated_cost, 0)'));
 
         $salesRevenue = $includeSales ? (float) (clone $base)->sum('grand_total') : 0.0;
         $salesOrders = $includeSales ? (clone $base)->count() : 0;
@@ -217,6 +287,7 @@ class ReportController extends Controller
     */
     public function bestSellers(): JsonResponse
     {
+        $this->guard('best-sellers');
         [$from, $to] = $this->dateRange();
 
         $limit = in_array((int) request('limit', 10), [10, 20, 50], true) ? (int) request('limit', 10) : 10;
@@ -225,7 +296,7 @@ class ReportController extends Controller
         $items = SaleItem::query()
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
             ->join('products', 'products.id', '=', 'sale_items.product_id')
-            ->where('sales.status', '!=', 'cancelled')
+            ->tap(fn ($query) => $this->applyStatus($query, 'sales.status'))
             ->whereBetween('sales.created_at', [$from, $to])
             ->when(trim((string) request('search', '')) !== '', function ($query) {
                 $keyword = trim((string) request('search'));
@@ -235,6 +306,8 @@ class ReportController extends Controller
             })
             ->when((int) request('category_id') > 0, fn ($query) => $query->where('products.category_id', (int) request('category_id')))
             ->when((int) request('brand_id') > 0, fn ($query) => $query->where('products.brand_id', (int) request('brand_id')))
+            ->when((int) request('user_id') > 0, fn ($query) => $query->where('sales.user_id', (int) request('user_id')))
+            ->tap(fn ($query) => $this->applySaleConditions($query, 'sales.customer_id', 'sales.grand_total'))
             ->selectRaw('
                 products.id,
                 products.name,
@@ -265,6 +338,7 @@ class ReportController extends Controller
     */
     public function inventory(): JsonResponse
     {
+        $this->guard('inventory');
         $alertsEnabled = filter_var(setting('inventory_alert_enabled', true), FILTER_VALIDATE_BOOLEAN);
         $defaultThreshold = max(0, (int) setting('inventory_alert_threshold', 5));
         $lowStock = function ($query) use ($defaultThreshold) {
@@ -348,6 +422,7 @@ class ReportController extends Controller
     */
     public function debts(): JsonResponse
     {
+        $this->guard('debts');
         $type = request('type', 'customer'); // customer | supplier
         $keyword = trim((string) request('search', ''));
         $level = array_key_exists((string) request('level'), self::DEBT_LEVELS) ? (string) request('level') : '';
@@ -424,13 +499,14 @@ class ReportController extends Controller
     */
     public function profit(): JsonResponse
     {
+        $this->guard('profit');
         [$from, $to] = $this->dateRange();
         $source = in_array(request('source'), ['sales', 'repair'], true) ? request('source') : 'all';
 
         $base = SaleItem::query()
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
             ->join('products', 'products.id', '=', 'sale_items.product_id')
-            ->where('sales.status', '!=', 'cancelled')
+            ->tap(fn ($query) => $this->applyStatus($query, 'sales.status'))
             ->whereBetween('sales.created_at', [$from, $to])
             ->tap(fn ($query) => $this->applyProfitFilters($query))
             ->when($source === 'repair', fn ($query) => $query->whereRaw('1 = 0'));
@@ -450,7 +526,8 @@ class ReportController extends Controller
             ->whereIn('status', ['done', 'returned'])
             ->whereRaw("{$repairDate} BETWEEN ? AND ?", [$from, $to])
             ->when($source === 'sales', fn ($query) => $query->whereRaw('1 = 0'))
-            ->when((int) request('user_id') > 0, fn ($query) => $query->where('technician_id', (int) request('user_id')));
+            ->when((int) request('user_id') > 0, fn ($query) => $query->where('technician_id', (int) request('user_id')))
+            ->tap(fn ($query) => $this->applyRepairConditions($query, 'customer_id', 'COALESCE(final_cost, estimated_cost, 0)'));
         $repairRevenue = (float) (clone $repairs)->sum(DB::raw('COALESCE(final_cost, estimated_cost, 0)'));
         $repairPartBase = DB::table('repair_parts')
             ->join('repairs', 'repairs.id', '=', 'repair_parts.repair_id')
@@ -459,6 +536,7 @@ class ReportController extends Controller
             ->whereRaw("COALESCE(repairs.returned_at, repairs.completed_at, repairs.updated_at) BETWEEN ? AND ?", [$from, $to])
             ->when($source === 'sales', fn ($query) => $query->whereRaw('1 = 0'))
             ->when((int) request('user_id') > 0, fn ($query) => $query->where('repairs.technician_id', (int) request('user_id')))
+            ->tap(fn ($query) => $this->applyRepairConditions($query, 'repairs.customer_id', 'COALESCE(repairs.final_cost, repairs.estimated_cost, 0)'))
             ->when(trim((string) request('search', '')) !== '', fn ($query) => $query->where('products.name', 'like', '%' . trim((string) request('search')) . '%'))
             ->when((int) request('category_id') > 0, fn ($query) => $query->where('products.category_id', (int) request('category_id')));
         $repairCost = (float) (clone $repairPartBase)->sum(DB::raw('repair_parts.cost_price * repair_parts.quantity'));
@@ -473,7 +551,7 @@ class ReportController extends Controller
             ->join('sale_items', 'sale_items.id', '=', 'sale_item_gifts.sale_item_id')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
             ->join('products', 'products.id', '=', 'sale_item_gifts.product_id')
-            ->where('sales.status', '!=', 'cancelled')
+            ->tap(fn ($query) => $this->applyStatus($query, 'sales.status'))
             ->whereBetween('sales.created_at', [$from, $to])
             ->when($source === 'repair', fn ($query) => $query->whereRaw('1 = 0'))
             ->tap(fn ($query) => $this->applyProfitFilters($query))
@@ -486,7 +564,7 @@ class ReportController extends Controller
             ->join('sale_items', 'sale_items.id', '=', 'sale_item_gifts.sale_item_id')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
             ->join('products', 'products.id', '=', 'sale_item_gifts.product_id')
-            ->where('sales.status', '!=', 'cancelled')
+            ->tap(fn ($query) => $this->applyStatus($query, 'sales.status'))
             ->whereBetween('sales.created_at', [$from, $to])
             ->when($source === 'repair', fn ($query) => $query->whereRaw('1 = 0'))
             ->tap(fn ($query) => $this->applyProfitFilters($query))
@@ -550,7 +628,7 @@ class ReportController extends Controller
             ->join('sale_items', 'sale_items.id', '=', 'sale_item_gifts.sale_item_id')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
             ->join('products', 'products.id', '=', 'sale_item_gifts.product_id')
-            ->where('sales.status', '!=', 'cancelled')
+            ->tap(fn ($query) => $this->applyStatus($query, 'sales.status'))
             ->whereBetween('sales.created_at', [$from, $to])
             ->tap(fn ($query) => $this->applyProfitFilters($query))
             ->selectRaw('products.id, products.name, SUM(sale_item_gifts.quantity) as qty_sold, SUM((CASE WHEN sale_item_gifts.unit_cost IS NOT NULL THEN sale_item_gifts.unit_cost * sale_item_gifts.quantity ELSE COALESCE(sale_item_gifts.base_quantity, sale_item_gifts.quantity) * products.cost_price END)) as cost')

@@ -36,6 +36,7 @@ import {
     User,
     Shield,
     LogOut,
+    Database,
 } from 'lucide-vue-next'
 import { imageUrl } from '@/utils/imageUrl'
 import ServerPowerDialog from '@/Components/ServerPowerDialog.vue'
@@ -54,6 +55,7 @@ const shopName = computed(() => page.props.settings?.shop_name || 'QLBH POS')
 
 /* AUTH & PERMISSIONS */
 const permissions = computed(() => page.props.auth?.permissions || [])
+const isSuperAdmin = computed(() => (page.props.auth?.roles || []).includes('Super Admin'))
 
 // Khởi động lại / tắt máy chủ: chỉ hiện cho người có quyền chỉnh Cài đặt.
 const canPower = computed(() => permissions.value.includes('settings.edit'))
@@ -137,7 +139,7 @@ const menuGroups = [
         icon: ShoppingBag,
         items: [
             {
-                label: 'Đổi trả, bảo hành, mượn hàng',
+                label: 'Bảo hành & đổi trả',
                 icon: ClipboardList,
                 href: '/trade-adjustments',
                 paths: ['/trade-adjustments'],
@@ -319,12 +321,20 @@ const menuGroups = [
                 paths: ['/settings'],
                 permission: 'settings.view',
             },
+            {
+                label: 'Trung tâm dữ liệu',
+                icon: Database,
+                href: '/data-center',
+                paths: ['/data-center'],
+                superAdminOnly: true,
+            },
         ],
     },
 ]
 
 const visibleItems = (items) => items.filter(item =>
     (!item.requiresOpeningCount || page.props.settings?.work_shift_opening_count_enabled !== false && page.props.settings?.work_shift_opening_count_enabled !== 0 && page.props.settings?.work_shift_opening_count_enabled !== '0')
+    && (!item.superAdminOnly || isSuperAdmin.value)
     && (item.permissions ? item.permissions.some(permission => can(permission)) : can(item.permission))
 )
 const isGroupActive = (group) => visibleItems(group.items).some(item => isActive(item.paths))

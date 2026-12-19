@@ -15,6 +15,12 @@ class User extends Authenticatable
     /** @use HasFactory<\Database\Factories\UserFactory> */
     use HasFactory, Notifiable;
 
+    /** Tài khoản Super Admin: được sửa/xóa mọi dữ liệu và bật/tắt các tính năng hệ thống. */
+    public function isSuperAdmin(): bool
+    {
+        return $this->hasRole('Super Admin');
+    }
+
     public function landingPath(): string
     {
         $destinations = [
