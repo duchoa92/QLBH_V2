@@ -1,5 +1,5 @@
 <script setup>
-import { Fragment, computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Fragment, computed, h, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { router, usePage } from '@inertiajs/vue3'
 import { ArrowLeftRight, ArrowUpDown, GripHorizontal, LayoutGrid, Pin, PinOff, X } from 'lucide-vue-next'
 import { floatingActionEntries } from '@/Stores/floatingActions'
@@ -10,11 +10,12 @@ import { globalSearchDialogOpen } from '@/Stores/globalSearch'
  * NÚT NỔI CHỨC NĂNG
  *  - Dạng nút tròn (mặc định): bấm -> các nút (có CHỮ) xòe thành cung tròn bao quanh nút, về phía trong màn hình.
  *    Chức năng dùng nhiều nhất / gần nhất nằm ngay ngang tầm nút -> lặp lại một thao tác chỉ cần 2 chạm.
+ *    Nút ghim chỉ là một icon nhỏ gắn cạnh nút tròn.
  *  - Dạng ghim (cố định): thanh nút luôn hiện, xếp NGANG hoặc DỌC tùy chọn. Vài giây không dùng -> chỉ còn icon.
  *  - Làm xong một tác vụ (đóng hộp thoại / trang tải xong): nút tự hiện dạng icon vài giây, riêng chức năng vừa dùng
  *    hiện cả chữ để bấm lại ngay; không thao tác thêm thì tự ẩn.
  *  - Không vướng: tự thu vào mép khi lâu không dùng / cuộn trang, đóng khi cuộn, ẩn khi có hộp thoại hoặc đang gõ.
- *  - Phím tắt: Alt+A mở/đóng, Alt+1..9 chạy nút thứ n, Alt+R lặp lại chức năng vừa dùng.
+ *  - Trên điện thoại: nút luôn nằm trong vùng nhìn thấy (visualViewport), bàn phím bật lên thì nút tự dời lên trên bàn phím.
  */
 
 const POS_KEY = 'qlbh-floating-actions-pos'
@@ -22,7 +23,7 @@ const PIN_KEY = 'qlbh-floating-actions-pinned'
 const ORI_KEY = 'qlbh-floating-actions-orientation'
 const USAGE_KEY = 'qlbh-floating-actions-usage'
 const SIZE = 52           // đường kính nút tròn (px)
-const ITEM_H = 36         // chiều cao mỗi nút khi xòe quanh nút tròn (px)
+const ITEM_H = 32         // chiều cao mỗi nút khi xòe quanh nút tròn (px)
 const EDGE = 10           // khoảng cách tối thiểu tới mép màn hình
 const DRAG_THRESHOLD = 6  // kéo quá ngần này px mới tính là "di chuyển" chứ không phải bấm
 const IDLE_MS = 4000      // không tác động ngần này -> thu về icon / thu vào mép
@@ -41,14 +42,24 @@ const panelRef = ref(null)
 
 /* Trạng thái "thông minh" */
 const idle = ref(false)           // lâu không dùng
-const peeking = ref(false)        // vừa xong tác vụ: đang hiện icon tạm thời
+const peeking = ref(false)        // đang hiện icon tạm thời (vừa xong tác vụ, hoặc đang rê chuột vào nút tròn)
+let hovering = false              // peek do rê chuột: giữ nguyên khi chuột còn ở trên nút, rời đi mới đếm giờ ẩn
+let hoverLeaveTimer = null
+let hoverBlocked = false          // vừa bấm đóng/chọn nút: chưa peek lại cho tới khi chuột rời khỏi nút
 const scrolledAway = ref(false)   // đang cuộn trang xuống
-const typing = ref(false)         // đang gõ trên màn hình cảm ứng (bàn phím ảo)
-const primaryLabel = ref('')      // tên nút chức năng chính (nút đầu tiên)
+const typing = ref(false)         // đang gõ trên màn hình cảm ứng (bàn phím ảo đang bật)
 const modalState = useModal()
 const page = usePage()
+// Vùng nhìn thấy thật sự (đã trừ bàn phím ảo): trên điện thoại bàn phím che mất một phần màn hình.
+const view = reactive({ left: 0, top: 0, w: 1024, h: 768 })
+const updateView = () => {
+    const vv = window.visualViewport
+    view.left = vv ? vv.offsetLeft : 0
+    view.top = vv ? vv.offsetTop : 0
+    view.w = vv ? vv.width : window.innerWidth
+    view.h = vv ? vv.height : window.innerHeight
+}
 const ringDir = ref(-1)           // -1: nút xòe sang trái (nút đang ở nửa phải màn hình), 1: sang phải
-let actionEls = []                // các nút được gán phím tắt Alt+1..9
 
 // Vẽ lại các slot nút của trang hiện tại (ListToolbar / PageHeader / PageActions đã đăng ký).
 const ActionsRenderer = () => floatingActionEntries.value.map((entry) => h(Fragment, { key: entry.id }, entry.render()))
@@ -71,13 +82,13 @@ const size = () => {
 }
 
 const clampPos = (p, s = size()) => ({
-    x: clamp(p.x, EDGE, window.innerWidth - s.w - EDGE),
-    y: clamp(p.y, EDGE, window.innerHeight - s.h - EDGE),
+    x: clamp(p.x, view.left + EDGE, view.left + view.w - s.w - EDGE),
+    y: clamp(p.y, view.top + EDGE, view.top + view.h - s.h - EDGE),
 })
 
 const defaultPos = () => clampPos({
-    x: window.innerWidth - SIZE - 16,
-    y: window.innerHeight - SIZE - 88,
+    x: view.left + view.w - SIZE - 16,
+    y: view.top + view.h - SIZE - 88,
 }, { w: SIZE, h: SIZE })
 
 const readJson = (key) => {
@@ -88,41 +99,42 @@ const writeJson = (key, value) => {
 }
 
 // Ẩn hẳn khi đang có hộp thoại / ô tìm kiếm toàn hệ thống / bàn phím ảo, để không vướng.
-const suppressed = computed(() => modalState.modals.length > 0 || globalSearchDialogOpen.value || typing.value)
+const suppressed = computed(() => modalState.modals.length > 0 || globalSearchDialogOpen.value)
 
 // Thu vào mép: nút tròn trượt nửa ra ngoài màn hình; thanh ghim chỉ mờ đi.
-const docked = computed(() => !open.value && !peeking.value && !dragging.value && (idle.value || scrolledAway.value))
+// Đang gõ phím (bàn phím ảo bật) cũng thu gọn: nút vẫn hiện, nằm trên bàn phím nhưng không che ô đang nhập.
+const docked = computed(() => !open.value && !peeking.value && !dragging.value && (idle.value || scrolledAway.value || typing.value))
+
+// Vị trí hiển thị: luôn nằm trong vùng nhìn thấy. Không ghi đè vị trí đã lưu nên bàn phím tắt đi là nút về chỗ cũ.
+const shownPos = computed(() => (pos.value ? clampPos(pos.value) : null))
 
 const dockTransform = () => {
-    const p = pos.value || defaultPos()
-    const onLeft = p.x + SIZE / 2 < window.innerWidth / 2
-    const dx = onLeft ? -(p.x + SIZE * 0.55) : window.innerWidth - (p.x + SIZE) + SIZE * 0.55
+    const p = shownPos.value || defaultPos()
+    const onLeft = p.x + SIZE / 2 < view.left + view.w / 2
+    const dx = onLeft ? -(p.x - view.left + SIZE * 0.55) : view.left + view.w - (p.x + SIZE) + SIZE * 0.55
     return `translateX(${Math.round(dx)}px)`
 }
 
 const rootStyle = computed(() => {
-    const placeAt = pos.value ? { left: `${pos.value.x}px`, top: `${pos.value.y}px` } : { right: '16px', bottom: '88px' }
+    const sp = shownPos.value || defaultPos()
+    const placeAt = { left: `${sp.x}px`, top: `${sp.y}px` }
     const base = pinned.value ? placeAt : { ...placeAt, width: `${SIZE}px`, height: `${SIZE}px` }
     return {
         ...base,
-        transition: dragging.value ? 'none' : 'transform .25s ease, opacity .25s ease',
+        transition: dragging.value ? 'none' : 'transform .25s ease, opacity .25s ease, top .2s ease, left .2s ease',
         opacity: docked.value ? 0.55 : 1,
         transform: docked.value && !pinned.value ? dockTransform() : 'none',
     }
 })
 
-const buttonTitle = computed(() => {
-    if (open.value) return 'Đóng (Esc)'
-    const hint = primaryLabel.value ? `${primaryLabel.value} (Alt+1) · ` : ''
-    return `${hint}Alt+A: mở menu · Alt+R: lặp lại việc vừa làm · kéo để di chuyển`
-})
+const buttonTitle = computed(() => (open.value ? 'Đóng' : 'Chức năng (kéo để di chuyển)'))
 
 // Phía hiện tên (tooltip) của từng nút: hướng vào giữa màn hình để không bị cắt.
 const tipSide = computed(() => {
-    const p = pos.value || defaultPos()
+    const p = shownPos.value || defaultPos()
     const s = size()
-    if (horizontal.value) return p.y + s.h / 2 > window.innerHeight / 2 ? 't' : 'b'
-    return p.x + s.w / 2 > window.innerWidth / 2 ? 'l' : 'r'
+    if (horizontal.value) return p.y + s.h / 2 > view.top + view.h / 2 ? 't' : 'b'
+    return p.x + s.w / 2 > view.left + view.w / 2 ? 'l' : 'r'
 })
 
 const popupClass = computed(() => {
@@ -156,7 +168,7 @@ const wake = () => {
     idle.value = false
     clearTimeout(idleTimer)
     idleTimer = setTimeout(() => { idle.value = true }, IDLE_MS)
-    if (peeking.value) schedulePeekEnd() // còn thao tác thì kéo dài thời gian hiện icon
+    if (peeking.value && !hovering) schedulePeekEnd() // còn thao tác thì kéo dài thời gian hiện icon
 }
 
 const schedulePeekEnd = () => {
@@ -168,17 +180,46 @@ const schedulePeekEnd = () => {
 }
 
 const showPeek = () => {
+    hovering = false
     peeking.value = true
     scrolledAway.value = false
     schedulePeekEnd()
 }
 
 const stopPeek = () => {
+    hovering = false
+    clearTimeout(hoverLeaveTimer)
+    hoverLeaveTimer = null
     peeking.value = false
     clearTimeout(peekTimer)
 }
 
-const onHover = (event) => { if (event.pointerType === 'mouse') wake() }
+// Rê chuột vào nút tròn: bung nhanh dạng icon, riêng chức năng vừa dùng (hoặc dùng nhiều nhất) hiện cả chữ.
+// Bấm vào nút tròn thì mở đầy đủ có chữ. Chuột rời đi (hơi trễ để kịp di vào các nút) thì tự thu lại.
+const onHover = (event) => {
+    if (event.pointerType !== 'mouse') return
+    wake()
+    if (hoverLeaveTimer) { // chuột quay lại (vừa lướt qua khe giữa các nút): giữ nguyên, hủy đếm giờ thu
+        clearTimeout(hoverLeaveTimer)
+        hoverLeaveTimer = null
+        hovering = true
+        return
+    }
+    if (pinned.value || open.value || dragging.value || peeking.value || hoverBlocked) return
+    hovering = true
+    peeking.value = true
+    scrolledAway.value = false
+    clearTimeout(peekTimer)
+}
+
+const onLeave = (event) => {
+    if (event.pointerType !== 'mouse') return
+    hoverBlocked = false
+    if (!hovering) return
+    hovering = false
+    clearTimeout(hoverLeaveTimer)
+    hoverLeaveTimer = setTimeout(() => { hoverLeaveTimer = null; peeking.value = false }, 450)
+}
 
 /* ---------- Ghi nhớ chức năng hay dùng (theo từng trang) ---------- */
 const usageFor = () => (readJson(USAGE_KEY) || {})[page.component] || {}
@@ -250,45 +291,54 @@ watch(() => modalState.modals.length, (now, before) => {
 })
 let offFinish = null
 
-/* ---------- Xòe thành cung tròn bao quanh nút (có chữ) ---------- */
-// Các nút xếp cách đều theo chiều dọc (không bao giờ chồng nhau dù có chữ), x bám theo đường elip quanh nút
-// nên trông như cung tròn bao quanh. Chức năng dùng nhiều/gần nhất nằm sát tầm nút nhất.
+/* ---------- Xòe thành cung tròn sát quanh nút (có chữ) ---------- */
+// Các nút xếp cách đều theo chiều dọc (không bao giờ chồng nhau dù có chữ), x bám theo đường elip nên trông như
+// cung tròn ôm sát nút. Chức năng dùng nhiều/gần nhất nằm sát tầm nút nhất. Nút ghim là icon nhỏ gắn cạnh nút tròn.
 const layoutRing = () => {
     const popup = popupRef.value
     if (!popup || pinned.value) return
 
     const items = [...popup.querySelectorAll('[data-fab-item]:not(summary)')]
-    if (!items.length) return
+    const slotItems = items.filter((el) => !el.classList.contains('floating-actions__pin'))
+    const pin = items.find((el) => el.classList.contains('floating-actions__pin'))
+
+    const p = shownPos.value || defaultPos()
+    const cx = p.x + SIZE / 2
+    const cy = p.y + SIZE / 2
+    const dir = cx > view.left + view.w / 2 ? -1 : 1
+    ringDir.value = dir
+
+    // Nút ghim: ngay trên (hoặc dưới) nút tròn, phía còn nhiều chỗ hơn.
+    pin?.style.setProperty('--pin-y', `${cy > view.top + view.h / 2 ? -44 : 44}px`)
+
+    const n = slotItems.length
+    if (!n) return
 
     const stats = usageFor()
     const score = (el) => stats[el.getAttribute('data-fab-label')] || { c: 0, t: 0 }
-    const pin = items.filter((el) => el.classList.contains('floating-actions__pin'))
-    const slotItems = items.filter((el) => !el.classList.contains('floating-actions__pin'))
     slotItems.sort((a, b) => (score(b).c - score(a).c) || (score(b).t - score(a).t))
-    const ordered = [...slotItems, ...pin]
-    const n = ordered.length
 
-    const p = pos.value || defaultPos()
-    const cx = p.x + SIZE / 2
-    const cy = p.y + SIZE / 2
-    const dir = cx > window.innerWidth / 2 ? -1 : 1
-    ringDir.value = dir
+    // Khi chỉ hiện icon: nút vừa dùng hiện cả chữ; trang chưa có lịch sử thì nút dùng nhiều nhất / đầu tiên.
+    const hero = slotItems.find((el) => el.hasAttribute('data-fab-last')) || slotItems[0]
+    items.forEach((el) => { if (el === hero) el.setAttribute('data-fab-hero', ''); else el.removeAttribute('data-fab-hero') })
 
-    const margin = 14
-    const maxH = window.innerHeight - margin * 2 - ITEM_H
-    const spacing = n > 1 ? Math.min(44, Math.max(34, maxH / (n - 1))) : 0
+    const margin = 12
+    const maxH = view.h - margin * 2 - ITEM_H
+    const spacing = n > 1 ? Math.min(38, Math.max(33, maxH / (n - 1))) : 0
     const span = (n - 1) * spacing
-    const top = clamp(cy - span / 2, margin + ITEM_H / 2, window.innerHeight - margin - ITEM_H / 2 - span)
+    const lo = view.top + margin + ITEM_H / 2
+    const hi = view.top + view.h - margin - ITEM_H / 2 - span
+    const top = clamp(cy - span / 2, lo, hi)
 
     const ys = Array.from({ length: n }, (_, k) => top + k * spacing - cy) // toạ độ y so với tâm nút tròn
     const slots = ys.map((y, k) => ({ y, k })).sort((a, b) => (Math.abs(a.y) - Math.abs(b.y)) || (a.k - b.k))
     const maxAbs = Math.max(0, ...ys.map(Math.abs))
-    const b = Math.max(maxAbs * 1.15, 72)
-    const A = 66
+    const b = Math.max(maxAbs * 1.1, 64)
+    const A = 36
 
-    ordered.forEach((el, i) => {
+    slotItems.forEach((el, i) => {
         const y = slots[i].y
-        const x = dir * Math.max(44, A * Math.sqrt(Math.max(0, 1 - (y / b) ** 2)))
+        const x = dir * Math.max(30, A * Math.sqrt(Math.max(0, 1 - (y / b) ** 2)))
         el.style.setProperty('--fab-x', `${Math.round(x)}px`)
         el.style.setProperty('--fab-y', `${Math.round(y)}px`)
         el.style.setProperty('--fab-i', String(i))
@@ -344,8 +394,8 @@ const onPointerEnd = (event) => {
         // Thả tay: hít vào mép trái/phải gần nhất cho gọn, rồi nhớ vị trí.
         const s = size()
         const p = pos.value
-        const snapLeft = p.x + s.w / 2 < window.innerWidth / 2
-        pos.value = clampPos({ x: snapLeft ? EDGE : window.innerWidth - s.w - EDGE, y: p.y }, s)
+        const snapLeft = p.x + s.w / 2 < view.left + view.w / 2
+        pos.value = clampPos({ x: snapLeft ? view.left + EDGE : view.left + view.w - s.w - EDGE, y: p.y }, s)
         writeJson(POS_KEY, pos.value)
         suppressClick = true // chặn sự kiện click ngay sau khi kéo
         setTimeout(() => { suppressClick = false }, 80) // phòng khi trình duyệt không bắn click
@@ -360,11 +410,12 @@ const onButtonClick = () => {
         return
     }
     if (peeking.value) {
-        // Đang hiện icon sau khi xong tác vụ: chạm vào nút tròn = mở đầy đủ (có chữ).
+        // Đang hiện icon (rê chuột hoặc vừa xong tác vụ): bấm vào nút tròn = mở đầy đủ (có chữ).
         stopPeek()
         open.value = true
     } else {
         open.value = !open.value
+        if (!open.value) hoverBlocked = true // vừa đóng bằng tay: đừng bung lại ngay khi chuột còn đứng trên nút
     }
     wake()
 }
@@ -403,46 +454,14 @@ const onPanelClick = (event) => {
     markAwaiting()
     if (!pinned.value) {
         open.value = false
+        hoverBlocked = true
         stopPeek()
     }
     nextTick(refreshHasContent) // cập nhật chức năng "vừa dùng" và thứ tự các nút
 }
 
-// Phím tắt: Alt+A mở/đóng menu; Alt+1..9 chạy ngay nút chức năng thứ n của trang.
 const onKeydown = (event) => {
-    if (event.key === 'Escape' && open.value) {
-        close()
-        return
-    }
-    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-    if (suppressed.value || !hasContent.value) return
-
-    if (event.code === 'KeyA') {
-        event.preventDefault()
-        if (!pinned.value) {
-            stopPeek()
-            open.value = !open.value
-        }
-        wake()
-        return
-    }
-
-    if (event.code === 'KeyR') {
-        const last = panelRef.value?.querySelector('[data-fab-last]:not(summary)')
-        if (!last || !last.isConnected || last.disabled) return
-        event.preventDefault()
-        wake()
-        last.click()
-        return
-    }
-
-    const match = /^Digit([1-9])$/.exec(event.code)
-    if (!match) return
-    const el = actionEls[Number(match[1]) - 1]
-    if (!el || !el.isConnected || el.disabled) return
-    event.preventDefault()
-    wake()
-    el.click()
+    if (event.key === 'Escape' && open.value) close()
 }
 
 /* Cuộn trang xuống -> thu nút vào mép cho đỡ vướng; cuộn lên (hoặc về đầu trang) -> hiện lại. */
@@ -466,7 +485,10 @@ const onFocusIn = (event) => { typing.value = window.matchMedia('(pointer: coars
 const onFocusOut = () => { typing.value = false }
 
 const onResize = () => {
-    if (pos.value) pos.value = clampPos(pos.value)
+    updateView()
+    // Bàn phím ảo làm thu nhỏ vùng nhìn: không ghi đè vị trí đã lưu, chỉ hiển thị dời lên (shownPos).
+    const zoomed = (window.visualViewport?.scale || 1) > 1.01 // đang phóng to bằng 2 ngón tay: cũng không ghi đè
+    if (pos.value && !typing.value && !zoomed) pos.value = clampPos(pos.value)
     scheduleLayout()
 }
 
@@ -475,9 +497,9 @@ let observer = null
 
 const collectActions = () => {
     const root = panelRef.value
-    if (!root) return []
+    if (!root) return
 
-    // Chức năng vừa dùng gần nhất của trang này (để làm nổi và cho Alt+R).
+    // Chức năng vừa dùng gần nhất của trang này (để làm nổi).
     let lastLabel = ''
     let lastT = 0
     Object.entries(usageFor()).forEach(([label, stat]) => {
@@ -486,7 +508,6 @@ const collectActions = () => {
 
     const all = [...root.querySelectorAll('button, a[href], summary')]
     all.forEach((el) => {
-        el.removeAttribute('data-fab-key')
         el.setAttribute('data-fab-item', '')
 
         const label = (el.textContent || '').replace(/[▾▼]/g, '').replace(/\s+/g, ' ').trim()
@@ -503,18 +524,10 @@ const collectActions = () => {
         else el.removeAttribute('data-fab-last')
     })
 
-    // Đánh số Alt+1..9; nút trong menu con (details) không đánh số.
-    const els = all.filter((el) => el.tagName !== 'SUMMARY' && !el.closest('details') && !el.disabled).slice(0, 9)
-    els.forEach((el, index) => {
-        el.setAttribute('data-fab-key', String(index + 1))
-        el.setAttribute('data-fab-tip', `${el.getAttribute('data-fab-label')} (Alt+${index + 1})`)
-    })
-    return els
 }
 
 const refreshHasContent = () => {
-    actionEls = collectActions()
-    primaryLabel.value = (actionEls[0]?.getAttribute('data-fab-label') || '').trim()
+    collectActions()
     hasContent.value = !!panelRef.value?.querySelector('button, a, summary, [role="button"]')
     if (!hasContent.value) {
         open.value = false
@@ -527,13 +540,17 @@ const refreshHasContent = () => {
 }
 
 onMounted(() => {
+    updateView()
     pinned.value = readJson(PIN_KEY) === true
     orientation.value = readJson(ORI_KEY) === 'h' ? 'h' : 'v'
     const saved = readJson(POS_KEY)
     pos.value = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) ? saved : defaultPos()
     keepInside()
 
+    updateView()
     window.addEventListener('resize', onResize)
+    window.visualViewport?.addEventListener('resize', onResize)
+    window.visualViewport?.addEventListener('scroll', onResize)
     window.addEventListener('keydown', onKeydown)
     document.addEventListener('scroll', onScroll, { capture: true, passive: true })
     document.addEventListener('focusin', onFocusIn)
@@ -548,6 +565,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
     window.removeEventListener('resize', onResize)
+    window.visualViewport?.removeEventListener('resize', onResize)
+    window.visualViewport?.removeEventListener('scroll', onResize)
     window.removeEventListener('keydown', onKeydown)
     document.removeEventListener('scroll', onScroll, { capture: true })
     document.removeEventListener('focusin', onFocusIn)
@@ -569,6 +588,7 @@ watch(floatingActionEntries, () => {
 })
 
 watch(suppressed, (value) => { if (value) open.value = false })
+watch(typing, (value) => { if (value) open.value = false; scheduleLayout() })
 
 // Xòe vòng tròn: tính lại vị trí mỗi khi mở hoặc nút đổi chỗ.
 watch([ringVisible, () => pos.value?.x, () => pos.value?.y], scheduleLayout)
@@ -577,6 +597,7 @@ watch([ringVisible, () => pos.value?.x, () => pos.value?.y], scheduleLayout)
 watch(flat, () => nextTick(syncDetails))
 watch([compact, orientation], keepInside)
 watch(peeking, () => scheduleLayout())
+watch(dragging, (value) => { if (value) stopPeek() })
 </script>
 
 <template>
@@ -596,6 +617,7 @@ watch(peeking, () => scheduleLayout())
         :style="rootStyle"
         @pointerenter="onHover"
         @pointermove="onHover"
+        @pointerleave="onLeave"
         @focusin="wake"
         @click.capture="wake"
     >
@@ -664,14 +686,17 @@ watch(peeking, () => scheduleLayout())
                 data-fab-item
                 data-fab-tip="Ghim: luôn hiện các nút"
                 data-fab-label="Ghim"
-                class="floating-actions__pin inline-flex items-center justify-center border border-slate-300 bg-white font-semibold text-slate-600"
+                class="floating-actions__pin inline-flex items-center justify-center border border-slate-300 bg-white text-slate-600"
+                title="Ghim luôn hiện"
                 aria-label="Ghim luôn hiện"
                 @click="togglePinned"
             >
-                <Pin :size="16" />
-                <span>Ghim luôn hiện</span>
+                <Pin :size="14" />
             </button>
         </div>
+
+        <!-- Gợn sóng lan ra từ nút mỗi lần mở -->
+        <span v-if="ringVisible && !pinned" class="floating-actions__ripple" aria-hidden="true"></span>
 
         <!-- NÚT TRÒN: kéo để di chuyển, bấm để xòe/đóng vòng tròn (ẩn khi đã ghim) -->
         <button
@@ -690,8 +715,8 @@ watch(peeking, () => scheduleLayout())
             @pointercancel="onPointerEnd"
             @click="onButtonClick"
         >
-            <X v-if="open" :size="22" />
-            <LayoutGrid v-else :size="22" />
+            <X v-if="open" :key="'x'" :size="22" class="floating-actions__icon-pop" />
+            <LayoutGrid v-else :key="'grid'" :size="22" class="floating-actions__icon-pop" />
         </button>
     </div>
 </template>
@@ -726,18 +751,6 @@ watch(peeking, () => scheduleLayout())
 .floating-actions__popup--pinned.flex-row .floating-actions__panel :deep(.flex-wrap) { flex-direction: row; align-items: center; }
 .floating-actions__popup--pinned.flex-row .floating-actions__panel :deep(details.app-menu) { width: auto; }
 .floating-actions__popup--pinned.flex-row .floating-actions__panel :deep(.app-menu__panel) { position: absolute; top: 100%; right: 0; margin-top: 0.375rem; box-shadow: 0 10px 25px -5px rgb(15 23 42 / .15); }
-
-/* Gợi ý phím tắt Alt+số ở cuối mỗi nút (chỉ dạng danh sách, máy có chuột/bàn phím). */
-@media (hover: hover) and (pointer: fine) {
-    .floating-actions__popup:not(.is-icons) :deep([data-fab-key])::after {
-        content: 'Alt+' attr(data-fab-key);
-        margin-left: auto;
-        padding-left: 0.75rem;
-        font-size: 0.625rem;
-        font-weight: 600;
-        opacity: 0.65;
-    }
-}
 
 /* Dạng danh sách đang ghim: thu nhỏ nút cho gọn (chữ nhỏ, đệm mỏng, biểu tượng 14px). */
 .floating-actions__popup--pinned:not(.is-icons) .floating-actions__panel :deep(button),
@@ -781,27 +794,30 @@ watch(peeking, () => scheduleLayout())
     justify-content: center;
     gap: 0.375rem;
     width: max-content;
-    height: 2.25rem;
-    padding: 0 0.875rem;
+    height: 2rem;
+    padding: 0 0.75rem;
     border-radius: 9999px;
     font-size: 0.75rem;
     line-height: 1rem;
     font-weight: 600;
     white-space: nowrap;
-    box-shadow: 0 6px 16px rgb(15 23 42 / 0.28);
+    box-shadow: 0 5px 14px rgb(15 23 42 / 0.26);
     /* Mép gần nút tròn của mỗi nút bám vào điểm trên cung; chữ tỏa ra phía trong màn hình. */
     transform: translate(calc(var(--fab-x, 0px) + (var(--fab-dir, 1) - 1) * 50%), calc(var(--fab-y, 0px) - 50%)) scale(1);
     opacity: 1;
     pointer-events: auto;
-    transition: transform 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.15), opacity 0.18s ease;
-    transition-delay: calc(var(--fab-i, 0) * 22ms);
+    /* Hình động "bung nở": mỗi nút phồng ra từ chính nút tròn, vọt ra xa một chút rồi co về đúng chỗ (lò xo), lần lượt từng nút. */
+    transition: transform 0.45s cubic-bezier(0.22, 1.6, 0.36, 1), opacity 0.14s ease-out;
+    transition-delay: calc(var(--fab-i, 0) * 30ms);
 }
 .floating-actions__popup--ring[data-ring-dir='l'] :deep([data-fab-item]) { flex-direction: row-reverse; }
 .floating-actions__popup--ring :deep([data-fab-item] svg) { width: 1rem; height: 1rem; }
 .floating-actions__popup--ring.is-closed :deep([data-fab-item]) {
-    transform: translate(calc((var(--fab-dir, 1) - 1) * 50%), -50%) scale(0.3);
+    /* Thu về: co lại hút vào nút tròn, nhanh gọn. */
+    transform: translate(calc((var(--fab-dir, 1) - 1) * 50%), -50%) scale(0.2);
     opacity: 0;
     pointer-events: none;
+    transition: transform 0.18s ease-in, opacity 0.14s ease-in;
     transition-delay: 0s;
 }
 
@@ -823,7 +839,7 @@ watch(peeking, () => scheduleLayout())
     line-height: 1;
     font-weight: 700;
 }
-.floating-actions__popup--ring.is-icons :deep([data-fab-item]) { width: 2.25rem; }
+.floating-actions__popup--ring.is-icons :deep([data-fab-item]) { width: 2rem; }
 .floating-actions__popup--pinned.is-icons :deep([data-fab-item]) {
     position: relative;
     width: 2.25rem;
@@ -861,7 +877,8 @@ watch(peeking, () => scheduleLayout())
 .floating-actions__popup :deep([data-fab-last]) { box-shadow: 0 0 0 2px #10b981; }
 .floating-actions__popup--ring :deep([data-fab-last]) { box-shadow: 0 0 0 2px #10b981, 0 6px 16px rgb(15 23 42 / 0.28); }
 /* Ngay sau khi xong tác vụ: các nút khác chỉ còn icon, riêng nút vừa dùng hiện cả chữ để bấm lại ngay. */
-.floating-actions__popup.is-icons.is-peek :deep([data-fab-last]) {
+.floating-actions__popup.is-icons.is-peek :deep([data-fab-last]),
+.floating-actions__popup.is-icons.is-peek :deep([data-fab-hero]) {
     width: max-content;
     padding: 0 0.875rem;
     gap: 0.375rem;
@@ -869,7 +886,59 @@ watch(peeking, () => scheduleLayout())
     line-height: 1rem;
     border-radius: 9999px;
 }
-.floating-actions__popup.is-icons.is-peek :deep([data-fab-last] svg) { width: 1rem; height: 1rem; }
+.floating-actions__popup.is-icons.is-peek :deep([data-fab-last] svg),
+.floating-actions__popup.is-icons.is-peek :deep([data-fab-hero] svg) { width: 1rem; height: 1rem; }
 .floating-actions__popup.is-icons.is-peek :deep([data-fab-last][data-fab-initial])::before,
-.floating-actions__popup.is-icons.is-peek :deep([data-fab-last])::after { content: none; }
+.floating-actions__popup.is-icons.is-peek :deep([data-fab-hero][data-fab-initial])::before,
+.floating-actions__popup.is-icons.is-peek :deep([data-fab-last])::after,
+.floating-actions__popup.is-icons.is-peek :deep([data-fab-hero])::after { content: none; }
+/* ================= NÚT GHIM: chỉ icon, gắn sát cạnh nút tròn ================= */
+.floating-actions__popup--ring .floating-actions__pin.floating-actions__pin.floating-actions__pin {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1.875rem;
+    height: 1.875rem;
+    padding: 0;
+    border-radius: 9999px;
+    box-shadow: 0 4px 10px rgb(15 23 42 / 0.22);
+    transform: translate(-50%, calc(-50% + var(--pin-y, -44px))) scale(1);
+    opacity: 1;
+    pointer-events: auto;
+    transition: transform 0.45s cubic-bezier(0.22, 1.6, 0.36, 1) 0.1s, opacity 0.14s ease-out;
+}
+.floating-actions__popup--ring.is-closed .floating-actions__pin.floating-actions__pin.floating-actions__pin {
+    transform: translate(-50%, -50%) scale(0.2);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.2s ease-in, opacity 0.15s ease-in;
+}
+.floating-actions__popup--ring .floating-actions__pin svg { width: 0.875rem; height: 0.875rem; }
+.floating-actions__popup--ring .floating-actions__pin:hover { background: #ecfdf5; color: #047857; }
+
+/* ================= HÌNH ĐỘNG NÚT TRÒN ================= */
+/* Gợn sóng lan ra từ nút mỗi lần mở. */
+.floating-actions__ripple {
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    border: 2px solid #34d399;
+    pointer-events: none;
+    animation: fab-ripple 0.7s ease-out forwards;
+}
+@keyframes fab-ripple {
+    from { transform: scale(1); opacity: 0.75; }
+    to { transform: scale(2.7); opacity: 0; }
+}
+/* Biểu tượng phồng bật (không xoay) khi đổi giữa dạng lưới và dấu X. */
+.floating-actions__icon-pop { animation: fab-icon-pop 0.35s cubic-bezier(0.22, 1.6, 0.36, 1); }
+@keyframes fab-icon-pop {
+    from { transform: scale(0.3); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .floating-actions__popup--ring :deep([data-fab-item]),
+    .floating-actions__popup--ring .floating-actions__pin { transition-duration: 0.01s !important; transition-delay: 0s !important; }
+    .floating-actions__ripple, .floating-actions__icon-pop { animation: none; }
+}
 </style>
