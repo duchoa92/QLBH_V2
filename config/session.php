@@ -32,7 +32,8 @@ return [
     |
     */
 
-    'lifetime' => (int) env('SESSION_LIFETIME', 120),
+    // 7 ngày (tính bằng phút): app trên iPhone hay nằm nền nhiều giờ; 120 phút khiến phiên hết hạn giữa chừng. Có thể đặt SESSION_LIFETIME trong .env để ghi đè.
+    'lifetime' => (int) env('SESSION_LIFETIME', 10080),
 
     'expire_on_close' => env('SESSION_EXPIRE_ON_CLOSE', false),
 

@@ -98,7 +98,7 @@ onBeforeUnmount(() => {
 
 <template>
   <!-- Phủ toàn màn hình, nằm trên menu/sidebar của trang quản trị -->
-  <div class="pos-root fixed inset-0 z-40 flex flex-col overflow-hidden bg-slate-100">
+  <div class="pos-root app-safe-top fixed inset-0 z-40 flex flex-col overflow-hidden bg-slate-100">
 
     <!-- Thanh trên cùng: tiêu đề + nút đóng -->
     <header class="relative flex h-12 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-2 shadow-sm sm:justify-between sm:px-3">

@@ -1,6 +1,6 @@
 <template>
     <div
-        class="flex min-h-screen flex-col items-center bg-gray-100 px-4 pt-6 sm:justify-center sm:pt-0"
+        class="flex min-h-screen flex-col items-center bg-gray-100 px-4 pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.75rem))] sm:justify-center sm:pt-0"
     >
         <div class="w-full text-center sm:max-w-md">
             <p class="text-base font-bold text-slate-800">

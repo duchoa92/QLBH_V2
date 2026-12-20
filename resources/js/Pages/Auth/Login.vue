@@ -1,10 +1,12 @@
 <script setup>
+import { onBeforeUnmount, onMounted } from 'vue';
 import Checkbox from '@/Components/Checkbox.vue';
 import GuestLayout from '@/Layouts/GuestLayout.vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import FloatingInput from '@/Components/UI/FloatingInput.vue';
 import { ArrowRight, ShieldCheck } from 'lucide-vue-next';
 import { refreshCsrfCookie } from '@/utils/csrf';
+import { redirectIfAlreadySignedIn } from '@/utils/sessionGuard';
 
 defineProps({
     canResetPassword: {
@@ -20,6 +22,21 @@ const form = useForm({
     password: '',
     remember: false,
 });
+
+// Nếu đây chỉ là bản trang đăng nhập cũ (mở app lúc mạng chưa sẵn sàng) mà phiên vẫn còn: vào thẳng trang chủ,
+// không bắt người dùng nạp lại thủ công. Kiểm tra lại mỗi khi quay lại app / có mạng trở lại.
+const recheckSession = () => { if (!document.hidden) redirectIfAlreadySignedIn() }
+onMounted(() => {
+    redirectIfAlreadySignedIn()
+    document.addEventListener('visibilitychange', recheckSession)
+    window.addEventListener('online', recheckSession)
+    window.addEventListener('pageshow', recheckSession)
+})
+onBeforeUnmount(() => {
+    document.removeEventListener('visibilitychange', recheckSession)
+    window.removeEventListener('online', recheckSession)
+    window.removeEventListener('pageshow', recheckSession)
+})
 
 const submit = async () => {
     // Làm mới token CSRF ngay trước khi gửi để lần đăng nhập đầu tiên không bị 419 "Page expired".

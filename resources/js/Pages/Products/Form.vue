@@ -16,6 +16,7 @@ import { useReferenceData } from '@/Stores/referenceData'
 import { imageUrl } from '@/utils/imageUrl'
 import { compressProductImage } from '@/utils/compressProductImage'
 import ReferenceCreateModal from './ReferenceCreateModal.vue'
+import { useFormDraft } from '@/Composables/useFormDraft'
 
 
 
@@ -1012,6 +1013,43 @@ const commitPendingDrafts = () => {
     })
 }
 
+/*
+|--------------------------------------------------------------------------
+| NHÁP TỰ ĐỘNG (chỉ khi tạo sản phẩm mới)
+| iPhone có thể xoá trang khi bạn chuyển app/khoá máy; nháp giúp mở lại vẫn còn dữ liệu đang nhập.
+|--------------------------------------------------------------------------
+*/
+const DRAFT_SKIP_FIELDS = ['id', 'image']
+const productDraft = useFormDraft({
+    key: 'product-new',
+    enabled: !props.product && !props.initialName,
+    label: 'sản phẩm đang tạo',
+    collect: () => {
+        const data = { ...form.data() }
+        DRAFT_SKIP_FIELDS.forEach(field => delete data[field])
+        return { form: data, priceUnitBasis: priceUnitBasis.value, variantRenames: variantRenames.value }
+    },
+    restore: (draft) => {
+        const fields = form.data()
+        Object.entries(draft.form || {}).forEach(([field, value]) => {
+            if (DRAFT_SKIP_FIELDS.includes(field) || !(field in fields)) return
+            form[field] = value
+        })
+        showVariants.value = Array.isArray(draft.form?.variants) && draft.form.variants.length > 0
+        priceUnitBasis.value = draft.priceUnitBasis === 'conversion' ? 'conversion' : 'base'
+        variantRenames.value = draft.variantRenames || {}
+    },
+    reset: () => {
+        form.reset()
+        form.clearErrors()
+        clearVariantDrafts()
+        showVariants.value = false
+        priceUnitBasis.value = 'base'
+        variantRenames.value = {}
+        autoSku.value = ''
+    },
+})
+
 const submit = () => {
     if (imageCompressing.value) {
         toast.info('Đang tối ưu ảnh sản phẩm. Hãy đợi hoàn tất rồi lưu.')
@@ -1074,6 +1112,7 @@ const submit = () => {
         },
         onSuccess: (page) => {
             const createdProductId = page?.props?.flash?.createdProductId ?? null
+            productDraft.clear()
             form.reset()
             form.clearErrors()
             clearVariantDrafts()

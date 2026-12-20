@@ -22,6 +22,7 @@ import { reloadWhenIdle } from '@/utils/pageBusy'
 import { installModalScrollLock } from '@/utils/modalScrollLock'
 import { pageTitles } from '@/utils/pageTitles'
 import { refreshCsrfCookie } from '@/utils/csrf'
+import { installSessionGuard } from '@/utils/sessionGuard'
 
 const AdminLayout = defineAsyncComponent(() => import('@/Layouts/AdminLayout.vue'))
 const pageComponents = import.meta.glob([
@@ -50,6 +51,7 @@ installMobileTables()
 installAppearance()
 installViewportFix()
 installModalScrollLock()
+installSessionGuard()
 
 if ('serviceWorker' in navigator && (window.isSecureContext || location.hostname === 'localhost')) {
     // A newly activated worker owns an already-open tab only after
@@ -319,7 +321,10 @@ createInertiaApp({
             syncInsecureNotice()
             resolvedDocumentTitle = pageTitleFor(currentPage)
             document.title = resolvedDocumentTitle
-            navigator.serviceWorker?.controller?.postMessage({
+            // Không lưu bản offline của trang đăng nhập / trang khách: nếu lưu, lần mở app sau (mạng chưa sẵn sàng)
+            // service worker có thể trả lại trang đăng nhập cũ dù phiên vẫn còn hiệu lực.
+            const isGuestPage = !currentPage.props?.auth?.user || /^(Auth|Setup)\//.test(currentPage.component || '')
+            if (!isGuestPage) navigator.serviceWorker?.controller?.postMessage({
                 type: 'CACHE_OFFLINE_PAGE',
                 page: currentPage,
                 html: document.documentElement.outerHTML,

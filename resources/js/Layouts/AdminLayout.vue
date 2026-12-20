@@ -192,7 +192,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-<div class="h-dvh w-full max-w-full overflow-hidden bg-slate-100/80 text-slate-900 flex flex-col font-sans antialiased select-none">
+<div class="app-safe-top h-dvh w-full max-w-full overflow-hidden bg-slate-100/80 text-slate-900 flex flex-col font-sans antialiased select-none">
 
     <!-- MOBILE OVERLAY CHO SIDEBAR -->
     <div
@@ -206,7 +206,7 @@ onBeforeUnmount(() => {
 
         <!-- SIDEBAR WRAPPER -->
         <div
-            class="fixed inset-y-0 left-0 z-50 h-dvh max-w-[85vw] transition-all duration-300 lg:static lg:h-screen lg:max-w-none shrink-0 shadow-xl lg:shadow-none"
+            class="app-safe-top-sidebar fixed inset-y-0 left-0 z-50 h-dvh max-w-[85vw] transition-all duration-300 lg:static lg:h-screen lg:max-w-none shrink-0 shadow-xl lg:shadow-none"
             :class="[
                 sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
                 effectiveSidebarCollapsed ? 'lg:w-[70px]' : 'w-[280px] lg:w-[240px]'

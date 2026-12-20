@@ -73,7 +73,12 @@ export const pollNow = async () => {
         }
     } catch (error) {
         const status = error?.response?.status
-        if (status === 401 || status === 419) { stopLiveSync(); return }
+        if (status === 401 || status === 419) {
+            stopLiveSync()
+            // Báo cho người dùng biết phiên đã hết hạn (xem utils/sessionGuard.js) thay vì để các thao tác Lưu thất bại âm thầm.
+            if (status === 401) window.dispatchEvent(new CustomEvent('session:expired'))
+            return
+        }
         state.failures = Math.min(state.failures + 1, 4)
     } finally {
         state.inflight = false

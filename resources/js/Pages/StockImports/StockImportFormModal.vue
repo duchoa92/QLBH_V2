@@ -10,6 +10,7 @@ import {
 } from 'vue'
 
 import { useForm, usePage } from '@inertiajs/vue3'
+import { useFormDraft } from '@/Composables/useFormDraft'
 import { toast } from 'vue-sonner'
 import { openModal } from '@/Stores/modal'
 
@@ -1040,6 +1041,51 @@ const paymentActionError = ref('')
 
 /*
 |--------------------------------------------------------------------------
+| NHÁP TỰ ĐỘNG (chỉ khi tạo phiếu nhập mới)
+| iPhone có thể xoá trang khi bạn chuyển app/khoá máy; nháp giúp mở lại vẫn còn danh sách hàng đang nhập.
+|--------------------------------------------------------------------------
+*/
+const emptyCustomerDraft = () => ({ full_name: 'Khách lẻ', phone: '', address: '', cccd: '' })
+const stockImportDraft = useFormDraft({
+    key: 'stock-import-new',
+    enabled: !props.initialImport && !props.initialReplenishment?.items?.length,
+    label: 'phiếu nhập đang tạo',
+    collect: () => ({
+        // `items` chỉ được dựng lúc bấm lưu (từ selectedItems) nên không cần lưu hai lần.
+        form: (({ items, ...rest }) => rest)(form.data()),
+        partyType: partyType.value,
+        selectedSupplier: selectedSupplier.value,
+        selectedCustomer: selectedCustomer.value,
+        customerDraft: customerDraft.value,
+        selectedItems: selectedItems.value,
+    }),
+    restore: (draft) => {
+        const fields = form.data()
+        Object.entries(draft.form || {}).forEach(([field, value]) => {
+            // Ngày nhập luôn lấy theo hôm nay (nháp có thể là của hôm trước); danh sách hàng đã nằm trong selectedItems.
+            if (field === 'items' || field === 'import_date' || !(field in fields)) return
+            form[field] = value
+        })
+        partyType.value = ['supplier', 'customer'].includes(draft.partyType) ? draft.partyType : 'supplier'
+        form.party_type = partyType.value
+        selectedSupplier.value = draft.selectedSupplier || null
+        selectedCustomer.value = draft.selectedCustomer || null
+        customerDraft.value = draft.customerDraft || emptyCustomerDraft()
+        selectedItems.value = Array.isArray(draft.selectedItems) ? draft.selectedItems : []
+    },
+    reset: () => {
+        form.reset()
+        form.clearErrors()
+        partyType.value = props.initialPartyType
+        selectedSupplier.value = null
+        selectedCustomer.value = null
+        customerDraft.value = emptyCustomerDraft()
+        selectedItems.value = []
+    },
+})
+
+/*
+|--------------------------------------------------------------------------
 | TOTAL
 |--------------------------------------------------------------------------
 */
@@ -1407,6 +1453,7 @@ const confirm = (payment = {}) => {
         forceFormData: true,
 
         onSuccess: () => {
+            stockImportDraft.clear()
             showPaymentResult(result)
                 emit('created')
         },

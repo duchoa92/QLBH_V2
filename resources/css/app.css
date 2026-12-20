@@ -758,3 +758,47 @@ mark.search-mark,
     background-color: rgba(250, 204, 21, 0.35);
     color: inherit;
 }
+
+
+/*
+|--------------------------------------------------------------------------
+| iPHONE: APP THÊM VÀO MÀN HÌNH CHÍNH (chế độ toàn màn hình)
+| Meta apple-mobile-web-app-status-bar-style=black-translucent + viewport-fit=cover làm trang vẽ xuống DƯỚI thanh trạng thái
+| (giờ, sóng, pin) và tai thỏ / Dynamic Island. Vùng đó không nhận chạm nên các nút trên cùng (menu, tìm kiếm, chuông...)
+| vừa bị đè vừa bấm không được. Đẩy nội dung xuống đúng bằng vùng an toàn; trình duyệt thường / máy tính: giá trị là 0 nên không đổi gì.
+|--------------------------------------------------------------------------
+*/
+.app-safe-top,
+.app-safe-top-sidebar {
+    padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Thanh bên (menu trượt) có nền tối: phần chừa cho thanh trạng thái cùng màu. */
+.app-safe-top-sidebar {
+    background-color: rgb(8 51 68); /* cyan-950, khớp Sidebar.vue */
+}
+
+/* Hộp thoại phủ toàn màn hình (điện thoại): không để tiêu đề / nút đóng nằm dưới thanh trạng thái. */
+@media (max-width: 639px) {
+    .base-modal-layer {
+        padding-top: env(safe-area-inset-top, 0px);
+    }
+
+    .base-modal-sheet {
+        max-height: calc(100dvh - 0.75rem - env(safe-area-inset-top, 0px));
+    }
+}
+
+html.kb-open .base-modal-layer {
+    padding-top: env(safe-area-inset-top, 0px) !important;
+}
+
+html.kb-open .base-modal-sheet {
+    height: calc(var(--vv-h, 100dvh) - env(safe-area-inset-top, 0px)) !important;
+    max-height: calc(var(--vv-h, 100dvh) - env(safe-area-inset-top, 0px)) !important;
+}
+
+/* Thông báo nổi (toast) ở góc trên: nằm dưới thanh trạng thái. */
+[data-sonner-toaster][data-y-position="top"] {
+    top: calc(env(safe-area-inset-top, 0px) + 16px) !important;
+}
