@@ -2,7 +2,7 @@
 import { Fragment, computed, h, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { router, usePage } from '@inertiajs/vue3'
 import { ArrowLeftRight, ArrowUpDown, GripHorizontal, LayoutGrid, Pin, PinOff, X } from 'lucide-vue-next'
-import { floatingActionEntries } from '@/Stores/floatingActions'
+import { floatingActionEntries, navMenuOpen } from '@/Stores/floatingActions'
 import { useModal } from '@/Stores/modal'
 import { globalSearchDialogOpen } from '@/Stores/globalSearch'
 
@@ -22,6 +22,7 @@ const POS_KEY = 'qlbh-floating-actions-pos'
 const PIN_KEY = 'qlbh-floating-actions-pinned'
 const ORI_KEY = 'qlbh-floating-actions-orientation'
 const USAGE_KEY = 'qlbh-floating-actions-usage'
+const SIDE_KEY = 'qlbh-floating-actions-side'
 const SIZE = 52           // đường kính nút tròn (px)
 const ITEM_H = 32         // chiều cao mỗi nút khi xòe quanh nút tròn (px)
 const EDGE = 10           // khoảng cách tối thiểu tới mép màn hình
@@ -35,6 +36,7 @@ const pinned = ref(false)
 const orientation = ref('v')      // 'v' = xếp dọc, 'h' = xếp ngang (khi ghim)
 const hasContent = ref(false)
 const pos = ref(null)             // { x, y } góc trên-trái; null = vị trí mặc định
+const side = ref('r')             // mép đang bám: 'l' | 'r' (luôn sát mép, tự tính lại khi độ rộng đổi)
 const dragging = ref(false)
 const rootRef = ref(null)
 const popupRef = ref(null)
@@ -106,7 +108,16 @@ const suppressed = computed(() => modalState.modals.length > 0 || globalSearchDi
 const docked = computed(() => !open.value && !peeking.value && !dragging.value && (idle.value || scrolledAway.value || typing.value))
 
 // Vị trí hiển thị: luôn nằm trong vùng nhìn thấy. Không ghi đè vị trí đã lưu nên bàn phím tắt đi là nút về chỗ cũ.
-const shownPos = computed(() => (pos.value ? clampPos(pos.value) : null))
+// Khi không kéo: luôn bám sát mép đã chọn theo độ rộng HIỆN TẠI của khối (thanh ghim thu gọn / mở rộng / đổi hướng
+// đều không làm nó trôi vào giữa màn hình). Đang mở menu điều hướng (bên trái) thì dạt sang mép phải để không bị che.
+const effectiveSide = computed(() => (navMenuOpen.value ? 'r' : side.value))
+const shownPos = computed(() => {
+    if (!pos.value) return null
+    const s = size()
+    const p = clampPos(pos.value, s)
+    if (dragging.value) return p
+    return { x: effectiveSide.value === 'l' ? view.left + EDGE : view.left + view.w - s.w - EDGE, y: p.y }
+})
 
 const dockTransform = () => {
     const p = shownPos.value || defaultPos()
@@ -334,11 +345,14 @@ const layoutRing = () => {
     const slots = ys.map((y, k) => ({ y, k })).sort((a, b) => (Math.abs(a.y) - Math.abs(b.y)) || (a.k - b.k))
     const maxAbs = Math.max(0, ...ys.map(Math.abs))
     const b = Math.max(maxAbs * 1.1, 64)
-    const A = 36
+    // Điện thoại (cảm ứng): cung cong rõ hơn và cách xa nút hơn để thấy các nút ôm quanh nút tròn, không dính thành một cột.
+    const coarse = window.matchMedia('(pointer: coarse)').matches
+    const A = coarse ? 64 : 44
+    const minX = coarse ? 40 : 34
 
     slotItems.forEach((el, i) => {
         const y = slots[i].y
-        const x = dir * Math.max(30, A * Math.sqrt(Math.max(0, 1 - (y / b) ** 2)))
+        const x = dir * Math.max(minX, A * Math.sqrt(Math.max(0, 1 - (y / b) ** 2)))
         el.style.setProperty('--fab-x', `${Math.round(x)}px`)
         el.style.setProperty('--fab-y', `${Math.round(y)}px`)
         el.style.setProperty('--fab-i', String(i))
@@ -395,6 +409,8 @@ const onPointerEnd = (event) => {
         const s = size()
         const p = pos.value
         const snapLeft = p.x + s.w / 2 < view.left + view.w / 2
+        side.value = snapLeft ? 'l' : 'r'
+        writeJson(SIDE_KEY, side.value)
         pos.value = clampPos({ x: snapLeft ? view.left + EDGE : view.left + view.w - s.w - EDGE, y: p.y }, s)
         writeJson(POS_KEY, pos.value)
         suppressClick = true // chặn sự kiện click ngay sau khi kéo
@@ -545,6 +561,8 @@ onMounted(() => {
     orientation.value = readJson(ORI_KEY) === 'h' ? 'h' : 'v'
     const saved = readJson(POS_KEY)
     pos.value = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) ? saved : defaultPos()
+    const savedSide = readJson(SIDE_KEY)
+    side.value = savedSide === 'l' || savedSide === 'r' ? savedSide : (pos.value.x + SIZE / 2 < view.left + view.w / 2 ? 'l' : 'r')
     keepInside()
 
     updateView()
@@ -595,7 +613,7 @@ watch([ringVisible, () => pos.value?.x, () => pos.value?.y], scheduleLayout)
 
 // Chuyển giữa dạng danh sách <-> chỉ icon: trải phẳng/đóng menu con và giữ khối trong màn hình.
 watch(flat, () => nextTick(syncDetails))
-watch([compact, orientation], keepInside)
+watch([compact, orientation, navMenuOpen], keepInside)
 watch(peeking, () => scheduleLayout())
 watch(dragging, (value) => { if (value) stopPeek() })
 </script>
@@ -612,8 +630,8 @@ watch(dragging, (value) => { if (value) stopPeek() })
     <div
         v-show="hasContent && !suppressed"
         ref="rootRef"
-        class="fixed z-[39] select-none print:hidden"
-        :class="pinned ? 'floating-actions--pinned rounded-2xl border border-slate-200 bg-white shadow-xl' : ''"
+        class="fixed select-none print:hidden"
+        :class="[navMenuOpen ? 'z-[45]' : 'z-[39]', pinned ? 'floating-actions--pinned rounded-2xl border border-slate-200 bg-white shadow-xl' : '']"
         :style="rootStyle"
         @pointerenter="onHover"
         @pointermove="onHover"

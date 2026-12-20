@@ -7,13 +7,15 @@ export const productService = {
     async search(
         keyword = '',
         categoryId = '',
-        sort = ''
+        sort = '',
+        signal = undefined
     ) {
 
         const response =
             await api.get(
                 '/api/products',
                 {
+                    signal,
                     params: {
 
                         keyword,

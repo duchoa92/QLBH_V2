@@ -3,6 +3,7 @@
 return [
     'dashboard' => [
         'dashboard.view' => 'Xem trang tổng quan',
+        'dashboard.profit' => 'Xem lợi nhuận trên trang tổng quan',
     ],
     'pos' => [
         'pos.access' => 'Truy cập bán hàng POS',

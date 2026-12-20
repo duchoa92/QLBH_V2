@@ -54,6 +54,7 @@ const actionLabels = {
     pay: 'Thanh toán/thu',
     return: 'Xác nhận trả máy',
     view: 'Xem',
+    profit: 'Xem lợi nhuận',
 }
 
 // Phân màu sắc trực quan cho các loại hành động

@@ -38,8 +38,11 @@ class DashboardController extends Controller
         'returned',
     ];
 
-    public function index(): Response
+    public function index(Request $request): Response
     {
+        // Lợi nhuận chỉ tính và gửi về trình duyệt cho tài khoản được cấp quyền dashboard.profit.
+        $canViewProfit = (bool) $request->user()?->can('dashboard.profit');
+
         $todayStart = now()->startOfDay();
         $todayEnd = now()->endOfDay();
 
@@ -53,7 +56,7 @@ class DashboardController extends Controller
             ? round((($todayRevenue - $yesterdayRevenue) / $yesterdayRevenue) * 100, 1)
             : ($todayRevenue > 0 ? 100.0 : 0.0);
 
-        $todayProfit = $this->profitBetween($todayStart, $todayEnd);
+        $todayProfit = $canViewProfit ? $this->profitBetween($todayStart, $todayEnd) : null;
 
         /*
         |--------------------------------------------------------------------------
@@ -108,6 +111,7 @@ class DashboardController extends Controller
                 'todayRevenue' => $todayRevenue,
                 'revenueChangePercent' => $revenueChangePercent,
                 'todayProfit' => $todayProfit,
+                'canViewProfit' => $canViewProfit,
                 'cashAmount' => $cashAmount,
                 'bankAmount' => $bankAmount,
                 'totalDebt' => $totalDebt,
@@ -129,8 +133,8 @@ class DashboardController extends Controller
             'recentOrders' => $this->recentOrders(),
 
             'revenueChart' => [
-                'week' => $this->dailyChart(now()->subDays(6)->startOfDay(), $todayEnd),
-                'month' => $this->dailyChart(now()->startOfMonth(), $todayEnd),
+                'week' => $this->dailyChart(now()->subDays(6)->startOfDay(), $todayEnd, $canViewProfit),
+                'month' => $this->dailyChart(now()->startOfMonth(), $todayEnd, $canViewProfit),
             ],
 
             'revenueBreakdown' => $this->revenueBreakdown(
@@ -164,7 +168,7 @@ class DashboardController extends Controller
             $from = $to->copy()->subDays(365)->startOfDay();
         }
 
-        return response()->json($this->dailyChart($from, $to));
+        return response()->json($this->dailyChart($from, $to, (bool) $request->user()?->can('dashboard.profit')));
     }
 
     /**
@@ -237,7 +241,7 @@ class DashboardController extends Controller
     /**
      * Doanh thu + lợi nhuận theo từng ngày trong khoảng [from, to].
      */
-    private function dailyChart(Carbon $from, Carbon $to): array
+    private function dailyChart(Carbon $from, Carbon $to, bool $withProfit = false): array
     {
         $salesByDay = Sale::query()
             ->where('status', '!=', 'cancelled')
@@ -314,12 +318,12 @@ class DashboardController extends Controller
             'to' => $to->format('Y-m-d'),
             'labels' => $labels,
             'revenue' => $revenue,
-            'profit' => $profit,
+            'profit' => $withProfit ? $profit : [],
             // Tách theo nguồn để lọc Bán hàng / Sửa chữa ở biểu đồ (lợi nhuận sửa chữa = doanh thu sửa chữa như KPI).
             'salesRevenue' => $salesRevenue,
             'repairRevenue' => $repairRevenue,
-            'salesProfit' => $salesProfit,
-            'repairProfit' => $repairProfit,
+            'salesProfit' => $withProfit ? $salesProfit : [],
+            'repairProfit' => $withProfit ? $repairProfit : [],
         ];
     }
 

@@ -39,6 +39,7 @@ export function useProductSearch(emit) {
 
     let timeout = null
     let latestRequest = 0
+    let abortController = null // huỷ yêu cầu cũ khi người dùng gõ tiếp, đỡ tốn máy chủ và không chặn yêu cầu mới
 
     // Sự kiện
     const {
@@ -64,13 +65,19 @@ export function useProductSearch(emit) {
 
         if (!silent) loading.value = true
 
+        // Yêu cầu tìm kiếm trước đó chưa xong thì bỏ đi: kết quả của nó cũng không được dùng.
+        abortController?.abort()
+        const controller = new AbortController()
+        abortController = controller
+
         try {
 
             const response =
                 await productService.search(
                     keyword.value,
                     categoryId.value,
-                    sort.value
+                    sort.value,
+                    controller.signal
                 )
 
             // Chỉ phản hồi mới nhất được phép thay catalog. Nếu phản hồi cũ
@@ -78,8 +85,9 @@ export function useProductSearch(emit) {
             if (requestId !== latestRequest) return
 
             products.value = response
+            loading.value = false // hiện kết quả ngay, việc lưu bản dùng khi mất mạng chạy nền
             if (Array.isArray(response) && response.length) {
-                await cacheOfflineProducts(page.props.auth?.user?.id || 'current', `${keyword.value.trim().toLowerCase()}|${categoryId.value}|${sort.value}`, response).catch(() => {})
+                cacheOfflineProducts(page.props.auth?.user?.id || 'current', `${keyword.value.trim().toLowerCase()}|${categoryId.value}|${sort.value}`, response).catch(() => {})
             }
 
             /*
@@ -115,6 +123,7 @@ export function useProductSearch(emit) {
             }
 
         } catch (error) {
+            if (error?.code === 'ERR_CANCELED' || error?.name === 'CanceledError') return // bị thay bởi lần tìm mới hơn
             if (silent) return
             const cached = await readOfflineProducts(page.props.auth?.user?.id || 'current', `${keyword.value.trim().toLowerCase()}|${categoryId.value}|${sort.value}`).catch(() => null)
             if (requestId !== latestRequest) return
@@ -144,7 +153,8 @@ export function useProductSearch(emit) {
 
                 loadProducts()
             },
-            300
+            // Gõ chữ: chờ ngắn để gộp các phím liên tiếp; đổi danh mục thì tìm ngay.
+            120
         )
     }
 
@@ -167,10 +177,20 @@ export function useProductSearch(emit) {
     */
 
     watch(
-        [keyword, categoryId],
+        keyword,
         () => {
 
             searchProducts()
+        }
+    )
+
+    // Đổi danh mục: tìm ngay, không cần chờ như khi gõ chữ.
+    watch(
+        categoryId,
+        () => {
+
+            clearTimeout(timeout)
+            loadProducts()
         }
     )
 

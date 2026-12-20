@@ -191,30 +191,18 @@ class ProductController extends Controller
 
         // Giá ngoài danh sách phải khớp giá từng máy trong cửa sổ chọn IMEI: dùng cùng giá hiệu lực
         // (giá máy -> giá biến thể -> giá sản phẩm) và chỉ tính máy còn trong kho.
-        $productsById = $products->keyBy('id');
+        // Gộp ngay trong SQL (một dòng/sản phẩm) thay vì nạp từng máy lên PHP rồi mới tính: nhanh hơn nhiều khi kho có nhiều IMEI.
+        $effectiveSell = 'NULLIF(COALESCE(NULLIF(product_imeis.sell_price, 0), NULLIF(product_variants.sell_price, 0), products.sell_price), 0)';
+        $effectiveCost = 'NULLIF(COALESCE(NULLIF(product_imeis.cost_price, 0), products.cost_price), 0)';
         $imeiPrices = ProductImei::query()
-            ->with('variant:id,sell_price')
-            ->whereIn('product_id', $ids)
-            ->where('status', ProductImei::STATUS_IN_STOCK)
-            ->get(['id', 'product_id', 'variant_id', 'sell_price', 'cost_price', 'is_used'])
-            ->groupBy('product_id')
-            ->map(function ($rows, $productId) use ($productsById) {
-                $product = $productsById->get($productId);
-                $sell = $rows->map(fn (ProductImei $imei) => $product ? $this->effectiveImeiSellPrice($imei, $product) : (float) $imei->sell_price)
-                    ->filter(fn ($price) => $price > 0);
-                $cost = $rows->map(fn (ProductImei $imei) => (float) $imei->cost_price > 0
-                    ? (float) $imei->cost_price
-                    : (float) ($product?->cost_price ?? 0))->filter(fn ($price) => $price > 0);
-
-                return (object) [
-                    'price_min' => $sell->min() ?? 0,
-                    'price_max' => $sell->max() ?? 0,
-                    'cost_min' => $cost->min() ?? 0,
-                    'cost_max' => $cost->max() ?? 0,
-                    'total_count' => $rows->count(),
-                    'used_count' => $rows->where('is_used', true)->count(),
-                ];
-            });
+            ->join('products', 'products.id', '=', 'product_imeis.product_id')
+            ->leftJoin('product_variants', 'product_variants.id', '=', 'product_imeis.variant_id')
+            ->whereIn('product_imeis.product_id', $ids)
+            ->where('product_imeis.status', ProductImei::STATUS_IN_STOCK)
+            ->groupBy('product_imeis.product_id')
+            ->selectRaw("product_imeis.product_id as product_id, MIN({$effectiveSell}) as price_min, MAX({$effectiveSell}) as price_max, MIN({$effectiveCost}) as cost_min, MAX({$effectiveCost}) as cost_max, COUNT(*) as total_count, SUM(CASE WHEN product_imeis.is_used = 1 THEN 1 ELSE 0 END) as used_count")
+            ->get()
+            ->keyBy(fn ($row) => (int) $row->product_id);
 
         $vatProductIds = StockImportItem::query()
             ->whereIn('product_id', $ids)

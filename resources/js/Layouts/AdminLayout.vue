@@ -25,7 +25,7 @@ import NoticeBanner from '@/Components/NoticeBanner.vue'
 import BackupCatchUpDock from '@/Components/BackupCatchUpDock.vue'
 import SoftwareUpdateNotice from '@/Components/SoftwareUpdateNotice.vue'
 import FloatingActions from '@/Components/FloatingActions.vue'
-import { useFloatingActionsHost } from '@/Stores/floatingActions'
+import { useFloatingActionsHost, navMenuOpen } from '@/Stores/floatingActions'
 import { openModal } from '@/Stores/modal'
 import { startBackupStatePolling, stopBackupStatePolling } from '@/Services/backupState'
 import { prepareOpenPos } from '@/utils/pos'
@@ -37,6 +37,8 @@ import { pageTitles } from '@/utils/pageTitles'
 useFloatingActionsHost()
 
 const sidebarOpen = ref(false)
+watch(sidebarOpen, (v) => { navMenuOpen.value = v })
+onBeforeUnmount(() => { navMenuOpen.value = false })
 const isDesktop = ref(false)
 
 // Trạng thái Collapse của Sidebar

@@ -292,6 +292,8 @@ const compactMoney = (value) => {
 const sumSeries = (key) => seriesFor(key).reduce((total, value) => total + (Number(value) || 0), 0)
 const totalRevenue = computed(() => sumSeries('revenue'))
 const totalProfit = computed(() => sumSeries('profit'))
+// Chỉ tài khoản có quyền dashboard.profit mới nhận số lợi nhuận từ máy chủ.
+const canViewProfit = computed(() => !!props.stats?.canViewProfit)
 
 const lineChartData = computed(() => {
     const text = SOURCE_TEXT[filterSource.value]
@@ -309,7 +311,7 @@ const lineChartData = computed(() => {
                 pointRadius: activeChart.value.labels.length > 31 ? 0 : 4,
                 pointHoverRadius: 6,
             },
-            {
+            ...(canViewProfit.value ? [{
                 label: text.profit,
                 data: seriesFor('profit'),
                 borderColor: '#10b981',
@@ -317,13 +319,13 @@ const lineChartData = computed(() => {
                 borderDash: [5, 5],
                 borderWidth: 2,
                 pointRadius: activeChart.value.labels.length > 31 ? 0 : 3,
-            }
+            }] : [])
         ]
     }
 })
 
 const lineChartOptions = computed(() => {
-    const allValues = [...seriesFor('revenue'), ...seriesFor('profit')].map(Number)
+    const allValues = [...seriesFor('revenue'), ...(canViewProfit.value ? seriesFor('profit') : [])].map(Number)
     const hasData = allValues.some(value => value !== 0)
     return {
         responsive: true,
@@ -388,7 +390,7 @@ useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments',
         <div class="space-y-3">
 
             <!-- 1. HÀNG THỐNG KÊ KPI TÀI CHÍNH -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" :class="canViewProfit ? 'lg:grid-cols-4' : 'lg:grid-cols-3'">
 
                 <!-- Card 1: Doanh thu -->
                 <div class="p-5 bg-white rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
@@ -424,8 +426,8 @@ useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments',
                     </div>
                 </div>
 
-                <!-- Card 2: Lợi nhuận gộp -->
-                <div class="p-5 bg-white rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+                <!-- Card 2: Lợi nhuận gộp (chỉ tài khoản có quyền) -->
+                <div v-if="canViewProfit" class="p-5 bg-white rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
                     <div class="flex items-center justify-between">
                         <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Lợi nhuận gộp (Ước tính)</span>
                         <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
@@ -489,7 +491,7 @@ useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments',
                 <div class="lg:col-span-2 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col">
                     <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <div class="min-w-0">
-                            <h3 class="text-base font-bold text-slate-900">Doanh thu & Lợi nhuận</h3>
+                            <h3 class="text-base font-bold text-slate-900">{{ canViewProfit ? 'Doanh thu & Lợi nhuận' : 'Doanh thu' }}</h3>
                             <p class="text-xs text-slate-500">{{ SOURCE_TEXT[filterSource].hint }}</p>
                         </div>
                         <!-- Lọc nguồn thu và chọn ngày cùng một hàng (tự xuống dòng nếu không đủ chỗ) -->
@@ -535,12 +537,12 @@ useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments',
                     </div>
 
                     <!-- Tổng doanh thu / lợi nhuận của khoảng đang xem -->
-                    <div class="mb-3 grid grid-cols-2 gap-3">
+                    <div class="mb-3 grid gap-3" :class="canViewProfit ? 'grid-cols-2' : 'grid-cols-1'">
                         <div class="rounded-xl bg-blue-50 px-4 py-2.5">
                             <div class="text-xs font-semibold text-blue-700">{{ SOURCE_TEXT[filterSource].revenue }}</div>
                             <div class="text-lg font-black text-blue-950">{{ formatMoney(totalRevenue) }}</div>
                         </div>
-                        <div class="rounded-xl bg-emerald-50 px-4 py-2.5">
+                        <div v-if="canViewProfit" class="rounded-xl bg-emerald-50 px-4 py-2.5">
                             <div class="text-xs font-semibold text-emerald-700">{{ SOURCE_TEXT[filterSource].profit }}</div>
                             <div class="text-lg font-black text-emerald-950">{{ formatMoney(totalProfit) }}</div>
                         </div>

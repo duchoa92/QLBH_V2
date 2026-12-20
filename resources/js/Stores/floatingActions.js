@@ -36,3 +36,6 @@ export function useFloatingActionsSource(slotName = 'actions') {
 
     return { floated: hasFloatingActionsHost }
 }
+
+// Menu điều hướng bên trái (điện thoại) đang mở: nút nổi dạt sang mép phải và nằm trên lớp phủ để không bị che.
+export const navMenuOpen = ref(false)
