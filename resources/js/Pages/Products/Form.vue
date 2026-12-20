@@ -14,7 +14,7 @@ import { ImagePlus, Plus, Trash2 } from 'lucide-vue-next'
 import BarcodeCameraButton from '@/Components/BarcodeCameraButton.vue'
 import { useReferenceData } from '@/Stores/referenceData'
 import { imageUrl } from '@/utils/imageUrl'
-import { compressProductImage } from '@/utils/compressProductImage'
+import { compressProductImage, readStableFile } from '@/utils/compressProductImage'
 import ReferenceCreateModal from './ReferenceCreateModal.vue'
 import { useFormDraft } from '@/Composables/useFormDraft'
 
@@ -189,19 +189,38 @@ const setProductPreview = (url) => {
     preview.value = url
 }
 
-const handleImage = async (e) => {
-    const file = e.target.files[0]
-    if (!file) return
+const MAX_UNCOMPRESSED_BYTES = 8 * 1024 * 1024
 
-    e.target.value = ''
+const handleImage = async (e) => {
+    const input = e.target
+    const picked = input.files && input.files[0]
+    if (!picked) return
+
     const version = ++imageSelectionVersion
     const previousFile = form.image instanceof File ? form.image : null
     const previousStoredImage = props.product?.image_url ?? props.product?.image ?? null
     imageCompressing.value = true
-    setProductPreview(URL.createObjectURL(file))
 
     try {
-        const optimized = await compressProductImage(file)
+        // Đọc trọn file ngay (Android: file từ thư viện/đám mây có thể đọc lỗi nếu để muộn), rồi mới xoá giá trị ô nhập
+        // để lần sau chọn lại đúng ảnh đó vẫn nhận được sự kiện change.
+        const file = await readStableFile(picked)
+        input.value = ''
+        if (version !== imageSelectionVersion) return
+        setProductPreview(URL.createObjectURL(file))
+
+        let optimized
+        try {
+            optimized = await compressProductImage(file)
+        } catch (error) {
+            // Không tối ưu được (thiếu bộ nhớ, định dạng lạ...) nhưng ảnh không quá lớn: dùng ảnh gốc thay vì bắt chọn lại.
+            if (file.type !== 'image/gif' && file.size <= MAX_UNCOMPRESSED_BYTES) {
+                optimized = file
+                toast.warning('Không tối ưu được ảnh, đã dùng ảnh gốc.')
+            } else {
+                throw error
+            }
+        }
         if (version !== imageSelectionVersion) return
         form.image = optimized
         if (optimized !== file) {
@@ -211,10 +230,12 @@ const handleImage = async (e) => {
     } catch (error) {
         if (version === imageSelectionVersion) {
             setProductPreview(previousFile ? URL.createObjectURL(previousFile) : imageUrl(previousStoredImage))
-            e.target.value = ''
-            toast.error(error.message || 'Không thể tối ưu ảnh sản phẩm.')
+            toast.error(error?.name === 'NotReadableError'
+                ? 'Không đọc được ảnh (có thể ảnh chưa tải về máy). Hãy tải ảnh về máy rồi chọn lại.'
+                : (error?.message || 'Không thể xử lý ảnh sản phẩm.'))
         }
     } finally {
+        try { input.value = '' } catch { /* bỏ qua */ }
         if (version === imageSelectionVersion) imageCompressing.value = false
     }
 }

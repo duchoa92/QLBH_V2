@@ -1,4 +1,5 @@
 <script setup>
+import { readStableFile } from '@/utils/compressProductImage'
 import { ref, watch, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useForm } from '@inertiajs/vue3';
 import axios from 'axios';
@@ -471,9 +472,12 @@ const addImageFiles = (files) => {
     imagePreviews.value = [...imagePreviews.value, ...newPreviews];
 };
 
-const handleImages = (event) => {
-    const files = Array.from(event.target.files || []);
-    event.target.value = '';
+const handleImages = async (event) => {
+    const input = event.target;
+    const picked = Array.from(input.files || []);
+    // Android: đọc trọn file ngay khi chọn (file từ thư viện/đám mây có thể đọc lỗi nếu để muộn) rồi mới xoá giá trị ô nhập.
+    const files = await Promise.all(picked.map((file) => readStableFile(file).catch(() => file)));
+    input.value = '';
     addImageFiles(files);
 };
 

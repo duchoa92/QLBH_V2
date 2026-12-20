@@ -1,4 +1,5 @@
 <script setup>
+import { readStableFile } from '@/utils/compressProductImage'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import axios from 'axios'
@@ -105,9 +106,12 @@ const addProgressImageFiles = (files) => {
         ...validFiles.map((file) => ({ file, url: URL.createObjectURL(file) })),
     ]
 }
-const updateProgressImages = (event) => {
-    const files = Array.from(event.target.files || [])
-    event.target.value = ''
+const updateProgressImages = async (event) => {
+    const input = event.target
+    const picked = Array.from(input.files || [])
+    // Android: đọc trọn file ngay khi chọn rồi mới xoá giá trị ô nhập (xem utils/compressProductImage.js).
+    const files = await Promise.all(picked.map((file) => readStableFile(file).catch(() => file)))
+    input.value = ''
     addProgressImageFiles(files)
 }
 const removeProgressImage = (index) => {

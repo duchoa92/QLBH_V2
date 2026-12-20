@@ -388,12 +388,12 @@ html.kb-open .base-modal-sheet {
 html.kb-open .fixed.inset-0:not(.pos-root):has([role="dialog"]) {
     align-items: flex-start !important;
     overflow: hidden !important;
-    padding: 0 !important;
+    padding: env(safe-area-inset-top, 0px) 0 0 !important;
 }
 
 html.kb-open [role="dialog"]:not(.base-modal-sheet) {
-    height: var(--vv-h, 100dvh) !important;
-    max-height: var(--vv-h, 100dvh) !important;
+    height: calc(var(--vv-h, 100dvh) - env(safe-area-inset-top, 0px)) !important;
+    max-height: calc(var(--vv-h, 100dvh) - env(safe-area-inset-top, 0px)) !important;
 }
 
 /* Modal viết riêng cũng được phủ bởi quy tắc này ngay lúc một ô nhập nhận focus.
@@ -401,12 +401,13 @@ html.kb-open [role="dialog"]:not(.base-modal-sheet) {
 html.kb-open .fixed.inset-0:not(.pos-root):has(input:focus, textarea:focus, select:focus, [contenteditable="true"]:focus) {
     align-items: flex-start !important;
     overflow: hidden !important;
-    padding: 0 !important;
+    /* Chừa thanh trạng thái / tai thỏ của iPhone (app toàn màn hình) để ô nhập không nằm dưới giờ & pin. */
+    padding: env(safe-area-inset-top, 0px) 0 0 !important;
 }
 
 html.kb-open .fixed.inset-0:not(.pos-root):has(input:focus, textarea:focus, select:focus, [contenteditable="true"]:focus) > :not(.absolute) {
-    height: var(--vv-h, 100dvh) !important;
-    max-height: var(--vv-h, 100dvh) !important;
+    height: calc(var(--vv-h, 100dvh) - env(safe-area-inset-top, 0px)) !important;
+    max-height: calc(var(--vv-h, 100dvh) - env(safe-area-inset-top, 0px)) !important;
     border-radius: 0 !important;
 }
 

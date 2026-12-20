@@ -150,7 +150,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <nav class="pos-mobile-nav flex min-h-[56px] shrink-0 items-stretch gap-2 border-t border-slate-200 bg-white px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(15,23,42,0.06)] lg:hidden" aria-label="Chuyển khu vực POS">
+    <nav class="pos-mobile-nav flex min-h-[calc(3.5rem+env(safe-area-inset-bottom,0px))] shrink-0 items-stretch gap-2 border-t border-slate-200 bg-white px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(15,23,42,0.06)] lg:hidden" aria-label="Chuyển khu vực POS">
       <!-- Đang ở giỏ hàng: nút quay lại chọn sản phẩm + nút Thanh toán -->
       <template v-if="mobilePanel === 'cart'">
         <button

@@ -2,12 +2,7 @@ const DEFAULT_TARGET_BYTES = 1.8 * 1024 * 1024
 const MAX_EDGE = 2560
 const MIN_EDGE = 960
 
-const loadBitmap = async file => {
-    if (typeof createImageBitmap === 'function') {
-        const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
-        return { image: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close?.() }
-    }
-
+const decodeWithImageElement = async file => {
     const url = URL.createObjectURL(file)
     try {
         const image = new Image()
@@ -18,6 +13,33 @@ const loadBitmap = async file => {
         URL.revokeObjectURL(url)
         throw error
     }
+}
+
+// Thử lần lượt nhiều cách giải mã: một số WebView/Chrome Android không hỗ trợ tuỳ chọn imageOrientation hoặc báo lỗi
+// với ảnh lớn, trong khi cách khác vẫn đọc được. Trước đây chỉ thử một cách nên người dùng phải chọn lại ảnh nhiều lần.
+const loadBitmap = async file => {
+    const attempts = []
+    if (typeof createImageBitmap === 'function') {
+        attempts.push(async () => {
+            const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+            return { image: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close?.() }
+        })
+        attempts.push(async () => {
+            const bitmap = await createImageBitmap(file)
+            return { image: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close?.() }
+        })
+    }
+    attempts.push(() => decodeWithImageElement(file))
+
+    let lastError
+    for (const attempt of attempts) {
+        try {
+            return await attempt()
+        } catch (error) {
+            lastError = error
+        }
+    }
+    throw lastError || new Error('Không đọc được ảnh.')
 }
 
 const canvasBlob = (canvas, type, quality) => new Promise((resolve, reject) => {
@@ -72,4 +94,30 @@ export async function compressProductImage(file, targetBytes = DEFAULT_TARGET_BY
     } finally {
         bitmap.close()
     }
+}
+
+
+const sleep = ms => new Promise(resolve => window.setTimeout(resolve, ms))
+
+/**
+ * Đọc trọn nội dung file vào bộ nhớ ngay lúc chọn và trả về bản sao ổn định.
+ *
+ * Trên Android, File từ trình chọn ảnh (Google Photos, thư viện, ảnh đám mây chưa tải về) chỉ là tham chiếu tới nội dung bên ngoài:
+ * đọc muộn hoặc sau khi xoá giá trị ô nhập có thể lỗi NotReadableError, thường là "chọn lần đầu không được, lần sau mới được".
+ * Đọc ngay và thử lại vài lần giúp việc chọn thành công ngay từ lần đầu.
+ */
+export async function readStableFile(file, attempts = 3) {
+    if (!(file instanceof File)) return file
+
+    let lastError
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+        try {
+            const buffer = await file.arrayBuffer()
+            return new File([buffer], file.name || 'image', { type: file.type || 'image/jpeg', lastModified: file.lastModified })
+        } catch (error) {
+            lastError = error
+            await sleep(250 * (attempt + 1))
+        }
+    }
+    throw lastError || new Error('Không đọc được ảnh.')
 }
