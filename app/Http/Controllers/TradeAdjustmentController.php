@@ -6,12 +6,14 @@ use App\Models\Customer;
 use App\Models\Product;
 use App\Models\ProductImei;
 use App\Models\ProductImeiHistory;
+use App\Models\ProductStockBatch;
 use App\Models\Repair;
 use App\Models\Supplier;
 use App\Models\TradeAdjustment;
 use App\Models\TradeAdjustmentItem;
 use App\Models\TradeAdjustmentSettlement;
 use App\Services\Stock\ImeiStockSynchronizer;
+use App\Services\Stock\StockBatchAllocator;
 use App\Support\TradeDeviceContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -66,6 +68,10 @@ class TradeAdjustmentController extends Controller
             })
             ->latest()->paginate(20)->withQueryString();
 
+        // NCC mặc định cho từng dòng: NCC ghi trên máy, không có thì NCC của lần nhập gần nhất của sản phẩm.
+        $supplierByProduct = TradeDeviceContext::supplierMapForProducts($docs->getCollection()->flatMap(fn ($d) => $d->items)->pluck('product_id'));
+        $docs->getCollection()->each(fn ($d) => $d->items->each(fn ($item) => $item->setAttribute('default_supplier_id', $item->imei?->supplier_id ?: ($supplierByProduct[$item->product_id]['id'] ?? null))));
+
         $counts = TradeAdjustment::query()->selectRaw('kind, stage, count(*) as c')->groupBy('kind', 'stage')->get();
         $openCount = fn (string $tabKey) => (int) $counts->whereIn('kind', self::TABS[$tabKey])->whereIn('stage', TradeDeviceContext::OPEN_STAGES)->sum('c');
 
@@ -89,7 +95,17 @@ class TradeAdjustmentController extends Controller
     /** Tìm thiết bị để mở hồ sơ (IMEI/Serial, mã hóa đơn, khách đã mua, tên máy) kèm hạn bảo hành và nghiệp vụ được phép. */
     public function devices(Request $request): JsonResponse
     {
-        return response()->json(TradeDeviceContext::search((string) $request->query('q', ''))->values());
+        return response()->json(TradeDeviceContext::search((string) $request->query('q', ''), 12, (string) $request->query('scope') === 'supplier')->values());
+    }
+
+    /** Tìm hàng giao đổi / chọn sản phẩm bằng cách gõ hoặc quét mã (IMEI, Serial, mã vạch, SKU, tên). */
+    public function lookup(Request $request): JsonResponse
+    {
+        return response()->json(TradeDeviceContext::lookup(
+            (string) $request->query('q', ''),
+            (string) $request->query('scope', 'stock') === 'product' ? 'product' : 'stock',
+            $request->boolean('with_imei_products'),
+        )->values());
     }
 
     public function availableImeis(Product $product): JsonResponse
@@ -113,6 +129,13 @@ class TradeAdjustmentController extends Controller
             'items.*.product_imei_id' => ['nullable', 'integer', 'exists:product_imeis,id'],
             'items.*.quantity' => ['nullable', 'integer', 'min:1'], 'items.*.unit_amount' => ['nullable', 'numeric', 'min:0'],
             'items.*.serial_number' => ['nullable', 'string', 'max:100'],
+            // Thiết bị chưa có trong dữ liệu (chưa nhập kho / chưa bán) nhưng cần gửi bảo hành hoặc trả NCC.
+            'items.*.new_device' => ['nullable', 'array'],
+            'items.*.new_device.product_id' => ['required_with:items.*.new_device', 'integer', 'exists:products,id'],
+            'items.*.new_device.imei' => ['nullable', 'string', 'max:100'],
+            'items.*.new_device.serial' => ['nullable', 'string', 'max:100'],
+            'items.*.new_device.cost_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.new_device.supplier_id' => ['nullable', 'integer', 'exists:suppliers,id'],
         ]);
 
         $kind = $data['kind'];
@@ -133,6 +156,9 @@ class TradeAdjustmentController extends Controller
 
             foreach ($data['items'] as $row) {
                 $imei = null;
+                if (! empty($row['new_device'])) {
+                    $row['product_imei_id'] = $this->registerNewDevice($row['new_device'], $kind, $data['party_id'] ?? null)->id;
+                }
                 if (! empty($row['product_imei_id'])) {
                     $imei = ProductImei::query()->lockForUpdate()->with(['product:id,name,manage_stock_by_serial', 'variant:id,product_id,sku,attributes'])->findOrFail($row['product_imei_id']);
                     if (! in_array($kind, self::DEVICE_KINDS, true)) {
@@ -218,9 +244,18 @@ class TradeAdjustmentController extends Controller
     public function transition(Request $request, TradeAdjustment $tradeAdjustment): RedirectResponse
     {
         $data = $request->validate([
-            'action' => ['required', 'in:repair,send_supplier,refund,reject,complete'],
+            'action' => ['required', 'in:repair,send_supplier,refund,reject,complete,exchange_now,supplier_exchange'],
             'supplier_id' => ['nullable', 'integer', 'exists:suppliers,id'],
             'note' => ['nullable', 'string', 'max:1000'],
+            // Đổi ngay cho khách: máy / sản phẩm lấy từ kho giao khách (+ tùy chọn gửi hàng lỗi cho NCC).
+            'replacement_imei_id' => ['nullable', 'integer', 'exists:product_imeis,id'],
+            'replacement_product_id' => ['nullable', 'integer', 'exists:products,id'],
+            'replacement_quantity' => ['nullable', 'integer', 'min:1', 'max:1000'],
+            'to_supplier' => ['nullable', 'boolean'],
+            // NCC đổi máy mới: IMEI / Serial máy nhận về.
+            'new_imei' => ['nullable', 'string', 'max:100'],
+            'new_serial' => ['nullable', 'string', 'max:100'],
+            'new_cost_price' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $redirect = null;
@@ -234,7 +269,10 @@ class TradeAdjustmentController extends Controller
             $isCustomerWarranty = $doc->kind === 'customer_warranty';
             $item = $doc->items->first();
 
-            if (in_array($action, ['repair', 'send_supplier', 'refund'], true) && ! $isCustomerWarranty) {
+            if ($action === 'supplier_exchange' && $doc->kind !== 'supplier_warranty') {
+                throw ValidationException::withMessages(['action' => 'Nhận đổi từ NCC chỉ áp dụng cho phiếu gửi bảo hành nhà cung cấp.']);
+            }
+            if (in_array($action, ['repair', 'send_supplier', 'refund', 'exchange_now'], true) && ! $isCustomerWarranty) {
                 throw ValidationException::withMessages(['action' => 'Hướng xử lý này chỉ áp dụng cho phiếu bảo hành khách hàng.']);
             }
 
@@ -285,6 +323,14 @@ class TradeAdjustmentController extends Controller
                     if ($amount <= 0) {
                         $doc->update(['stage' => 'completed', 'closed_at' => now()]);
                     }
+                    break;
+
+                case 'exchange_now':
+                    $this->exchangeNow($doc, $item, $data);
+                    break;
+
+                case 'supplier_exchange':
+                    $this->receiveSupplierExchange($doc, $item, $data);
                     break;
 
                 case 'reject':
@@ -398,8 +444,244 @@ class TradeAdjustmentController extends Controller
         if (in_array($kind, ['supplier_return', 'lend'], true) && (int) $product->stock < $qty) {
             throw ValidationException::withMessages(['items' => "Tồn kho {$product->name} không đủ để xuất {$qty} sản phẩm."]);
         }
+        // Hàng không IMEI còn trong kho (chưa bán) gửi NCC bảo hành: rời kho cho tới khi nhận lại / NCC đổi. Hàng của khách đã bán thì tồn không đổi.
+        if ($kind === 'supplier_warranty' && ! $doc->linked_adjustment_id && $product->variants()->where('is_active', true)->doesntExist()) {
+            $this->takeStock($product, $qty);
+        }
         if (in_array($kind, ['customer_return', 'borrow'], true)) $product->increment('stock', $qty);
         if (in_array($kind, ['supplier_return', 'lend'], true)) $product->decrement('stock', $qty);
+    }
+
+    /**
+     * Đổi ngay cho khách: giao máy / sản phẩm khác lấy từ kho, hồ sơ hoàn tất.
+     * Máy lỗi nhận lại chuyển sang "defective" (không tính tồn bán được) hoặc đi thẳng sang NCC nếu chọn gửi.
+     * Kho khớp thực tế: -1 máy đổi giao khách; máy lỗi không nhập kho; khi NCC đổi lại (supplier_exchange) mới +1.
+     */
+    private function exchangeNow(TradeAdjustment $doc, ?TradeAdjustmentItem $item, array $data): void
+    {
+        if (! $item) {
+            throw ValidationException::withMessages(['action' => 'Hồ sơ chưa có thiết bị / sản phẩm để đổi.']);
+        }
+        $oldImei = $item->product_imei_id ? ProductImei::query()->lockForUpdate()->find($item->product_imei_id) : null;
+        $qty = max(1, (int) $item->quantity);
+        $update = [];
+
+        // Hạn bảo hành còn lại của máy cũ được giữ cho máy đổi (tính trước khi đổi trạng thái máy cũ).
+        $carryExpiry = null;
+        if ($oldImei) {
+            $expires = TradeDeviceContext::forImei($oldImei)['customer_warranty']['expires_at'] ?? null;
+            $carryExpiry = $expires && \Illuminate\Support\Carbon::parse($expires)->isFuture() ? \Illuminate\Support\Carbon::parse($expires) : null;
+        }
+
+        if (! empty($data['replacement_imei_id'])) {
+            $replacement = ProductImei::query()->lockForUpdate()->findOrFail($data['replacement_imei_id']);
+            if ($replacement->status !== ProductImei::STATUS_IN_STOCK) {
+                throw ValidationException::withMessages(['replacement_imei_id' => 'Máy thay thế không còn trong kho.']);
+            }
+            if ($oldImei && $replacement->id === $oldImei->id) {
+                throw ValidationException::withMessages(['replacement_imei_id' => 'Máy đổi phải khác máy đang bảo hành.']);
+            }
+            $replacement->forceFill([
+                'status' => ProductImei::STATUS_SOLD, 'sold_at' => now(),
+                'customer_warranty_expires_at' => $carryExpiry,
+            ])->save();
+            $this->history($replacement, 'warranty_exchange_out', $doc, 'Giao đổi cho khách theo hồ sơ '.$doc->code);
+            app(ImeiStockSynchronizer::class)->sync($replacement->product_id);
+            $update = [
+                'replacement_product_id' => $replacement->product_id, 'replacement_imei_id' => $replacement->id,
+                'replacement_quantity' => 1, 'replacement_serial' => $replacement->imei ?: $replacement->serial,
+            ];
+        } elseif (! empty($data['replacement_product_id'])) {
+            $product = Product::query()->lockForUpdate()->findOrFail($data['replacement_product_id']);
+            if ($product->manage_stock_by_serial || $product->product_type === 'imei') {
+                throw ValidationException::withMessages(['replacement_product_id' => "{$product->name} quản lý theo IMEI: hãy chọn đúng máy (quét IMEI / Serial) để giao khách."]);
+            }
+            $giveQty = (int) ($data['replacement_quantity'] ?? $qty);
+            $this->takeStock($product, $giveQty);
+            $update = [
+                'replacement_product_id' => $product->id, 'replacement_imei_id' => null,
+                'replacement_quantity' => $giveQty, 'replacement_serial' => null,
+            ];
+        } else {
+            throw ValidationException::withMessages(['replacement_imei_id' => 'Chọn (hoặc quét) máy / sản phẩm giao đổi cho khách.']);
+        }
+
+        // Máy lỗi khách trả: còn ở khách (sold) → nhận về, đánh dấu lỗi. Đã ở NCC / đã trả NCC (luồng chờ NCC) thì giữ nguyên.
+        if ($oldImei && $oldImei->status === ProductImei::STATUS_SOLD) {
+            $oldImei->update(['status' => TradeDeviceContext::STATUS_DEFECTIVE]);
+            $this->history($oldImei, 'warranty_defective_received', $doc, 'Nhận máy lỗi từ khách, đã giao máy đổi · '.$doc->code);
+            app(ImeiStockSynchronizer::class)->sync($oldImei->product_id);
+        }
+
+        $item->update($update);
+
+        // Gửi luôn hàng lỗi cho NCC để chờ đổi lại.
+        if (! empty($data['to_supplier'])) {
+            $supplierId = $data['supplier_id'] ?? $oldImei?->supplier_id;
+            if (! $supplierId) {
+                throw ValidationException::withMessages(['supplier_id' => 'Chọn nhà cung cấp để gửi hàng lỗi.']);
+            }
+            $alreadyAtSupplier = $oldImei && in_array($oldImei->status, [TradeDeviceContext::STATUS_AT_SUPPLIER, TradeDeviceContext::STATUS_SUPPLIER_RETURNED], true);
+            if (! $alreadyAtSupplier) {
+                $child = TradeAdjustment::create([
+                    'code' => 'GD-'.now()->format('ymd').'-'.strtoupper(Str::random(5)), 'kind' => 'supplier_warranty',
+                    'party_type' => 'supplier', 'party_id' => $supplierId, 'linked_adjustment_id' => $doc->id,
+                    'stage' => 'received', 'status' => 'settled', 'total_amount' => 0,
+                    'reason' => $doc->reason, 'note' => 'Hàng lỗi khách đã đổi · gửi NCC từ phiếu '.$doc->code, 'user_id' => auth()->id(),
+                ]);
+                $this->applyLine($child, 'supplier_warranty', [
+                    'product_id' => $item->product_id, 'imei' => $oldImei?->fresh(), 'product_imei_id' => $oldImei?->id,
+                    'serial_number' => $item->serial_number, 'quantity' => $qty, 'unit_amount' => 0,
+                ]);
+            }
+        }
+
+        $doc->update([
+            'resolution' => 'exchange_now', 'stage' => 'completed', 'closed_at' => now(), 'status' => 'settled',
+            'resolution_note' => $data['note'] ?? $doc->resolution_note,
+        ]);
+    }
+
+    /**
+     * NCC đổi cho máy / sản phẩm mới: máy cũ ở lại NCC, máy mới (IMEI/Serial mới) nhập vào kho → tồn khớp.
+     * Hàng không theo IMEI: cộng đúng số lượng NCC đổi vào kho.
+     */
+    private function receiveSupplierExchange(TradeAdjustment $doc, ?TradeAdjustmentItem $item, array $data): void
+    {
+        if (! $item) {
+            throw ValidationException::withMessages(['action' => 'Phiếu chưa có thiết bị / sản phẩm.']);
+        }
+        $old = $item->product_imei_id ? ProductImei::query()->lockForUpdate()->find($item->product_imei_id) : null;
+        $update = [];
+
+        if ($old) {
+            $code = TradeDeviceContext::clean((string) ($data['new_imei'] ?? ''));
+            $serial = TradeDeviceContext::clean((string) ($data['new_serial'] ?? ''));
+            if ($code === '' && $serial === '') {
+                throw ValidationException::withMessages(['new_imei' => 'Nhập hoặc quét IMEI / Serial của máy NCC đổi cho.']);
+            }
+            foreach (array_filter([$code, $serial]) as $c) {
+                if (ProductImei::withTrashed()->where(fn ($q) => $q->where('imei', $c)->orWhere('serial', $c))->exists()) {
+                    throw ValidationException::withMessages(['new_imei' => "{$c} đã tồn tại trong hệ thống."]);
+                }
+            }
+            $new = $old->replicate([
+                'imei', 'serial', 'status', 'sold_at', 'sale_id', 'customer_id', 'customer_warranty_expires_at', 'customer_warranty_days',
+                'customer_warranty_voided_at', 'customer_warranty_void_reason', 'warranty_expired_at', 'imported_at', 'created_at', 'updated_at', 'deleted_at',
+            ]);
+            $new->forceFill([
+                'imei' => $code !== '' ? $code : null, 'serial' => $serial !== '' ? $serial : null,
+                'status' => ProductImei::STATUS_IN_STOCK, 'imported_at' => now(),
+                'cost_price' => isset($data['new_cost_price']) && $data['new_cost_price'] !== null ? (float) $data['new_cost_price'] : $old->cost_price,
+                'note' => trim('NCC đổi thay máy '.($old->imei ?: $old->serial).' · '.$doc->code),
+            ])->save();
+
+            $old->update(['status' => TradeDeviceContext::STATUS_SUPPLIER_RETURNED]);
+            $this->history($old, 'supplier_exchanged', $doc, 'NCC đã đổi máy mới '.($code ?: $serial).' · '.$doc->code);
+            $this->history($new, 'supplier_exchange_in', $doc, 'Nhận máy đổi từ NCC thay '.($old->imei ?: $old->serial).' · '.$doc->code);
+            app(ImeiStockSynchronizer::class)->sync($new->product_id);
+            $update = ['replacement_product_id' => $new->product_id, 'replacement_imei_id' => $new->id, 'replacement_quantity' => 1, 'replacement_serial' => $code ?: $serial];
+            $label = $code ?: $serial;
+        } else {
+            $product = Product::query()->lockForUpdate()->findOrFail($item->product_id);
+            $receiveQty = (int) ($data['replacement_quantity'] ?? $item->quantity);
+            $this->addStock($product, $receiveQty, isset($data['new_cost_price']) ? (float) $data['new_cost_price'] : null);
+            $update = ['replacement_product_id' => $product->id, 'replacement_imei_id' => null, 'replacement_quantity' => $receiveQty, 'replacement_serial' => null];
+            $label = "{$product->name} × {$receiveQty}";
+        }
+
+        $item->update($update);
+        $doc->update([
+            'resolution' => 'supplier_exchange', 'stage' => 'completed', 'closed_at' => now(), 'status' => 'settled',
+            'resolution_note' => $data['note'] ?? $doc->resolution_note,
+        ]);
+
+        // Khách đang chờ: ghi chú ở hồ sơ bảo hành khách để giao máy đổi bằng "Đổi ngay".
+        if ($doc->linked_adjustment_id && ($parent = TradeAdjustment::query()->lockForUpdate()->find($doc->linked_adjustment_id)) && in_array($parent->stage, TradeDeviceContext::OPEN_STAGES, true)) {
+            $parent->update(['resolution_note' => trim(($parent->resolution_note ? $parent->resolution_note."\n" : '').'NCC đã đổi: '.$label.' — bấm "Giao máy đổi cho khách" để giao.')]);
+        }
+    }
+
+    /** Trừ tồn hàng không theo IMEI và trừ lô FIFO tương ứng để tồn tổng và tồn theo lô luôn khớp. */
+    private function takeStock(Product $product, int $qty): void
+    {
+        $this->assertSimpleStock($product);
+        $allocator = app(StockBatchAllocator::class);
+        $allocator->ensureCoverage($product->id, null);
+        $product->refresh();
+        if ((int) $product->stock < $qty) {
+            throw ValidationException::withMessages(['replacement_product_id' => "Tồn kho {$product->name} không đủ để giao {$qty}."]);
+        }
+        $remaining = $qty;
+        foreach (ProductStockBatch::query()->where('product_id', $product->id)->whereNull('variant_id')->where('remaining_quantity', '>', 0)
+            ->orderBy('imported_at')->orderBy('id')->lockForUpdate()->get() as $batch) {
+            if ($remaining <= 0) {
+                break;
+            }
+            $take = min($remaining, (int) $batch->remaining_quantity);
+            $batch->decrement('remaining_quantity', $take);
+            $remaining -= $take;
+        }
+        $product->decrement('stock', $qty);
+    }
+
+    /** Cộng tồn hàng không theo IMEI (NCC đổi hàng về) kèm một lô mới để bán được ngay. */
+    private function addStock(Product $product, int $qty, ?float $cost = null): void
+    {
+        $this->assertSimpleStock($product);
+        app(StockBatchAllocator::class)->ensureCoverage($product->id, null);
+        ProductStockBatch::create([
+            'product_id' => $product->id, 'variant_id' => null, 'initial_quantity' => $qty, 'remaining_quantity' => $qty,
+            'cost_price' => round($cost ?? (float) $product->cost_price, 2), 'sell_price' => (float) $product->sell_price,
+            'imported_at' => now()->toDateString(), 'is_opening_balance' => false,
+        ]);
+        $product->increment('stock', $qty);
+    }
+
+    private function assertSimpleStock(Product $product): void
+    {
+        if ($product->variants()->where('is_active', true)->exists()) {
+            throw ValidationException::withMessages(['replacement_product_id' => "{$product->name} có biến thể: hãy xử lý đổi qua đơn bán hàng để tồn đúng từng biến thể."]);
+        }
+    }
+
+    /**
+     * Thêm vào dữ liệu một máy chưa có (hàng lỗi ngay từ khi nhập, chưa bán) để gửi bảo hành / trả NCC.
+     * Máy tạo ở trạng thái trong kho rồi đi theo luồng bình thường (sang "Đang ở NCC"), nên tồn kho không bị lệch;
+     * nhận lại bản sửa xong thì máy về kho, NCC đổi máy mới thì máy mới vào kho.
+     */
+    private function registerNewDevice(array $device, string $kind, mixed $partyId): ProductImei
+    {
+        if (! in_array($kind, ['supplier_warranty', 'supplier_return'], true)) {
+            throw ValidationException::withMessages(['items' => 'Chỉ thêm máy mới khi gửi bảo hành hoặc trả nhà cung cấp.']);
+        }
+        $code = TradeDeviceContext::clean((string) ($device['imei'] ?? ''));
+        $serial = TradeDeviceContext::clean((string) ($device['serial'] ?? ''));
+        if ($code === '' && $serial === '') {
+            throw ValidationException::withMessages(['items' => 'Nhập hoặc quét IMEI / Serial của thiết bị cần gửi.']);
+        }
+        foreach (array_filter([$code, $serial]) as $c) {
+            if (ProductImei::withTrashed()->where(fn ($q) => $q->where('imei', $c)->orWhere('serial', $c))->exists()) {
+                throw ValidationException::withMessages(['items' => "{$c} đã có trong dữ liệu: hãy tìm theo IMEI này ở bước chọn thiết bị."]);
+            }
+        }
+        $product = Product::query()->findOrFail($device['product_id']);
+        if (! ($product->manage_stock_by_serial || $product->product_type === 'imei')) {
+            throw ValidationException::withMessages(['items' => "{$product->name} không quản lý theo IMEI: hãy thêm như một dòng sản phẩm thường."]);
+        }
+        $supplierId = $device['supplier_id'] ?? $partyId ?? (TradeDeviceContext::supplierMapForProducts([$product->id])[$product->id]['id'] ?? null);
+
+        $imei = new ProductImei();
+        $imei->forceFill([
+            'product_id' => $product->id, 'variant_id' => null, 'supplier_id' => $supplierId,
+            'imei' => $code !== '' ? $code : null, 'serial' => $serial !== '' ? $serial : null,
+            'status' => ProductImei::STATUS_IN_STOCK, 'condition' => 'new', 'is_used' => false,
+            'cost_price' => isset($device['cost_price']) ? (float) $device['cost_price'] : (float) ($product->cost_price ?? 0),
+            'sell_price' => (float) ($product->sell_price ?? 0), 'imported_at' => now(),
+            'note' => 'Thêm khi gửi bảo hành / trả NCC (chưa có trong dữ liệu).',
+        ])->save();
+
+        return $imei;
     }
 
     /** Khách trả máy: IMEI về kho (giống hủy hóa đơn), đồng bộ tồn, ghi lịch sử. */
@@ -423,10 +705,23 @@ class TradeAdjustmentController extends Controller
     /** Hồ sơ đóng mà máy đang ở trạng thái do hồ sơ đặt (vd. đang ở NCC) thì trả về trạng thái trước đó. */
     private function releaseDevice(TradeAdjustment $doc): void
     {
+        // Hàng không IMEI gửi NCC từ kho: nhận lại (hoặc hủy phiếu) thì trả về tồn.
+        if ($doc->kind === 'supplier_warranty' && ! $doc->linked_adjustment_id) {
+            foreach ($doc->items as $line) {
+                if ($line->product_imei_id || ! $line->product_id) {
+                    continue;
+                }
+                $product = Product::query()->lockForUpdate()->find($line->product_id);
+                if ($product && $product->variants()->where('is_active', true)->doesntExist()) {
+                    $this->addStock($product, (int) $line->quantity);
+                }
+            }
+        }
         foreach ($doc->items as $item) {
             $imei = $item->product_imei_id ? ProductImei::query()->lockForUpdate()->find($item->product_imei_id) : null;
             if ($imei && $imei->status === TradeDeviceContext::STATUS_AT_SUPPLIER && $item->imei_status_before) {
-                $imei->update(['status' => $item->imei_status_before]);
+                // Máy lỗi khách đã đổi, NCC sửa xong trả về: dùng lại được → về kho bán tiếp.
+                $imei->update(['status' => $item->imei_status_before === TradeDeviceContext::STATUS_DEFECTIVE ? ProductImei::STATUS_IN_STOCK : $item->imei_status_before]);
                 $this->history($imei, 'supplier_warranty_received', $doc, 'Nhận lại từ nhà cung cấp · '.$doc->code);
                 app(ImeiStockSynchronizer::class)->sync($imei->product_id);
             }

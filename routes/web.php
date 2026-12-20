@@ -435,6 +435,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/debts/suppliers/{supplier}/payments', [DebtPaymentController::class, 'paySupplier'])->middleware('permission:supplier_debts.pay')->name('debts.suppliers.payments');
     Route::get('/trade-adjustments', [TradeAdjustmentController::class, 'index'])->middleware('permission:stock_imports.view')->name('trade-adjustments.index');
     Route::get('/trade-adjustments/devices', [TradeAdjustmentController::class, 'devices'])->middleware('permission:stock_imports.view')->name('trade-adjustments.devices');
+    Route::get('/trade-adjustments/lookup', [TradeAdjustmentController::class, 'lookup'])->middleware('permission:stock_imports.view')->name('trade-adjustments.lookup');
     Route::get('/trade-adjustments/products/{product}/imeis', [TradeAdjustmentController::class, 'availableImeis'])->middleware('permission:stock_imports.create')->name('trade-adjustments.product-imeis');
     Route::post('/trade-adjustments/{tradeAdjustment}/transition', [TradeAdjustmentController::class, 'transition'])->middleware('permission:stock_imports.create')->name('trade-adjustments.transition');
     Route::post('/trade-adjustments', [TradeAdjustmentController::class, 'store'])->middleware('permission:stock_imports.create')->name('trade-adjustments.store');
