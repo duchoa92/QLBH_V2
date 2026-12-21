@@ -204,7 +204,7 @@ class DashboardController extends Controller
             ->where('sales.status', '!=', 'cancelled')
             ->whereBetween('sales.created_at', [$from, $to])
             ->selectRaw('
-                COALESCE(SUM(sale_items.subtotal), 0) as revenue,
+                COALESCE(SUM((sale_items.subtotal - COALESCE(COALESCE(sales.invoice_discount, 0) * sale_items.subtotal / NULLIF(sales.subtotal - sales.discount, 0), 0))), 0) as revenue,
                 COALESCE(SUM((CASE WHEN sale_items.unit_cost IS NOT NULL THEN sale_items.unit_cost * sale_items.quantity ELSE COALESCE(sale_items.base_quantity, sale_items.quantity) * products.cost_price END)), 0) as cost
             ')
             ->first();

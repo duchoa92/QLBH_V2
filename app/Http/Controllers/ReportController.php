@@ -497,6 +497,10 @@ class ReportController extends Controller
     | Báo cáo lợi nhuận
     |--------------------------------------------------------------------------
     */
+    /**
+     * Doanh thu bán hàng trong báo cáo lợi nhuận đã trừ giảm giá cả hóa đơn (phân bổ theo tỉ lệ thành tiền từng dòng).
+     * sale_items.subtotal mới chỉ trừ giảm giá theo dòng.
+     */
     public function profit(): JsonResponse
     {
         $this->guard('profit');
@@ -513,7 +517,7 @@ class ReportController extends Controller
 
         $summaryRow = (clone $base)
             ->selectRaw('
-                COALESCE(SUM(sale_items.subtotal), 0) as revenue,
+                COALESCE(SUM((sale_items.subtotal - COALESCE(COALESCE(sales.invoice_discount, 0) * sale_items.subtotal / NULLIF(sales.subtotal - sales.discount, 0), 0))), 0) as revenue,
                 COALESCE(SUM((CASE WHEN sale_items.unit_cost IS NOT NULL THEN sale_items.unit_cost * sale_items.quantity ELSE COALESCE(sale_items.base_quantity, sale_items.quantity) * products.cost_price END)), 0) as cost,
                 COALESCE(SUM(sale_items.quantity), 0) as qty
             ')
@@ -576,7 +580,7 @@ class ReportController extends Controller
         $daily = (clone $base)
             ->selectRaw('
                 DATE(sales.created_at) as date,
-                SUM(sale_items.subtotal) as revenue,
+                SUM((sale_items.subtotal - COALESCE(COALESCE(sales.invoice_discount, 0) * sale_items.subtotal / NULLIF(sales.subtotal - sales.discount, 0), 0))) as revenue,
                 SUM((CASE WHEN sale_items.unit_cost IS NOT NULL THEN sale_items.unit_cost * sale_items.quantity ELSE COALESCE(sale_items.base_quantity, sale_items.quantity) * products.cost_price END)) as cost
             ')
             ->groupBy('date')
@@ -615,7 +619,7 @@ class ReportController extends Controller
                 products.id,
                 products.name,
                 SUM(sale_items.quantity) as qty_sold,
-                SUM(sale_items.subtotal) as revenue,
+                SUM((sale_items.subtotal - COALESCE(COALESCE(sales.invoice_discount, 0) * sale_items.subtotal / NULLIF(sales.subtotal - sales.discount, 0), 0))) as revenue,
                 SUM((CASE WHEN sale_items.unit_cost IS NOT NULL THEN sale_items.unit_cost * sale_items.quantity ELSE COALESCE(sale_items.base_quantity, sale_items.quantity) * products.cost_price END)) as cost
             ')
             ->groupBy('products.id', 'products.name')

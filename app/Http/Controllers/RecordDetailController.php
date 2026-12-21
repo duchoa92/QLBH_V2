@@ -101,7 +101,7 @@ class RecordDetailController extends Controller
                 ->join('products', 'products.id', '=', 'sale_items.product_id')
                 ->where('sales.customer_id', $id)
                 ->where('sales.status', '!=', 'cancelled')
-                ->selectRaw('COALESCE(SUM(sale_items.subtotal), 0) - COALESCE(SUM(CASE WHEN sale_items.unit_cost IS NOT NULL THEN sale_items.unit_cost * sale_items.quantity ELSE COALESCE(sale_items.base_quantity, sale_items.quantity) * products.cost_price END), 0) as profit')
+                ->selectRaw('COALESCE(SUM((sale_items.subtotal - COALESCE(COALESCE(sales.invoice_discount, 0) * sale_items.subtotal / NULLIF(sales.subtotal - sales.discount, 0), 0))), 0) - COALESCE(SUM(CASE WHEN sale_items.unit_cost IS NOT NULL THEN sale_items.unit_cost * sale_items.quantity ELSE COALESCE(sale_items.base_quantity, sale_items.quantity) * products.cost_price END), 0) as profit')
                 ->value('profit');
             $giftCost = DB::table('sale_item_gifts')
                 ->join('sale_items', 'sale_items.id', '=', 'sale_item_gifts.sale_item_id')
