@@ -190,7 +190,8 @@ class DashboardController extends Controller
             ->selectRaw('COALESCE(SUM(COALESCE(final_cost, estimated_cost, 0)), 0) as total')
             ->value('total');
 
-        return $posRevenue + $repairRevenue;
+        // Trả / đổi hàng khách: trừ (hoặc cộng) vào doanh thu của ngày trả.
+        return $posRevenue + $repairRevenue + \App\Support\TradeReturnReport::totals($from, $to)['revenue'];
     }
 
     /**
@@ -235,7 +236,9 @@ class DashboardController extends Controller
             ->whereRaw('COALESCE(repairs.returned_at, repairs.completed_at, repairs.updated_at) BETWEEN ? AND ?', [$from, $to])
             ->sum(\Illuminate\Support\Facades\DB::raw('repair_parts.cost_price * repair_parts.quantity'));
 
-        return $posProfit + $repairRevenue - $repairCost;
+        $trade = \App\Support\TradeReturnReport::totals($from, $to);
+
+        return $posProfit + $repairRevenue - $repairCost + $trade['revenue'] - $trade['cost'];
     }
 
     /**
@@ -286,6 +289,8 @@ class DashboardController extends Controller
             ->selectRaw('DATE(COALESCE(repairs.returned_at, repairs.completed_at, repairs.updated_at)) as date, SUM(repair_parts.cost_price * repair_parts.quantity) as cost')
             ->groupBy('date')->pluck('cost', 'date');
 
+        $tradeByDay = \App\Support\TradeReturnReport::daily($from, $to);
+
         $labels = [];
         $revenue = [];
         $profit = [];
@@ -298,8 +303,9 @@ class DashboardController extends Controller
 
             $key = $cursor->format('Y-m-d');
 
-            $posRevenueDay = (float) ($salesByDay[$key] ?? 0);
-            $costDay = (float) ($costByDay[$key] ?? 0) + (float) ($giftCostsByDay[$key] ?? 0);
+            // Phiếu trả / đổi hàng tính vào nhóm bán hàng của ngày trả.
+            $posRevenueDay = (float) ($salesByDay[$key] ?? 0) + (float) ($tradeByDay[$key]['revenue'] ?? 0);
+            $costDay = (float) ($costByDay[$key] ?? 0) + (float) ($giftCostsByDay[$key] ?? 0) + (float) ($tradeByDay[$key]['cost'] ?? 0);
             $repairRevenueDay = (float) ($repairsByDay[$key] ?? 0);
             $repairCostDay = (float) ($repairCostsByDay[$key] ?? 0);
 

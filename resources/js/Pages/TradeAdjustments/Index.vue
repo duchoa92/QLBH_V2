@@ -9,6 +9,7 @@ import {
 import AdminLayout from '@/Layouts/AdminLayout.vue'
 import { formatMoney } from '@/utils/format'
 import ScanPicker from './ScanPicker.vue'
+import ReturnExchangeModal from './ReturnExchangeModal.vue'
 import { toast } from 'vue-sonner'
 
 defineOptions({ layout: AdminLayout })
@@ -20,7 +21,7 @@ const canCreate = computed(() => (page.props.auth?.permissions || []).includes('
 /* ------------------------------------------------------------------ Nhãn & cấu hình */
 const labels = { customer_return: 'Khách trả hàng / đổi trả', supplier_return: 'Trả hàng nhà cung cấp', customer_warranty: 'Bảo hành khách hàng', supplier_warranty: 'Bảo hành nhà cung cấp', borrow: 'Mượn hàng', lend: 'Cho mượn hàng' }
 const tabs = [
-    { id: 'customer', title: 'Khách hàng', sub: 'Bảo hành & đổi trả', icon: UserRound, kinds: ['customer_warranty', 'customer_return'] },
+    { id: 'customer', title: 'Khách hàng', sub: 'Bảo hành & đổi trả', icon: UserRound, kinds: ['customer_warranty'] },
     { id: 'supplier', title: 'Nhà cung cấp', sub: 'Gửi BH & trả hàng', icon: Truck, kinds: ['supplier_warranty', 'supplier_return'] },
     { id: 'interstore', title: 'Vay mượn', sub: 'Liên cửa hàng', icon: Handshake, kinds: ['borrow', 'lend'] },
 ]
@@ -61,6 +62,7 @@ const setStage = (id) => { stage.value = id; load() }
 watch(search, () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => load(), 350) })
 onBeforeUnmount(() => { clearTimeout(searchTimer); clearTimeout(deviceTimer) })
 
+const showReturn = ref(false)
 const rows = computed(() => props.documents?.data || [])
 const summary = computed(() => ({
     count: props.documents?.total ?? rows.value.length,
@@ -75,17 +77,18 @@ const partyName = (doc) => doc.party_name || (doc.party_type === 'customer' ? pr
 const partyPhone = (doc) => (doc.party_type === 'customer' ? props.customers.find(c => c.id === doc.party_id)?.phone : props.suppliers.find(s => s.id === doc.party_id)?.phone) || ''
 
 /* ------------------------------------------------------------------ Xử lý hồ sơ */
-const dialog = reactive({ open: false, doc: null, action: '', note: '', supplier_id: '', busy: false, replacement: null, replacement_quantity: 1, to_supplier: false, new_imei: '', new_serial: '', new_cost_price: '' })
+const dialog = reactive({ open: false, doc: null, action: '', note: '', supplier_id: '', busy: false, replacement: null, replacement_quantity: 1, to_supplier: false, new_imei: '', new_serial: '', new_cost_price: '', replacement_variant_id: '', replacement_unit_price: '', amount: ''})
 const actionMeta = {
     reject: { title: 'Từ chối bảo hành', hint: 'Nêu rõ lý do (hết hạn, lỗi do người dùng, hư hỏng nước...). Máy được trả lại cho khách.', needNote: true, button: 'Từ chối bảo hành', tone: 'rose' },
     send_supplier: { title: 'Gửi nhà cung cấp bảo hành', hint: 'Hệ thống tạo phiếu gửi nhà cung cấp, máy chuyển sang "Đang ở nhà cung cấp" và theo dõi đến khi nhận về.', needSupplier: true, button: 'Tạo phiếu gửi NCC', tone: 'indigo' },
     refund: { title: 'Hoàn tiền cho khách', hint: 'Nhận máy về kho và hoàn đúng số tiền khách đã mua. Sau đó ghi nhận quyết toán ở phiếu.', button: 'Nhận máy & tạo khoản hoàn', tone: 'amber' },
     exchange_now: { title: 'Đổi ngay cho khách', hint: 'Giao máy / sản phẩm khác từ kho cho khách (quét IMEI hoặc mã vạch). Kho tự trừ hàng giao đổi; máy lỗi được đánh dấu "Máy lỗi" và KHÔNG tính vào tồn bán được. Có thể gửi luôn hàng lỗi cho NCC để chờ đổi lại.', button: 'Giao đổi cho khách', tone: 'emerald' },
     supplier_exchange: { title: 'NCC đổi máy / hàng mới', hint: 'Nhập (hoặc quét) IMEI / Serial máy mới NCC đổi cho. Máy mới được nhập vào kho, máy cũ ở lại NCC — tồn kho khớp thực tế.', button: 'Nhập máy đổi vào kho', tone: 'emerald' },
+    supplier_refund: { title: 'NCC hoàn tiền / ghi giảm công nợ', hint: 'NCC không sửa / không đổi mà hoàn tiền. Máy ở lại NCC; nhập số tiền NCC hoàn rồi quyết toán ở phiếu.', button: 'Ghi nhận NCC hoàn tiền', tone: 'amber' },
     complete: { title: 'Hoàn tất hồ sơ', hint: 'Xác nhận đã xử lý xong và (với bảo hành khách) đã trả máy cho khách.', button: 'Hoàn tất', tone: 'emerald' },
 }
 function openDialog(doc, action) {
-    Object.assign(dialog, { open: true, doc, action, note: '', supplier_id: '', busy: false, replacement: null, replacement_quantity: Number(deviceOf(doc)?.quantity || doc.items?.[0]?.quantity || 1), to_supplier: false, new_imei: '', new_serial: '', new_cost_price: '' })
+    Object.assign(dialog, { open: true, doc, action, note: '', supplier_id: '', busy: false, replacement: null, replacement_quantity: Number(deviceOf(doc)?.quantity || doc.items?.[0]?.quantity || 1), to_supplier: false, new_imei: '', new_serial: '', new_cost_price: '' , replacement_variant_id: '', replacement_unit_price: '', amount: ''})
     if (action === 'exchange_now' || action === 'send_supplier') dialog.supplier_id = defaultSupplierOf(doc)
 }
 function submitDialog() {
@@ -96,10 +99,18 @@ function submitDialog() {
     if (dialog.action === 'exchange_now') {
         if (!dialog.replacement) return toast.error('Quét hoặc chọn máy / sản phẩm giao đổi cho khách.')
         if (dialog.replacement.type === 'imei') payload.replacement_imei_id = dialog.replacement.id
-        else { payload.replacement_product_id = dialog.replacement.product_id; payload.replacement_quantity = Number(dialog.replacement_quantity || 1) }
+        else {
+            payload.replacement_product_id = dialog.replacement.product_id; payload.replacement_quantity = Number(dialog.replacement_quantity || 1)
+            if (dialog.replacement.variants?.length) {
+                if (!dialog.replacement_variant_id) return toast.error('Chọn biến thể khách nhận đổi.')
+                payload.replacement_variant_id = dialog.replacement_variant_id
+            }
+        }
+        if (dialog.replacement_unit_price !== '' && dialog.replacement_unit_price !== null) payload.replacement_unit_price = Number(dialog.replacement_unit_price)
         if (dialog.to_supplier) { if (!dialog.supplier_id) return toast.error('Chọn nhà cung cấp để gửi hàng lỗi.'); payload.to_supplier = 1 }
         else payload.supplier_id = undefined
     }
+    if (dialog.action === 'supplier_refund') payload.amount = Number(dialog.amount || 0)
     if (dialog.action === 'supplier_exchange') {
         if (first?.product_imei_id && !dialog.new_imei.trim() && !dialog.new_serial.trim()) return toast.error('Nhập hoặc quét IMEI / Serial máy NCC đổi cho.')
         Object.assign(payload, { new_imei: dialog.new_imei.trim() || undefined, new_serial: dialog.new_serial.trim() || undefined, new_cost_price: dialog.new_cost_price === '' ? undefined : Number(dialog.new_cost_price) })
@@ -302,9 +313,10 @@ const stepIndex = (doc) => {
         <section v-if="canCreate && activeTab !== 'interstore'" class="rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50 to-white p-4">
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
                 <div class="flex-1">
-                    <div class="text-sm font-bold text-slate-900">{{ activeTab === 'customer' ? 'Khách mang máy đến bảo hành / đổi trả?' : 'Gửi máy về nhà cung cấp?' }}</div>
+                    <div class="text-sm font-bold text-slate-900">{{ activeTab === 'customer' ? 'Khách mang máy đến bảo hành? (Trả / đổi hàng: dùng nút bên cạnh)' : 'Gửi máy về nhà cung cấp?' }}</div>
                     <div class="text-xs text-slate-500">Nhập hoặc quét IMEI / Serial, mã hóa đơn, tên hoặc SĐT khách — hệ thống tự lấy hóa đơn, giá bán và hạn bảo hành.</div>
                 </div>
+                <button v-if="activeTab === 'customer'" type="button" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50" @click="showReturn = true"><Undo2 class="h-4 w-4" />Trả / đổi hàng theo đơn</button>
                 <form class="relative sm:w-96" @submit.prevent="openWizard(activeTab, quick)">
                     <Search class="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                     <input v-model="quick" class="w-full rounded-lg border-slate-300 py-2 pl-9 pr-24 text-sm focus:border-indigo-500 focus:ring-indigo-500" placeholder="IMEI / Serial / mã HĐ / khách…">
@@ -380,11 +392,18 @@ const stepIndex = (doc) => {
 
                     <!-- Tiền + thao tác -->
                     <div class="min-w-0 space-y-3">
+                        <div v-if="Number(doc.returned_amount) > 0" class="space-y-0.5 rounded-lg border border-slate-100 px-3 py-2 text-xs text-slate-600">
+                            <div class="flex justify-between"><span>Hàng trả</span><b>{{ formatMoney(doc.returned_amount) }}</b></div>
+                            <div v-if="Number(doc.fee_amount) > 0" class="flex justify-between text-rose-700"><span>Phí trừ<template v-if="doc.fee_reason"> ({{ doc.fee_reason }})</template></span><b>- {{ formatMoney(doc.fee_amount) }}</b></div>
+                            <div v-if="Number(doc.gift_deduction) > 0" class="flex justify-between text-rose-700"><span>Quà hỏng / mất</span><b>- {{ formatMoney(doc.gift_deduction) }}</b></div>
+                            <div v-if="doc.gifts?.length" class="text-slate-400">Quà: {{ doc.gifts.map(g => `${g.product?.name || 'Quà'} (${g.state === 'returned' ? 'đã trả' : 'hỏng/mất'})`).join(', ') }}</div>
+                            <div v-for="r in doc.replacements || []" :key="r.id" class="flex justify-between text-indigo-700"><span>Đổi: {{ r.product?.name }}<template v-if="r.serial"> · {{ r.serial }}</template> × {{ r.quantity }}</span><b>{{ formatMoney(r.unit_price * r.quantity) }}</b></div>
+                        </div>
                         <div v-if="Number(doc.total_amount) > 0" class="flex items-baseline justify-between rounded-lg bg-slate-50 px-3 py-2 text-sm">
-                            <div><div class="text-[11px] text-slate-400">Giá trị phiếu</div><div class="font-semibold text-slate-800">{{ formatMoney(doc.total_amount) }}</div></div>
+                            <div><div class="text-[11px] text-slate-400">{{ doc.direction === 'receive_party' ? (doc.party_type === 'supplier' ? 'NCC phải trả cửa hàng' : 'Khách phải bù thêm') : (doc.party_type === 'customer' ? 'Cửa hàng hoàn lại khách' : 'Giá trị phiếu') }}</div><div class="font-semibold text-slate-800">{{ formatMoney(doc.total_amount) }}</div></div>
                             <div class="text-right"><div class="text-[11px] text-slate-400">Còn lại</div><div class="font-bold" :class="balanceOf(doc) > 0 ? 'text-rose-700' : 'text-emerald-700'">{{ formatMoney(balanceOf(doc)) }}</div></div>
                         </div>
-                        <div v-if="doc.settlements?.length" class="space-y-0.5 text-xs text-slate-500"><div v-for="s in doc.settlements" :key="s.id">{{ s.method === 'product' ? `${s.product?.name || 'Sản phẩm'} × ${s.quantity}` : ({ cash: 'Tiền mặt', bank: 'Chuyển khoản', debt: 'Ghi nợ' })[s.method] }} · {{ formatMoney(s.amount) }}</div></div>
+                        <div v-if="doc.settlements?.length" class="space-y-0.5 text-xs text-slate-500"><div v-for="s in doc.settlements" :key="s.id">{{ s.method === 'product' ? `${s.product?.name || 'Sản phẩm'} × ${s.quantity}` : ({ cash: 'Tiền mặt', bank: 'Chuyển khoản', debt: doc.direction === 'pay_party' ? 'Gạch nợ' : 'Ghi nợ' })[s.method] }} · {{ formatMoney(s.amount) }}</div></div>
 
                         <template v-if="canCreate && ['received', 'processing'].includes(doc.stage)">
                             <!-- Bảo hành khách: chọn hướng xử lý -->
@@ -413,7 +432,8 @@ const stepIndex = (doc) => {
                             </div>
                             <div v-else-if="doc.kind === 'supplier_warranty'" class="space-y-1.5">
                                 <button @click="openDialog(doc, 'supplier_exchange')" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-2 py-2 text-xs font-semibold text-white hover:bg-indigo-700"><ArrowDownLeft class="h-3.5 w-3.5" />NCC đổi máy mới (nhập IMEI mới vào kho)</button>
-                                <button @click="openDialog(doc, 'complete')" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-2 py-2 text-xs font-semibold text-white hover:bg-emerald-700"><PackageCheck class="h-3.5 w-3.5" />Đã nhận lại máy cũ (đã sửa) từ NCC</button>
+                                <button v-if="!doc.resolution" @click="openDialog(doc, 'supplier_refund')" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100"><CircleDollarSign class="h-3.5 w-3.5" />NCC hoàn tiền / ghi giảm công nợ</button>
+                                <button v-if="doc.resolution !== 'supplier_refund'" @click="openDialog(doc, 'complete')" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-2 py-2 text-xs font-semibold text-white hover:bg-emerald-700"><PackageCheck class="h-3.5 w-3.5" />Đã nhận lại máy cũ (đã sửa) từ NCC</button>
                             </div>
 
                             <!-- Quyết toán tiền / hàng -->
@@ -443,6 +463,8 @@ const stepIndex = (doc) => {
         <div v-if="documents.links?.length > 3" class="flex justify-center gap-1 p-2"><a v-for="link in documents.links" :key="link.label" :href="link.url || '#'" @click.prevent="link.url && router.visit(link.url, { preserveState: true, preserveScroll: true })" class="rounded px-3 py-1 text-sm" :class="link.active ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'" v-html="link.label"></a></div>
     </main>
 
+    <ReturnExchangeModal v-if="showReturn" :suppliers="suppliers" @close="showReturn = false" />
+
     <!-- Hộp thoại xử lý hồ sơ -->
     <div v-if="dialog.open" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" @click.self="dialog.open = false">
         <section class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
@@ -457,6 +479,13 @@ const stepIndex = (doc) => {
                     <div class="text-sm font-medium text-slate-700">Máy / sản phẩm giao đổi cho khách
                         <div class="mt-1"><ScanPicker v-model="dialog.replacement" scope="stock" autofocus placeholder="Quét IMEI / Serial / mã vạch hoặc nhập tên…" /></div>
                     </div>
+                    <label v-if="dialog.replacement?.variants?.length" class="block text-sm font-medium text-slate-700">Biến thể giao đổi
+                        <select v-model="dialog.replacement_variant_id" required class="mt-1 w-full rounded-lg border-slate-300 font-normal" @change="() => { const v = dialog.replacement.variants.find(x => x.id === Number(dialog.replacement_variant_id)); if (v) dialog.replacement_unit_price = v.sell_price }"><option value="">Chọn biến thể</option><option v-for="v in dialog.replacement.variants" :key="v.id" :value="v.id">{{ v.label }} · tồn {{ v.stock }}</option></select>
+                    </label>
+                    <label v-if="dialog.replacement" class="block text-sm font-medium text-slate-700">Giá bán hàng đổi (để trống nếu đổi ngang giá)
+                        <input v-model="dialog.replacement_unit_price" type="number" min="0" class="mt-1 w-full rounded-lg border-slate-300 font-normal" :placeholder="dialog.replacement.sell_price ? `Giá niêm yết ${dialog.replacement.sell_price}` : ''">
+                        <span class="text-xs font-normal text-slate-400">Có nhập giá: hệ thống so với giá khách đã mua, chênh lệch khách bù thêm hoặc cửa hàng hoàn lại.</span>
+                    </label>
                     <label v-if="dialog.replacement && dialog.replacement.type === 'product'" class="block text-sm font-medium text-slate-700">Số lượng giao đổi
                         <input v-model.number="dialog.replacement_quantity" type="number" min="1" :max="dialog.replacement.stock" class="mt-1 w-28 rounded-lg border-slate-300 font-normal">
                         <span class="ml-2 text-xs font-normal text-slate-400">Tồn hiện có {{ dialog.replacement.stock }}</span>
@@ -466,6 +495,10 @@ const stepIndex = (doc) => {
                         <select v-model="dialog.supplier_id" required class="mt-1 w-full rounded-lg border-slate-300 font-normal"><option value="">Chọn nhà cung cấp</option><option v-for="s in suppliers" :key="s.id" :value="s.id">{{ s.name }}</option></select>
                     </label>
                 </template>
+
+                <label v-if="dialog.action === 'supplier_refund'" class="block text-sm font-medium text-slate-700">Số tiền NCC hoàn
+                    <input v-model="dialog.amount" type="number" min="0" class="mt-1 w-full rounded-lg border-slate-300 font-normal">
+                </label>
 
                 <!-- NCC đổi máy mới: IMEI / Serial mới (hoặc số lượng với hàng không IMEI) -->
                 <template v-if="dialog.action === 'supplier_exchange'">

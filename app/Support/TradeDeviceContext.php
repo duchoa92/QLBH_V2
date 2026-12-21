@@ -254,6 +254,10 @@ final class TradeDeviceContext
             'type' => 'product', 'product_id' => $p->id, 'name' => $p->name, 'sku' => $p->sku, 'stock' => (int) $p->stock,
             'manage_stock_by_serial' => (bool) ($p->manage_stock_by_serial || $p->product_type === 'imei'),
             'has_variants' => $p->variants()->where('is_active', true)->exists(),
+            'variants' => $p->variants()->where('is_active', true)->orderBy('id')->get()->map(fn (ProductVariant $v): array => [
+                'id' => $v->id, 'sku' => $v->sku, 'stock' => (int) $v->stock, 'sell_price' => (float) $v->sell_price, 'cost_price' => (float) $v->cost_price,
+                'label' => collect($v->attributes)->filter(fn ($x) => is_scalar($x) && $x !== '')->implode(' · ') ?: ($v->sku ?: 'Biến thể #'.$v->id),
+            ])->values(),
             'sell_price' => (float) $p->sell_price, 'cost_price' => (float) $p->cost_price,
         ];
         $inStockImeis = fn ($query) => $query->with(['product:id,name,sku', 'variant:id,product_id,attributes'])

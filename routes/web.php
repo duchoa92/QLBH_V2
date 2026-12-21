@@ -17,6 +17,7 @@ use App\Http\Controllers\DebtPaymentController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\TaxDeclarationController;
 use App\Http\Controllers\TradeAdjustmentController;
+use App\Http\Controllers\TradeReturnController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\WorkShiftController;
@@ -437,6 +438,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/trade-adjustments/devices', [TradeAdjustmentController::class, 'devices'])->middleware('permission:stock_imports.view')->name('trade-adjustments.devices');
     Route::get('/trade-adjustments/lookup', [TradeAdjustmentController::class, 'lookup'])->middleware('permission:stock_imports.view')->name('trade-adjustments.lookup');
     Route::get('/trade-adjustments/products/{product}/imeis', [TradeAdjustmentController::class, 'availableImeis'])->middleware('permission:stock_imports.create')->name('trade-adjustments.product-imeis');
+    Route::get('/trade-adjustments/sales', [TradeReturnController::class, 'sales'])->middleware('permission:stock_imports.view')->name('trade-adjustments.sales');
+    Route::post('/trade-adjustments/returns', [TradeReturnController::class, 'store'])->middleware('permission:stock_imports.create')->name('trade-adjustments.returns');
     Route::post('/trade-adjustments/{tradeAdjustment}/transition', [TradeAdjustmentController::class, 'transition'])->middleware('permission:stock_imports.create')->name('trade-adjustments.transition');
     Route::post('/trade-adjustments', [TradeAdjustmentController::class, 'store'])->middleware('permission:stock_imports.create')->name('trade-adjustments.store');
     Route::post('/trade-adjustments/{tradeAdjustment}/settlements', [TradeAdjustmentController::class, 'settle'])->middleware('permission:stock_imports.create')->name('trade-adjustments.settle');

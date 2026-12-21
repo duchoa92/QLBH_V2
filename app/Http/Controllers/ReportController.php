@@ -550,7 +550,11 @@ class ReportController extends Controller
             $repairRevenue = (float) (clone $repairPartBase)->sum('repair_parts.subtotal');
         }
 
-        $revenue = (float) $summaryRow->revenue + $repairRevenue;
+        // Phiếu trả / đổi hàng khách chỉ cộng vào báo cáo tổng (không lọc theo sản phẩm / danh mục / nhân viên vì không gán được).
+        $hasDetailFilter = trim((string) request('search', '')) !== '' || (int) request('category_id') > 0 || (int) request('brand_id') > 0 || (int) request('user_id') > 0;
+        $tradeOn = $source !== 'repair' && ! $hasDetailFilter;
+        $tradeTotals = $tradeOn ? \App\Support\TradeReturnReport::totals($from, $to) : ['revenue' => 0.0, 'cost' => 0.0];
+        $revenue = (float) $summaryRow->revenue + $repairRevenue + $tradeTotals['revenue'];
         $giftCost = SaleItemGift::query()
             ->join('sale_items', 'sale_items.id', '=', 'sale_item_gifts.sale_item_id')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
@@ -561,7 +565,7 @@ class ReportController extends Controller
             ->tap(fn ($query) => $this->applyProfitFilters($query))
             ->selectRaw('COALESCE(SUM((CASE WHEN sale_item_gifts.unit_cost IS NOT NULL THEN sale_item_gifts.unit_cost * sale_item_gifts.quantity ELSE COALESCE(sale_item_gifts.base_quantity, sale_item_gifts.quantity) * products.cost_price END)), 0) as cost')
             ->value('cost');
-        $cost = (float) $summaryRow->cost + (float) $giftCost + $repairCost;
+        $cost = (float) $summaryRow->cost + (float) $giftCost + $repairCost + $tradeTotals['cost'];
         $profit = $revenue - $cost;
 
         $giftCostsByDay = SaleItemGift::query()
@@ -610,6 +614,18 @@ class ReportController extends Controller
                 $row->profit = $row->revenue - $row->cost;
             } else {
                 $daily->push((object) ['date' => $date, 'revenue' => (float) $repairRow->revenue, 'cost' => (float) ($repairCostDaily[$date]->cost ?? 0), 'profit' => (float) $repairRow->revenue - (float) ($repairCostDaily[$date]->cost ?? 0)]);
+            }
+        }
+        if ($tradeOn) {
+            foreach (\App\Support\TradeReturnReport::daily($from, $to) as $date => $t) {
+                $row = $daily->firstWhere('date', $date);
+                if ($row) {
+                    $row->revenue += $t['revenue'];
+                    $row->cost += $t['cost'];
+                    $row->profit = $row->revenue - $row->cost;
+                } else {
+                    $daily->push((object) ['date' => $date, 'revenue' => $t['revenue'], 'cost' => $t['cost'], 'profit' => $t['revenue'] - $t['cost']]);
+                }
             }
         }
         $daily = $daily->sortBy('date')->values();
