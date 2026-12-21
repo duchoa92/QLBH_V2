@@ -41,6 +41,8 @@ const loadError = ref('')
 const search = ref('')
 const categoryId = ref('')
 const stockFilter = ref('all')
+const sortMode = ref('priority')
+const editingOrderId = ref(null)
 const supplierId = ref('')
 const savedOrders = ref([])
 const expandedVariantProducts = ref(new Set())
@@ -61,6 +63,17 @@ const stockStatus = product => {
     return stock <= Number(product.alert_stock || 0) ? 'low' : 'available'
 }
 
+const stockRank = { out: 0, low: 1, available: 2 }
+const shortage = product => Number(product.alert_stock || 0) - Number(product.stock || 0)
+const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi')
+const sorters = {
+    // Cần nhập gấp lên đầu: hết hàng → gần hết → còn hàng; trong cùng nhóm thì thiếu nhiều hơn xếp trước.
+    priority: (a, b) => (stockRank[stockStatus(a)] - stockRank[stockStatus(b)]) || (shortage(b) - shortage(a)) || byName(a, b),
+    stock_asc: (a, b) => (Number(a.stock || 0) - Number(b.stock || 0)) || byName(a, b),
+    stock_desc: (a, b) => (Number(b.stock || 0) - Number(a.stock || 0)) || byName(a, b),
+    name: byName,
+}
+
 const filteredProducts = computed(() => {
     const keyword = search.value.trim().toLocaleLowerCase()
     return products.value.filter(product => {
@@ -69,7 +82,7 @@ const filteredProducts = computed(() => {
         const matchesCategory = !categoryId.value || String(product.category_id || '') === String(categoryId.value)
         const matchesFilter = stockFilter.value === 'all' || stockStatus(product) === stockFilter.value
         return matchesSearch && matchesCategory && matchesFilter
-    })
+    }).sort(sorters[sortMode.value] || sorters.priority)
 })
 
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredProducts.value.length / pageSize)))
@@ -83,6 +96,19 @@ const lastVisibleProduct = computed(() => Math.min(currentPage.value * pageSize,
 const outOfStockCount = computed(() => products.value.filter(product => Number(product.stock) <= 0).length)
 const lowStockCount = computed(() => products.value.filter(product => stockStatus(product) === 'low').length)
 const availableCount = computed(() => products.value.filter(product => stockStatus(product) === 'available').length)
+const stockFilterOptions = computed(() => [
+    { value: 'all', label: `Tất cả tình trạng (${products.value.length})` },
+    { value: 'out', label: `Hết hàng (${outOfStockCount.value})` },
+    { value: 'low', label: `Gần hết hàng (${lowStockCount.value})` },
+    { value: 'available', label: `Còn hàng (${availableCount.value})` },
+])
+const sortOptions = [
+    { value: 'priority', label: 'Cần nhập gấp trước' },
+    { value: 'stock_asc', label: 'Tồn kho thấp → cao' },
+    { value: 'stock_desc', label: 'Tồn kho cao → thấp' },
+    { value: 'name', label: 'Tên A → Z' },
+]
+const editingOrder = computed(() => savedOrders.value.find(order => order.id === editingOrderId.value) || null)
 const itemKey = (productId, variantId = null) => `${productId}:${variantId || 'product'}`
 const selectedKeys = computed(() => new Set(selectedItems.value.map(item => itemKey(item.id, item.variant_id))))
 const productVariants = product => Array.isArray(product.variants) ? product.variants : []
@@ -192,14 +218,22 @@ const persistSavedOrders = () => {
     localStorage.setItem(savedOrdersStorageKey, JSON.stringify(savedOrders.value))
 }
 
-const buildOrder = () => ({
+const newOrderMeta = () => ({
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     code: `DH-${new Date().toLocaleDateString('vi-VN').replaceAll('/', '')}-${String(Date.now()).slice(-4)}`,
     savedAt: new Date().toISOString(),
-    supplierId: selectedSupplier.value?.id || null,
-    supplierName: selectedSupplier.value?.name || '',
-    items: selectedItems.value.map(item => ({ ...item })),
 })
+
+// Đang sửa đơn đã lưu thì giữ nguyên mã/ngày lập, chỉ ghi thêm thời điểm sửa.
+const buildOrder = () => {
+    const editing = editingOrder.value
+    return {
+        ...(editing ? { id: editing.id, code: editing.code, savedAt: editing.savedAt, updatedAt: new Date().toISOString() } : newOrderMeta()),
+        supplierId: selectedSupplier.value?.id || null,
+        supplierName: selectedSupplier.value?.name || '',
+        items: selectedItems.value.map(item => ({ ...item })),
+    }
+}
 
 const applyToStockImport = (order = buildOrder()) => {
     if (!order?.items?.length) {
@@ -222,17 +256,41 @@ const applyToStockImport = (order = buildOrder()) => {
     })
 }
 
-const saveOrder = () => {
+const resetBuilder = () => {
+    selectedItems.value = []
+    supplierId.value = ''
+    editingOrderId.value = null
+}
+
+const startEditOrder = order => {
+    if (selectedItems.value.length && editingOrderId.value !== order.id
+        && !window.confirm('Danh sách đang chọn sẽ bị thay bằng đơn cần sửa. Tiếp tục?')) return
+    selectedItems.value = (order.items || []).map(item => ({ ...item }))
+    supplierId.value = order.supplierId || ''
+    editingOrderId.value = order.id
+    previewOrder.value = null
+    screen.value = 'builder'
+}
+
+const cancelEdit = () => resetBuilder()
+
+const saveOrder = (asNew = false) => {
     if (!selectedItems.value.length) {
         toast.error('Hãy chọn ít nhất một sản phẩm để lưu đơn')
         return
     }
 
     try {
-        const order = buildOrder()
-        savedOrders.value.unshift(order)
+        const updating = !asNew && editingOrder.value
+        const order = updating ? buildOrder() : { ...buildOrder(), ...newOrderMeta(), updatedAt: undefined }
+        if (updating) {
+            savedOrders.value = savedOrders.value.map(item => item.id === order.id ? order : item)
+        } else {
+            savedOrders.value.unshift(order)
+        }
         persistSavedOrders()
-        toast.success(`Đã lưu ${order.code}`)
+        editingOrderId.value = order.id
+        toast.success(updating ? `Đã cập nhật ${order.code}` : `Đã lưu ${order.code}`)
     } catch (error) {
         console.error('Không thể lưu đơn lấy hàng:', error)
         toast.error('Không thể lưu đơn trên thiết bị này')
@@ -406,6 +464,7 @@ const exportOrderExcel = async () => {
 const deleteSavedOrder = id => {
     try {
         savedOrders.value = savedOrders.value.filter(order => order.id !== id)
+        if (editingOrderId.value === id) resetBuilder()
         persistSavedOrders()
         toast.success('Đã xóa đơn đã lưu')
     } catch (error) {
@@ -414,7 +473,7 @@ const deleteSavedOrder = id => {
     }
 }
 
-watch([search, categoryId, stockFilter], () => { currentPage.value = 1 })
+watch([search, categoryId, stockFilter, sortMode], () => { currentPage.value = 1 })
 
 onMounted(() => {
     try {
@@ -449,6 +508,7 @@ onMounted(() => {
                 <button type="button" class="col-span-2 inline-flex min-h-9 items-center gap-1 justify-self-start rounded-lg px-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 sm:col-span-1 sm:mr-auto sm:text-sm" @click="screen = previewBackScreen; previewOrder = null"><ArrowLeft class="h-4 w-4" /> Quay lại</button>
                 <button type="button" class="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:gap-2 sm:px-3 sm:text-sm" title="Xuất bảng thành ảnh PNG" @click="exportOrderImage"><ImageDown class="h-4 w-4 shrink-0" /> Xuất ảnh</button>
                 <button type="button" class="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-2 text-xs font-semibold text-white hover:bg-emerald-700 sm:gap-2 sm:px-3 sm:text-sm" title="Xuất bảng thành file Excel" @click="exportOrderExcel"><FileSpreadsheet class="h-4 w-4 shrink-0" /> Xuất Excel</button>
+                <button v-if="previewBackScreen === 'saved' && savedOrders.some(order => order.id === previewOrder.id)" type="button" class="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:gap-2 sm:px-3 sm:text-sm" @click="startEditOrder(previewOrder)">Sửa đơn</button>
                 <button type="button" class="col-span-2 inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-2 text-xs font-semibold text-white hover:bg-blue-700 sm:col-span-1 sm:gap-2 sm:px-3 sm:text-sm" @click="applyToStockImport(previewOrder)"><Check class="h-4 w-4 shrink-0" /> Áp dụng vào phiếu nhập</button>
             </div>
             <div class="max-h-[calc(100dvh-14rem)] overflow-auto rounded-lg border border-slate-200">
@@ -484,10 +544,11 @@ onMounted(() => {
                 <div v-for="order in savedOrders" :key="order.id" class="flex flex-wrap items-center gap-3 p-3 sm:px-4">
                     <div class="min-w-0 flex-1">
                         <div class="font-semibold text-slate-900">{{ order.code }}</div>
-                        <div class="mt-1 text-xs text-slate-500">{{ order.supplierName || 'Chưa chọn nhà cung cấp' }} · {{ order.items.length }} mặt hàng · {{ new Date(order.savedAt).toLocaleString('vi-VN') }}</div>
+                        <div class="mt-1 text-xs text-slate-500">{{ order.supplierName || 'Chưa chọn nhà cung cấp' }} · {{ order.items.length }} mặt hàng · {{ new Date(order.savedAt).toLocaleString('vi-VN') }}<template v-if="order.updatedAt"> · Sửa lúc {{ new Date(order.updatedAt).toLocaleString('vi-VN') }}</template></div>
                     </div>
                     <div class="text-sm font-semibold text-slate-800">{{ formatCurrency(order.items.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.cost_price || 0), 0)) }}</div>
                     <button type="button" class="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700" @click="showOrder(order, 'saved')">Xem đơn</button>
+                    <button type="button" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" @click="startEditOrder(order)">Sửa</button>
                     <button type="button" class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100" @click="applyToStockImport(order)">Áp dụng</button>
                     <button type="button" class="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" :aria-label="`Xóa ${order.code}`" @click="deleteSavedOrder(order.id)"><X class="h-4 w-4" /></button>
                 </div>
@@ -497,30 +558,22 @@ onMounted(() => {
         <div v-else class="grid min-h-0 grid-cols-1 lg:grid-cols-[minmax(0,1.05fr)_minmax(440px,1fr)]">
             <section class="min-w-0 border-b border-slate-200 lg:border-b-0 lg:border-r">
                 <div class="space-y-2.5 border-b border-slate-100 bg-slate-50/70 p-2.5 sm:p-3">
-                    <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                        <button type="button" class="rounded-lg border px-2.5 py-1.5 text-left transition" :class="stockFilter === 'all' ? 'border-slate-800 bg-slate-800 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'" @click="stockFilter = 'all'">
-                            <span class="block text-base font-bold leading-4">{{ products.length }}</span><span class="mt-0.5 block text-[10px]">Tất cả</span>
-                        </button>
-                        <button type="button" class="rounded-lg border px-2.5 py-1.5 text-left transition" :class="stockFilter === 'out' ? 'border-red-600 bg-red-600 text-white' : 'border-red-100 bg-white text-red-700 hover:bg-red-50'" @click="stockFilter = 'out'">
-                            <span class="block text-base font-bold leading-4">{{ outOfStockCount }}</span><span class="mt-0.5 block text-[10px]">Hết hàng</span>
-                        </button>
-                        <button type="button" class="rounded-lg border px-2.5 py-1.5 text-left transition" :class="stockFilter === 'low' ? 'border-amber-500 bg-amber-500 text-white' : 'border-amber-100 bg-white text-amber-700 hover:bg-amber-50'" @click="stockFilter = 'low'">
-                            <span class="block text-base font-bold leading-4">{{ lowStockCount }}</span><span class="mt-0.5 block text-[10px]">Gần hết hàng</span>
-                        </button>
-                        <button type="button" class="col-span-2 rounded-lg border px-2.5 py-1.5 text-left transition sm:col-span-1" :class="stockFilter === 'available' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-emerald-100 bg-white text-emerald-700 hover:bg-emerald-50'" @click="stockFilter = 'available'">
-                            <span class="block text-base font-bold leading-4">{{ availableCount }}</span><span class="mt-0.5 block text-[10px]">Còn hàng</span>
-                        </button>
-                    </div>
-
-                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_200px]">
-                        <FloatingInput
-                            v-model="search"
-                            name="product_search"
-                            label="Tìm kiếm"
-                            placeholder-text="Tên hàng hoặc mã SKU..."
-                            type="search"
-                            clearable
-                            input-class="h-10 !pr-9"
+                    <FloatingInput
+                        v-model="search"
+                        name="product_search"
+                        label="Tìm kiếm"
+                        placeholder-text="Tên hàng hoặc mã SKU..."
+                        type="search"
+                        clearable
+                        input-class="h-10 !pr-9"
+                    />
+                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <FloatingSelect
+                            v-model="stockFilter"
+                            name="stock_status_filter"
+                            label="Tình trạng"
+                            :show-placeholder="false"
+                            :options="stockFilterOptions"
                         />
                         <FloatingSelect
                             v-model="categoryId"
@@ -531,6 +584,13 @@ onMounted(() => {
                                 { value: '', label: 'Tất cả danh mục' },
                                 ...categories.map(category => ({ value: category.id, label: category.name }))
                             ]"
+                        />
+                        <FloatingSelect
+                            v-model="sortMode"
+                            name="replenishment_sort"
+                            label="Sắp xếp"
+                            :show-placeholder="false"
+                            :options="sortOptions"
                         />
                     </div>
                 </div>
@@ -597,6 +657,10 @@ onMounted(() => {
             </section>
 
             <aside class="flex min-h-0 flex-col bg-white">
+                <div v-if="editingOrder" class="flex items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 sm:px-4">
+                    <span class="min-w-0 truncate">Đang sửa đơn đã lưu: <b>{{ editingOrder.code }}</b></span>
+                    <button type="button" class="shrink-0 rounded px-2 py-1 font-semibold hover:bg-amber-100" @click="cancelEdit">Hủy sửa</button>
+                </div>
                 <div class="space-y-2 border-b border-slate-100 p-3 sm:p-4">
                     <FloatingSelect
                         v-model="supplierId"
@@ -669,9 +733,10 @@ onMounted(() => {
                         </div>
                         <button type="button" class="shrink-0 rounded px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-white" @click="screen = 'saved'">Đơn đã lưu ({{ savedOrders.length }})</button>
                     </div>
+                    <button v-if="editingOrder" type="button" class="mb-2 w-full rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-white disabled:opacity-50" :disabled="!selectedItems.length" @click="saveOrder(true)">Lưu thành đơn mới</button>
                     <div class="grid grid-cols-2 gap-2">
-                        <button type="button" class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50" :disabled="!selectedItems.length" @click="saveOrder">
-                            <Save class="h-4 w-4" /> Lưu đơn
+                        <button type="button" class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50" :disabled="!selectedItems.length" @click="saveOrder()">
+                            <Save class="h-4 w-4" /> {{ editingOrder ? 'Cập nhật đơn' : 'Lưu đơn' }}
                         </button>
                         <button type="button" class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50" :disabled="!selectedItems.length || selectedItems.some(item => Number(item.quantity) < 1)" @click="showCurrentOrder">
                             <Check class="h-4 w-4" /> Xem đơn
