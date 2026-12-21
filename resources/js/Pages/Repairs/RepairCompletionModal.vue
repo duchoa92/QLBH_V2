@@ -67,7 +67,7 @@ const submit = async () => {
             parts: [
                 ...parts.value.map((item) => ({ ...item, is_gift: false })),
                 ...gifts.value.map((item) => ({ ...item, unit_price: 0, is_gift: true })),
-            ].map(({ product_id, variant_id, quantity, unit_price, is_gift }) => ({ product_id, variant_id, quantity: Number(quantity), unit_price: Number(unit_price), is_gift })),
+            ].map(({ product_id, variant_id, imei_id, quantity, unit_price, is_gift }) => ({ product_id, variant_id, imei_id: imei_id || null, quantity: Number(quantity), unit_price: Number(unit_price), is_gift })),
             discount_amount: discountAmount.value,
             note: props.note,
             labor_cost: Number(laborCost.value || 0),
@@ -110,7 +110,7 @@ defineExpose({ submit, saving: computed(() => saving.value) })
                     <table class="m-cards w-full text-sm">
                         <thead class="bg-slate-50 text-[10px] uppercase text-slate-500"><tr><th class="px-1 py-1.5 text-left">Linh kiện</th><th class="px-1 py-1.5 text-center">SL</th><th class="px-1 py-1.5 text-right">Giá bán</th><th class="px-1 py-1.5 text-right font-normal text-slate-400">Giá nhập</th><th class="px-1 py-1.5 text-right">Thành tiền</th></tr></thead>
                         <tbody class="divide-y divide-slate-100">
-                            <tr v-for="part in parts" :key="`${part.product_id}-${part.variant_id}`">
+                            <tr v-for="part in parts" :key="`${part.product_id}-${part.variant_id}-${part.imei_id || ''}`">
                                 <td class="px-1 py-1.5"><span class="font-medium text-slate-800">{{ part.product_name }}</span><small class="ml-1 text-slate-400">{{ part.sku }}</small></td>
                                 <td class="px-1 py-1.5 text-center">{{ part.quantity }}</td>
                                 <td class="px-1 py-1.5 text-right font-semibold">{{ money(part.unit_price) }}</td>

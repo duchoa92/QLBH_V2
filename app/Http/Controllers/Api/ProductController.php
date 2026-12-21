@@ -63,6 +63,12 @@ class ProductController extends Controller
                 'variants' => fn ($query) => $query->where('is_active', true)->orderBy('id'),
             ])
             ->when($byRelevance, fn ($query) => $query->with(['category:id,name', 'brand:id,name']))
+            // Từ ngắn (vd. "ic", "pin") khớp được cả mô tả của hàng trăm sản phẩm; đưa sản phẩm khớp tên/mã lên đầu
+            // để giới hạn số ứng viên bên dưới không cắt mất sản phẩm đúng.
+            ->when($byRelevance, function ($query) use ($keyword): void {
+                $like = '%' . addcslashes($keyword, '\\%_') . '%';
+                $query->orderByRaw('CASE WHEN name LIKE ? THEN 0 WHEN sku LIKE ? OR model LIKE ? THEN 1 ELSE 2 END', [$like, $like, $like]);
+            })
             ->when(true, function ($query) use ($sort): void {
                 foreach ($sort as [$column, $direction]) {
                     $query->orderBy($column, $direction);
@@ -71,11 +77,49 @@ class ProductController extends Controller
             ->limit($byRelevance ? self::LIST_LIMIT * 3 : self::LIST_LIMIT)
             ->get();
 
+        // Không khớp nguyên từ nào (gõ sai/thiếu ký tự): gợi ý sản phẩm gần đúng thay vì trả danh sách rỗng.
+        if ($byRelevance && $products->isEmpty()) {
+            $products = $this->fuzzyCandidates($keyword, $categoryId);
+        }
+
         if ($byRelevance) {
             $products = SearchRanking::products($products, $keyword, self::LIST_LIMIT);
         }
 
         return response()->json($this->present($products)->values());
+    }
+
+    /** Sản phẩm gần đúng với từ khóa (sai chính tả nhẹ), tối đa 50 kết quả. */
+    private function fuzzyCandidates(string $keyword, mixed $categoryId): Collection
+    {
+        $tokens = FuzzyMatcher::tokens($keyword);
+        if ($tokens === []) {
+            return collect();
+        }
+        $fragments = FuzzyMatcher::fragments($tokens);
+
+        return Product::query()
+            ->where('is_active', true)
+            ->when(filled($categoryId), fn ($query) => $query->where('category_id', (int) $categoryId))
+            ->where(function ($query) use ($fragments): void {
+                foreach ($fragments as $fragment) {
+                    $like = '%' . addcslashes($fragment, '\\%_') . '%';
+                    $query->orWhere('name', 'like', $like)->orWhere('sku', 'like', $like)->orWhere('model', 'like', $like);
+                }
+            })
+            ->with([
+                'unit:id,name,short_name',
+                'conversionUnit:id,name,short_name',
+                'variants' => fn ($query) => $query->where('is_active', true)->orderBy('id'),
+                'category:id,name',
+                'brand:id,name',
+            ])
+            ->limit(150)
+            ->get()
+            ->filter(fn (Product $product): bool => FuzzyMatcher::score($tokens, trim($product->name . ' ' . $product->sku . ' ' . $product->model)) !== null)
+            ->sortBy(fn (Product $product): int => (int) FuzzyMatcher::score($tokens, trim($product->name . ' ' . $product->sku . ' ' . $product->model)))
+            ->take(50)
+            ->values();
     }
 
     /** Một sản phẩm (dùng sau khi tạo nhanh sản phẩm ở phiếu nhập kho). */

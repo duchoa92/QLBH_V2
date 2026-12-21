@@ -1311,7 +1311,7 @@ const submit = () => {
                     <div class="relative">
                         <FloatingInput
                             v-model="form.model"
-                            label="Model (nếu có)"
+                            label="Model hoặc mã vạch"
                             input-class="!rounded-xl !pr-12"
                             :error="form.errors.model"
                         />

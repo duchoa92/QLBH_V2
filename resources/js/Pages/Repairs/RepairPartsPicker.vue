@@ -24,6 +24,55 @@ const parts = computed({
 })
 let searchSequence = 0
 
+const isImeiProduct = (product) => product.product_type === 'imei' || Boolean(product.manage_stock_by_serial) || Boolean(product.has_imei)
+const imeiProduct = ref(null)
+const imeiList = ref([])
+const imeiLoading = ref(false)
+const imeiKeyword = ref('')
+const filteredImeis = computed(() => {
+    const term = imeiKeyword.value.trim().toLowerCase()
+    return imeiList.value.filter((item) => !term || [item.imei, item.serial, item.color, item.storage].some((value) => String(value || '').toLowerCase().includes(term)))
+})
+const isImeiPicked = (imeiId) => parts.value.some((line) => Number(line.imei_id) === Number(imeiId))
+
+const openImeiPicker = async (product) => {
+    imeiProduct.value = product
+    imeiList.value = []
+    imeiKeyword.value = ''
+    imeiLoading.value = true
+    try {
+        const { data } = await axios.get(`/api/products/${product.id}/imeis`)
+        imeiList.value = Array.isArray(data) ? data : []
+        if (!imeiList.value.length) toast.warning('Sản phẩm này không còn IMEI/serial trong kho')
+    } catch {
+        toast.error('Không thể tải danh sách IMEI/serial')
+        imeiProduct.value = null
+    } finally {
+        imeiLoading.value = false
+    }
+}
+
+const addImeiPart = (item) => {
+    const product = imeiProduct.value
+    if (!product || isImeiPicked(item.id)) return
+    const variantName = variantAttributeText(item.variant?.attributes)
+    const code = item.display_code || item.imei || item.serial || ''
+    const sellPrice = Number(item.effective_sell_price || item.sell_price || product.sell_price || 0)
+    parts.value = [...parts.value, {
+        product_id: product.id,
+        variant_id: item.variant_id || null,
+        imei_id: item.id,
+        product_name: product.name + (variantName ? ` · ${variantName}` : '') + (code ? ` · ${code}` : ''),
+        sku: item.variant?.sku || product.sku || '',
+        stock: 1,
+        quantity: 1,
+        unit_price: sellPrice,
+        sell_price: sellPrice,
+        cost_price: Number(item.cost_price || 0),
+    }]
+    toast.success('Đã thêm linh kiện theo IMEI/serial')
+}
+
 const attributeValueText = (value) => {
     if (value === null || value === undefined) return ''
     if (Array.isArray(value)) return value.map(attributeValueText).filter(Boolean).join(' / ')
@@ -58,12 +107,17 @@ const variantAttributeText = (attributes) => {
 
 const firstPositivePrice = (...values) => Number(values.find((value) => Number(value) > 0) ?? 0)
 
+// Nhập kho chỉ ghi giá bán/giá vốn vào từng lô, không ghi đè giá cấp sản phẩm.
+// Lấy giá từ lô FIFO đầu tiên còn hàng (giống POS) rồi mới đến giá sản phẩm/biến thể.
+const firstBatch = (product, variantId) => (product.stock_batches || [])
+    .find((batch) => Number(batch.variant_id || 0) === Number(variantId || 0) && Number(batch.remaining_quantity || 0) > 0)
+
 const runSearch = debounce(async (term, sequence) => {
     loading.value = true
     try {
         const { data } = await axios.get('/api/products', { params: { keyword: term } })
         if (sequence === searchSequence) {
-            products.value = (Array.isArray(data) ? data : data.data || []).filter((product) => product.product_type !== 'imei' && !product.manage_stock_by_serial)
+            products.value = Array.isArray(data) ? data : data.data || []
         }
     } catch {
         if (sequence === searchSequence) toast.error('Không thể tải linh kiện trong kho')
@@ -73,6 +127,7 @@ const runSearch = debounce(async (term, sequence) => {
 }, 250)
 
 watch(keyword, (value) => {
+    imeiProduct.value = null
     const term = value.trim()
     const sequence = ++searchSequence
     if (term.length < 2) {
@@ -92,7 +147,7 @@ onUnmounted(() => {
 const addPart = (product, variant = null) => {
     const variantId = variant?.id || null
     const stock = Number(variant?.stock ?? product.stock ?? 0)
-    const existingIndex = parts.value.findIndex((line) => line.product_id === product.id && line.variant_id === variantId)
+    const existingIndex = parts.value.findIndex((line) => line.product_id === product.id && line.variant_id === variantId && !line.imei_id)
     if (existingIndex >= 0) {
         const current = parts.value[existingIndex]
         if (!allowNegativeStock.value && Number(current.quantity) >= stock) {
@@ -109,8 +164,9 @@ const addPart = (product, variant = null) => {
     }
 
     const variantName = variantAttributeText(variant?.attributes)
-    const sellPrice = firstPositivePrice(variant?.sell_price, variant?.price, product.sell_price, product.price)
-    const costPrice = firstPositivePrice(variant?.cost_price, product.cost_price)
+    const batch = firstBatch(product, variantId)
+    const sellPrice = firstPositivePrice(batch?.sell_price, variant?.sell_price, variant?.price, product.sell_price, product.price)
+    const costPrice = firstPositivePrice(batch?.cost_price, variant?.cost_price, product.cost_price)
     parts.value = [...parts.value, {
         product_id: product.id,
         variant_id: variantId,
@@ -126,6 +182,8 @@ const addPart = (product, variant = null) => {
 }
 
 const closeSuggestions = () => {
+    imeiProduct.value = null
+    imeiList.value = []
     runSearch.cancel()
     keyword.value = ''
     products.value = []
@@ -156,6 +214,7 @@ const updatePart = (index, key, value) => {
 const updatePartQuantity = (index, value) => {
     const quantity = Math.max(1, Number(value || 1))
     const part = parts.value[index]
+    if (part.imei_id) return
     updatePart(index, 'quantity', allowNegativeStock.value ? quantity : Math.min(quantity, Number(part.stock)))
 }
 
@@ -169,11 +228,28 @@ const removePart = (index) => {
 
         <div class="relative">
             <div class="relative"><FloatingInput v-model="keyword" :label="searchLabel" :id="searchId" autocomplete="off" input-class="!pr-12" @keydown.enter.prevent="scanProduct" /><BarcodeCameraButton class="absolute right-1 top-1/2 z-10 -translate-y-1/2" @scanned="(code) => { keyword = code; scanProduct() }" /></div>
-            <div v-if="keyword.trim().length >= 2" class="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
+            <div v-if="imeiProduct" class="absolute z-40 mt-1 max-h-72 w-full overflow-y-auto rounded-xl border border-blue-200 bg-white p-2 shadow-xl">
+                <div class="mb-1 flex items-center justify-between gap-2">
+                    <strong class="truncate text-sm text-slate-800">Chọn IMEI/serial · {{ imeiProduct.name }}</strong>
+                    <button type="button" class="text-xs text-slate-500 hover:text-slate-700" @click="closeSuggestions">Đóng</button>
+                </div>
+                <input v-model="imeiKeyword" type="text" placeholder="Lọc theo IMEI/serial" class="mb-1 w-full rounded border border-slate-200 px-2 py-1 text-xs" />
+                <p v-if="imeiLoading" class="p-2 text-xs text-slate-500">Đang tải IMEI/serial...</p>
+                <p v-else-if="!filteredImeis.length" class="p-2 text-xs text-slate-500">Không có IMEI/serial phù hợp trong kho.</p>
+                <button v-for="item in filteredImeis" :key="item.id" type="button" class="flex w-full items-center justify-between gap-3 border-b border-slate-100 px-2 py-1.5 text-left text-xs transition last:border-0 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40" :disabled="isImeiPicked(item.id)" @click="addImeiPart(item)">
+                    <span class="min-w-0 truncate font-semibold text-slate-800">{{ item.display_code }}<small v-if="item.color || item.storage" class="ml-1 font-normal text-slate-500">{{ [item.color, item.storage].filter(Boolean).join(' · ') }}</small></span>
+                    <span class="shrink-0 text-slate-600">{{ isImeiPicked(item.id) ? 'Đã chọn' : Number(item.effective_sell_price || 0).toLocaleString('vi-VN') + 'đ' }}</span>
+                </button>
+            </div>
+            <div v-if="keyword.trim().length >= 2 && !imeiProduct" class="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
                 <p v-if="loading" class="p-3 text-xs text-slate-500">Đang tìm trong kho...</p>
                 <p v-else-if="!products.length" class="p-3 text-xs text-slate-500">Không tìm thấy linh kiện phù hợp.</p>
                 <div v-for="product in products" :key="product.id" class="border-b border-slate-100 p-2 last:border-0">
-                    <button v-if="!product.variants?.length" type="button" class="flex w-full items-center justify-between gap-3 px-2 py-1.5 text-left transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50" :disabled="Number(product.stock || 0) < 1 && !allowNegativeStock" @click="addPart(product)">
+                    <button v-if="isImeiProduct(product)" type="button" class="flex w-full items-center justify-between gap-3 px-2 py-1.5 text-left transition hover:bg-blue-50" @click="openImeiPicker(product)">
+                        <span class="min-w-0"><strong class="block truncate text-sm text-slate-800"><SearchHighlight :text="product.name" :keyword="keyword" /></strong><SearchMatchLine :match="product.search_match" :keyword="keyword" :visible="['Tên']" /></span>
+                        <span class="shrink-0 text-[11px] font-semibold text-blue-600">Chọn IMEI · còn {{ product.imei_in_stock_count ?? product.stock }}</span>
+                    </button>
+                    <button v-else-if="!product.variants?.length" type="button" class="flex w-full items-center justify-between gap-3 px-2 py-1.5 text-left transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50" :disabled="Number(product.stock || 0) < 1 && !allowNegativeStock" @click="addPart(product)">
                         <span class="min-w-0"><strong class="block truncate text-sm text-slate-800"><SearchHighlight :text="product.name" :keyword="keyword" /></strong><SearchMatchLine :match="product.search_match" :keyword="keyword" :visible="['Tên']" /></span>
                         <span class="shrink-0 text-[11px] font-semibold text-slate-600">SL còn {{ product.stock }}</span>
                     </button>
@@ -194,9 +270,9 @@ const removePart = (index) => {
             <table class="m-cards w-full text-xs">
                 <thead class="bg-slate-50 text-[10px] uppercase text-slate-500"><tr><th class="px-1 py-1 text-left">Linh kiện</th><th class="w-20 px-1 py-1">SL</th><th class="w-8"></th></tr></thead>
                 <tbody class="divide-y divide-slate-100">
-                    <tr v-for="(part, index) in parts" :key="`${part.product_id}-${part.variant_id}`">
+                    <tr v-for="(part, index) in parts" :key="`${part.product_id}-${part.variant_id}-${part.imei_id || ''}`">
                         <td class="px-1 py-1"><strong class="block text-slate-800">{{ part.product_name }}</strong></td>
-                        <td class="px-1 py-1"><input :value="part.quantity" type="number" min="1" :max="allowNegativeStock ? undefined : part.stock" class="w-16 border-0 border-b border-slate-300 px-1.5 py-1 text-center text-xs" @input="updatePartQuantity(index, $event.target.value)" /></td>
+                        <td class="px-1 py-1"><input :value="part.quantity" type="number" min="1" :max="part.imei_id ? 1 : (allowNegativeStock ? undefined : part.stock)" :disabled="Boolean(part.imei_id)" class="w-16 border-0 border-b border-slate-300 px-1.5 py-1 text-center text-xs" @input="updatePartQuantity(index, $event.target.value)" /></td>
                         <td class="px-1 py-1 text-center"><button type="button" class="text-rose-500 hover:text-rose-700" aria-label="Bỏ linh kiện" @click="removePart(index)">×</button></td>
                     </tr>
                 </tbody>

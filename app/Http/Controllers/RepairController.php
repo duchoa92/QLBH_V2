@@ -23,6 +23,7 @@ use App\Models\Product;
 use App\Models\ProductImei;
 use App\Models\ProductVariant;
 use App\Models\RepairPart;
+use App\Services\Stock\ImeiStockSynchronizer;
 use App\Services\Stock\StockBatchAllocator;
 use Illuminate\Validation\ValidationException;
 use App\Models\User;
@@ -1286,6 +1287,9 @@ class RepairController extends Controller
 
             // Hoàn kho linh kiện đã xuất khi hoàn tất sửa.
             foreach ($repair->parts()->get() as $part) {
+                if ($this->releaseImeiPart($part)) {
+                    continue;
+                }
                 // Linh kiện xuất theo lô FIFO thì hoàn lại đúng các lô đã lấy; linh kiện xuất
                 // trước khi có phân bổ lô chỉ cần cộng lại cột tồn kho bên dưới.
                 app(StockBatchAllocator::class)->restore($part);
@@ -1452,6 +1456,7 @@ class RepairController extends Controller
             'parts' => ['nullable', 'array'],
             'parts.*.product_id' => ['required', 'integer', 'exists:products,id'],
             'parts.*.variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
+            'parts.*.imei_id' => ['nullable', 'integer', 'exists:product_imeis,id'],
             'parts.*.quantity' => ['required', 'integer', 'min:1'],
             'parts.*.unit_price' => ['required', 'numeric', 'min:0'],
             'parts.*.is_gift' => ['nullable', 'boolean'],
@@ -1511,8 +1516,42 @@ class RepairController extends Controller
             $allowNegativeStock = filter_var(setting('allow_negative_stock', false), FILTER_VALIDATE_BOOLEAN);
             foreach ($data['parts'] ?? [] as $line) {
                 $product = Product::query()->lockForUpdate()->findOrFail($line['product_id']);
-                if (! $product->is_active || $product->product_type === 'imei' || $product->manage_stock_by_serial) {
+                if (! $product->is_active) {
                     throw ValidationException::withMessages(['parts' => "Sản phẩm {$product->name} không thể dùng làm linh kiện xuất kho."]);
+                }
+
+                // Linh kiện quản lý theo IMEI/serial: mỗi dòng là đúng một chiếc, xuất theo IMEI đã chọn.
+                if ($product->product_type === 'imei' || $product->manage_stock_by_serial) {
+                    $imei = ! empty($line['imei_id']) ? ProductImei::query()->lockForUpdate()->find($line['imei_id']) : null;
+                    if (! $imei || (int) $imei->product_id !== (int) $product->id) {
+                        throw ValidationException::withMessages(['parts' => "Vui lòng chọn IMEI/serial của {$product->name}."]);
+                    }
+                    if ((int) $line['quantity'] !== 1) {
+                        throw ValidationException::withMessages(['parts' => "Linh kiện {$product->name} theo IMEI chỉ xuất từng chiếc."]);
+                    }
+                    if ($imei->status !== ProductImei::STATUS_IN_STOCK) {
+                        throw ValidationException::withMessages(['parts' => 'IMEI/serial ' . ($imei->imei ?: $imei->serial) . ' không còn trong kho.']);
+                    }
+
+                    $isGift = (bool) ($line['is_gift'] ?? false);
+                    $unitPrice = $isGift ? 0.0 : (float) $line['unit_price'];
+                    $partsTotal += $unitPrice;
+                    $imeiVariant = $imei->variant_id ? ProductVariant::query()->find($imei->variant_id) : null;
+                    RepairPart::query()->create([
+                        'repair_id' => $repair->id,
+                        'product_id' => $product->id,
+                        'variant_id' => $imei->variant_id,
+                        'imei_id' => $imei->id,
+                        'product_name' => ($isGift ? 'Quà tặng: ' : '') . $product->name . ($imeiVariant ? ' · ' . collect($imeiVariant->attributes ?? [])->values()->implode(' / ') : '') . ' · ' . ($imei->imei ?: $imei->serial),
+                        'sku' => $imeiVariant?->sku ?: $product->sku,
+                        'quantity' => 1,
+                        'unit_price' => $unitPrice,
+                        'cost_price' => (float) $imei->cost_price,
+                        'subtotal' => $unitPrice,
+                    ]);
+                    $imei->update(['status' => ProductImei::STATUS_SOLD, 'sold_at' => now()]);
+                    app(ImeiStockSynchronizer::class)->sync($product);
+                    continue;
                 }
 
                 $variantId = $line['variant_id'] ?? null;
@@ -1722,6 +1761,9 @@ class RepairController extends Controller
                 throw ValidationException::withMessages(['status' => "Phiếu {$locked->code} đang là căn cứ bảo hành cho {$dependent->code}, chưa thể hủy."]);
             }
             foreach ($locked->parts()->get() as $part) {
+                if ($this->releaseImeiPart($part)) {
+                    continue;
+                }
                 app(StockBatchAllocator::class)->restore($part);
                 if ($part->variant_id) ProductVariant::query()->lockForUpdate()->find($part->variant_id)?->increment('stock', (int) $part->quantity);
                 if ($part->product_id) Product::withTrashed()->lockForUpdate()->find($part->product_id)?->increment('stock', (int) $part->quantity);
@@ -1803,6 +1845,21 @@ class RepairController extends Controller
     }
 
     /** Lưu lý do từ chối và vô hiệu hóa hạn bảo hành trên giao dịch gốc. */
+    /** Trả IMEI/serial của linh kiện về kho khi hủy/xóa phiếu. Trả về true nếu là dòng linh kiện IMEI. */
+    private function releaseImeiPart(RepairPart $part): bool
+    {
+        if (! $part->imei_id) {
+            return false;
+        }
+        $imei = ProductImei::withTrashed()->lockForUpdate()->find($part->imei_id);
+        if ($imei && $imei->status === ProductImei::STATUS_SOLD) {
+            $imei->update(['status' => ProductImei::STATUS_IN_STOCK, 'sold_at' => null]);
+            app(ImeiStockSynchronizer::class)->sync((int) $part->product_id);
+        }
+
+        return true;
+    }
+
     private function ensureImeiHasNoOpenRepair(?string $imei, ?int $exceptRepairId = null): void
     {
         $identifier = mb_strtolower(trim((string) $imei));
