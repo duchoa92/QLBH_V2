@@ -80,6 +80,9 @@ class DashboardController extends Controller
             ->whereBetween('returned_at', [$todayStart, $todayEnd]);
         $cashAmount += (float) (clone $repairsPaidToday)->where('payment_method', 'cash')->sum('paid_amount');
         $bankAmount += (float) (clone $repairsPaidToday)->whereIn('payment_method', ['bank', 'card'])->sum('paid_amount');
+        // Thu kết hợp: tách đúng phần tiền mặt / chuyển khoản.
+        $cashAmount += (float) (clone $repairsPaidToday)->where('payment_method', 'mixed')->sum('cash_received_amount');
+        $bankAmount += (float) (clone $repairsPaidToday)->where('payment_method', 'mixed')->sum('bank_received_amount');
 
         /*
         |--------------------------------------------------------------------------

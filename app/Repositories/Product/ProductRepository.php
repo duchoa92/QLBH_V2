@@ -4,6 +4,7 @@ namespace App\Repositories\Product;
 
 use App\Models\Product;
 use App\Repositories\Base\BaseRepository;
+use App\Support\FuzzyMatcher;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 class ProductRepository extends BaseRepository
@@ -101,21 +102,13 @@ class ProductRepository extends BaseRepository
                         });
                     }
 
-                    $terms = explode(' ', $search);
+                    // Tìm theo TỪNG TỪ (không dấu, không cần đúng thứ tự, cho phép bỏ qua từ ở giữa tên):
+                    // "dien thoai note 14" khớp "Điện thoại Xiaomi Redmi Note 14 4G".
+                    // search_text đã gồm tên, SKU, danh mục, thương hiệu, mã tương thích, mô tả (có dấu + không dấu).
+                    $q->orWhere(function ($all) use ($search) {
+                        FuzzyMatcher::applyTokens($all, $search, ['search_text', 'name', 'sku', 'model']);
+                    });
 
-                    $booleanSearch = collect($terms)
-                        ->filter()
-                        ->map(fn($t) => '+' . $t . '*')
-                        ->implode(' ');
-
-                    if ($booleanSearch) {
-                        $q->orWhereRaw(
-                            "MATCH(search_text) AGAINST(? IN BOOLEAN MODE)",
-                            [$booleanSearch]
-                        );
-                    }
-
-                    $q->orWhere('search_text', 'like', "%$search%");
                     $q->orWhere('model', 'like', "%$search%");
                     $q->orWhereHas('variants', fn ($variantQuery) => $variantQuery
                         ->where('barcode', 'like', "%$search%")

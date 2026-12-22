@@ -73,6 +73,7 @@ const paymentLabels = {
     cash: 'Tiền mặt',
     bank: 'Chuyển khoản',
     transfer: 'Chuyển khoản',
+    mixed: 'Tiền mặt + chuyển khoản',
     card: 'Quẹt thẻ',
     debt: 'Ghi nợ',
 };

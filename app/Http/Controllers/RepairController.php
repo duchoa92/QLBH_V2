@@ -1661,11 +1661,21 @@ class RepairController extends Controller
     public function returnToCustomer(Request $request, Repair $repair): JsonResponse
     {
         $data = $request->validate([
-            'payment_method' => ['required', 'in:cash,bank,card'],
+            'payment_method' => ['required', 'in:cash,bank,card,mixed'],
             'paid_amount' => ['required', 'numeric', 'min:0'],
+            'cash_received_amount' => ['nullable', 'numeric', 'min:0'],
+            'bank_received_amount' => ['nullable', 'numeric', 'min:0'],
+            'bank_account' => ['nullable', 'string', 'max:50'],
             'note' => ['nullable', 'string', 'max:1000'],
             'pay_old_debt' => ['nullable', 'boolean'],
         ]);
+        if ($data['payment_method'] === 'mixed') {
+            $cashPart = (float) ($data['cash_received_amount'] ?? 0);
+            $bankPart = (float) ($data['bank_received_amount'] ?? 0);
+            if ($cashPart <= 0 || $bankPart <= 0 || abs($cashPart + $bankPart - (float) $data['paid_amount']) >= 0.01) {
+                throw ValidationException::withMessages(['paid_amount' => 'Tiền mặt và chuyển khoản phải lớn hơn 0 và cộng lại bằng tổng số tiền đã nhận.']);
+            }
+        }
         if ($repair->status !== 'done') {
             throw ValidationException::withMessages(['status' => 'Chỉ phiếu đã hoàn tất sửa mới có thể trả khách.']);
         }
@@ -1721,6 +1731,17 @@ class RepairController extends Controller
                 'paid_amount' => $paid,
                 'change_amount' => $change,
                 'payment_method' => $data['payment_method'],
+                'cash_received_amount' => match ($data['payment_method']) {
+                    'mixed' => (float) $data['cash_received_amount'],
+                    'cash' => $paid,
+                    default => 0,
+                },
+                'bank_received_amount' => match ($data['payment_method']) {
+                    'mixed' => (float) $data['bank_received_amount'],
+                    'bank', 'card' => $paid,
+                    default => 0,
+                },
+                'bank_account' => in_array($data['payment_method'], ['bank', 'mixed'], true) ? ($data['bank_account'] ?? null) : null,
                 'payment_note' => $data['note'] ?? null,
                 'returned_at' => now(),
                 // Tiền thu khi trả máy được tính vào ca đang mở của người thu (nếu có).
@@ -1734,7 +1755,9 @@ class RepairController extends Controller
                 'user_id' => auth()->id(),
                 'status' => 'returned',
                 'title' => 'Đã trả khách',
-                'description' => 'Đã thu ' . number_format($paid, 0, ',', '.') . 'đ · ' . $data['payment_method']
+                'description' => 'Đã thu ' . number_format($paid, 0, ',', '.') . 'đ · ' . ($data['payment_method'] === 'mixed'
+                        ? 'Tiền mặt ' . number_format((float) $data['cash_received_amount'], 0, ',', '.') . 'đ + chuyển khoản ' . number_format((float) $data['bank_received_amount'], 0, ',', '.') . 'đ'
+                        : $data['payment_method'])
                     . ($change > 0 ? ' · Tiền thừa ' . number_format($change, 0, ',', '.') . 'đ' : '')
                     . ($repairWarrantyExpiresAt ? ' · Bảo hành sửa chữa đến ' . $repairWarrantyExpiresAt->format('d/m/Y') : '')
                     . (! empty($data['note']) ? ' · ' . $data['note'] : ''),

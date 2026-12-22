@@ -84,6 +84,9 @@ class Repair extends Model
         'paid_amount',
         'change_amount',
         'payment_method',
+        'cash_received_amount',
+        'bank_received_amount',
+        'bank_account',
         'payment_note',
 
         'status',
