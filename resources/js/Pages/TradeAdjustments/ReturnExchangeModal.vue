@@ -7,6 +7,7 @@ import { toast } from 'vue-sonner'
 import { formatMoney } from '@/utils/format'
 import BarcodeCameraButton from '@/Components/BarcodeCameraButton.vue'
 import ScanPicker from './ScanPicker.vue'
+import HighlightText from '@/Components/UI/HighlightText.vue'
 
 /**
  * Khách trả / đổi hàng theo đơn đã bán:
@@ -153,7 +154,7 @@ function submit() {
                     <div v-if="searched && !sales.length" class="mt-2 text-sm text-slate-500">Không tìm thấy đơn phù hợp.</div>
                     <div v-if="!sale && sales.length" class="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
                         <button v-for="s in sales" :key="s.id" class="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-indigo-50" @click="pickSale(s)">
-                            <span><b class="font-mono text-indigo-700">{{ s.code }}</b> · {{ s.customer?.name || 'Khách lẻ' }} <span class="text-xs text-slate-400">{{ s.customer?.phone }}</span></span>
+                            <span class="min-w-0 truncate"><b class="font-mono text-indigo-700"><HighlightText :text="s.code" :keyword="query" /></b> · <HighlightText :text="s.customer?.name || 'Khách lẻ'" :keyword="query" /> <span class="text-xs text-slate-400"><HighlightText :text="s.customer?.phone || ''" :keyword="query" /></span></span>
                             <span class="text-xs text-slate-500">{{ new Date(s.created_at).toLocaleDateString('vi-VN') }} · {{ formatMoney(s.grand_total) }}</span>
                         </button>
                     </div>

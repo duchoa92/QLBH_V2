@@ -8,7 +8,6 @@ import AdminLayout from '@/Layouts/AdminLayout.vue'
 // Icons
 import {
     DollarSign,
-    TrendingUp,
     Wallet,
     AlertCircle,
     ArrowUpRight,
@@ -65,7 +64,6 @@ const props = defineProps({
         default: () => ({
             todayRevenue: 0,
             revenueChangePercent: 0,
-            todayProfit: 0,
             cashAmount: 0,
             bankAmount: 0,
             totalDebt: 0,
@@ -83,8 +81,8 @@ const props = defineProps({
     revenueChart: {
         type: Object,
         default: () => ({
-            week: { labels: [], revenue: [], profit: [] },
-            month: { labels: [], revenue: [], profit: [] },
+            week: { labels: [], revenue: [] },
+            month: { labels: [], revenue: [] },
         })
     },
     revenueBreakdown: {
@@ -185,9 +183,9 @@ const SOURCE_OPTIONS = [
     { value: 'repair', label: 'Sửa chữa' },
 ]
 const SOURCE_TEXT = {
-    all: { revenue: 'Doanh thu', profit: 'Lợi nhuận', hint: 'Bán hàng + sửa chữa theo ngày' },
-    sales: { revenue: 'Doanh thu bán hàng', profit: 'Lợi nhuận bán hàng', hint: 'Chỉ hóa đơn bán hàng POS' },
-    repair: { revenue: 'Doanh thu sửa chữa', profit: 'Lợi nhuận sửa chữa', hint: 'Chỉ phiếu sửa đã hoàn tất' },
+    all: { revenue: 'Doanh thu', hint: 'Bán hàng + sửa chữa theo ngày' },
+    sales: { revenue: 'Doanh thu bán hàng', hint: 'Chỉ hóa đơn bán hàng POS' },
+    repair: { revenue: 'Doanh thu sửa chữa', hint: 'Chỉ phiếu sửa đã hoàn tất' },
 }
 
 // Menu lọc nguồn thu: thu gọn như bộ lọc danh mục ở POS, bấm ra ngoài hoặc Esc để đóng.
@@ -201,7 +199,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', onSourceOuts
 
 // Khoảng ngày của biểu đồ: mặc định 7 ngày gần nhất. "7 ngày qua" và "Tháng này" đã có sẵn dữ liệu từ server,
 // các khoảng khác được nạp ngầm ngay khi người dùng chọn xong ngày bắt đầu - kết thúc (không cần bấm Áp dụng).
-const EMPTY_CHART = { labels: [], revenue: [], profit: [] }
+const EMPTY_CHART = { labels: [], revenue: [] }
 const rangeKey = (range) => `${range?.from || ''}|${range?.to || ''}`
 const weekKey = computed(() => rangeKey(props.revenueChart.week))
 const monthKey = computed(() => rangeKey(props.revenueChart.month))
@@ -271,9 +269,9 @@ const onChartRangeChange = ({ from, to }) => {
 const seriesFor = (key) => {
     const chart = activeChart.value
     const map = {
-        all: { revenue: chart.revenue, profit: chart.profit },
-        sales: { revenue: chart.salesRevenue ?? chart.revenue, profit: chart.salesProfit ?? chart.profit },
-        repair: { revenue: chart.repairRevenue ?? [], profit: chart.repairProfit ?? chart.repairRevenue ?? [] },
+        all: { revenue: chart.revenue },
+        sales: { revenue: chart.salesRevenue ?? chart.revenue },
+        repair: { revenue: chart.repairRevenue ?? [] },
     }
     return map[filterSource.value][key] || []
 }
@@ -291,9 +289,7 @@ const compactMoney = (value) => {
 
 const sumSeries = (key) => seriesFor(key).reduce((total, value) => total + (Number(value) || 0), 0)
 const totalRevenue = computed(() => sumSeries('revenue'))
-const totalProfit = computed(() => sumSeries('profit'))
-// Chỉ tài khoản có quyền dashboard.profit mới nhận số lợi nhuận từ máy chủ.
-const canViewProfit = computed(() => !!props.stats?.canViewProfit)
+// Trang chủ không hiển thị lợi nhuận (xem ở trang Báo cáo).
 
 const lineChartData = computed(() => {
     const text = SOURCE_TEXT[filterSource.value]
@@ -311,21 +307,12 @@ const lineChartData = computed(() => {
                 pointRadius: activeChart.value.labels.length > 31 ? 0 : 4,
                 pointHoverRadius: 6,
             },
-            ...(canViewProfit.value ? [{
-                label: text.profit,
-                data: seriesFor('profit'),
-                borderColor: '#10b981',
-                backgroundColor: 'transparent',
-                borderDash: [5, 5],
-                borderWidth: 2,
-                pointRadius: activeChart.value.labels.length > 31 ? 0 : 3,
-            }] : [])
         ]
     }
 })
 
 const lineChartOptions = computed(() => {
-    const allValues = [...seriesFor('revenue'), ...(canViewProfit.value ? seriesFor('profit') : [])].map(Number)
+    const allValues = seriesFor('revenue').map(Number)
     const hasData = allValues.some(value => value !== 0)
     return {
         responsive: true,
@@ -390,7 +377,7 @@ useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments',
         <div class="space-y-3">
 
             <!-- 1. HÀNG THỐNG KÊ KPI TÀI CHÍNH -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" :class="canViewProfit ? 'lg:grid-cols-4' : 'lg:grid-cols-3'">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" :class="'lg:grid-cols-3'">
 
                 <!-- Card 1: Doanh thu -->
                 <div class="p-5 bg-white rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
@@ -422,24 +409,6 @@ useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments',
                             <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
                                 <div class="h-full rounded-full transition-all duration-500" :class="taxBarClass" :style="{ width: Math.min(100, taxRevenueAlert.percent) + '%' }"></div>
                             </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Card 2: Lợi nhuận gộp (chỉ tài khoản có quyền) -->
-                <div v-if="canViewProfit" class="p-5 bg-white rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Lợi nhuận gộp (Ước tính)</span>
-                        <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                            <TrendingUp :size="20" />
-                        </div>
-                    </div>
-                    <div class="mt-4">
-                        <div class="text-2xl font-black text-emerald-600">
-                            {{ formatMoney(stats.todayProfit) }}
-                        </div>
-                        <div class="mt-1 text-xs text-slate-400 font-medium">
-                            Biên lãi trung bình ~{{ Math.round((stats.todayProfit / (stats.todayRevenue || 1)) * 100) }}%
                         </div>
                     </div>
                 </div>
@@ -487,11 +456,11 @@ useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments',
             <!-- 2. KHỐI GIỮA: BIỂU ĐỒ DOANH THU & TOP KHÁCH NỢ -->
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
 
-                <!-- Biểu đồ Doanh thu & Lợi nhuận (Chiếm 2 cột) -->
+                <!-- Biểu đồ Doanh thu (Chiếm 2 cột) -->
                 <div class="lg:col-span-2 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col">
                     <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <div class="min-w-0">
-                            <h3 class="text-base font-bold text-slate-900">{{ canViewProfit ? 'Doanh thu & Lợi nhuận' : 'Doanh thu' }}</h3>
+                            <h3 class="text-base font-bold text-slate-900">Doanh thu</h3>
                             <p class="text-xs text-slate-500">{{ SOURCE_TEXT[filterSource].hint }}</p>
                         </div>
                         <!-- Lọc nguồn thu và chọn ngày cùng một hàng (tự xuống dòng nếu không đủ chỗ) -->
@@ -536,15 +505,11 @@ useAutoRefresh({ channels: ['sales', 'repairs', 'expenses', 'debts', 'payments',
                         </div>
                     </div>
 
-                    <!-- Tổng doanh thu / lợi nhuận của khoảng đang xem -->
-                    <div class="mb-3 grid gap-3" :class="canViewProfit ? 'grid-cols-2' : 'grid-cols-1'">
+                    <!-- Tổng doanh thu của khoảng đang xem -->
+                    <div class="mb-3 grid grid-cols-1 gap-3">
                         <div class="rounded-xl bg-blue-50 px-4 py-2.5">
                             <div class="text-xs font-semibold text-blue-700">{{ SOURCE_TEXT[filterSource].revenue }}</div>
                             <div class="text-lg font-black text-blue-950">{{ formatMoney(totalRevenue) }}</div>
-                        </div>
-                        <div v-if="canViewProfit" class="rounded-xl bg-emerald-50 px-4 py-2.5">
-                            <div class="text-xs font-semibold text-emerald-700">{{ SOURCE_TEXT[filterSource].profit }}</div>
-                            <div class="text-lg font-black text-emerald-950">{{ formatMoney(totalProfit) }}</div>
                         </div>
                     </div>
                     <p v-if="chartError" class="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700" role="alert">{{ chartError }}</p>

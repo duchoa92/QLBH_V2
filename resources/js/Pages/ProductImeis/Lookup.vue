@@ -853,6 +853,7 @@ const historyCount = type => type === 'all'
                                             v-for="entry in group.entries"
                                             :key="`${entry.item.type}-${entry.item.id || entry.item.repair_id}`"
                                             :item="entry.item"
+                                            :keyword="keyword"
                                             :active="entry.index === activeIndex"
                                             @select="selectSuggestion"
                                         />
@@ -990,6 +991,7 @@ const historyCount = type => type === 'all'
                                 v-for="entry in group.entries"
                                 :key="`${entry.item.type}-${entry.item.id || entry.item.repair_id}`"
                                 :item="entry.item"
+                                            :keyword="keyword"
                                 @select="selectSuggestion"
                             />
                         </div>

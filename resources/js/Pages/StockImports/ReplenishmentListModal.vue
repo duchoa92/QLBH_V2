@@ -24,6 +24,7 @@ import FloatingInput from '@/Components/UI/FloatingInput.vue'
 import FloatingSelect from '@/Components/UI/FloatingSelect.vue'
 import { useReferenceData } from '@/Stores/referenceData'
 import JSZip from 'jszip'
+import HighlightText from '@/Components/UI/HighlightText.vue'
 
 const props = defineProps({
     suppliers: { type: Array, default: () => [] },
@@ -624,14 +625,14 @@ onMounted(() => {
                             <span class="min-w-0 flex-1">
                                 <span class="flex flex-wrap items-center gap-2">
                                     <button v-if="productVariants(product).length" type="button" class="inline-flex min-w-0 items-center gap-1 truncate text-left text-sm font-semibold text-slate-900 hover:text-blue-700" @click.prevent.stop="toggleVariants(product)">
-                                        <span class="truncate">{{ product.name }}</span>
+                                        <span class="truncate"><HighlightText :text="product.name" :keyword="search" /></span>
                                         <ChevronDown class="h-3.5 w-3.5 shrink-0 transition-transform" :class="variantsExpanded(product) ? 'rotate-180' : ''" />
                                     </button>
-                                    <span v-else class="truncate text-sm font-semibold text-slate-900">{{ product.name }}</span>
+                                    <span v-else class="truncate text-sm font-semibold text-slate-900"><HighlightText :text="product.name" :keyword="search" /></span>
                                     <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold" :class="stockStatus(product) === 'out' ? 'bg-red-50 text-red-700' : stockStatus(product) === 'low' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'">{{ stockStatus(product) === 'out' ? 'Hết hàng' : stockStatus(product) === 'low' ? 'Gần hết' : 'Còn hàng' }}</span>
                                 </span>
                                 <span class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                                    <span>SKU: {{ product.sku || '—' }}</span>
+                                    <span>SKU: <HighlightText :text="product.sku || '—'" :keyword="search" /></span>
                                     <span>Tồn: <b :class="stockStatus(product) === 'out' ? 'text-red-600' : stockStatus(product) === 'low' ? 'text-amber-700' : 'text-emerald-700'">{{ product.stock }} {{ product.unit_name }}</b></span>
                                     <span>Mức báo: {{ product.alert_stock }}</span>
                                 </span>

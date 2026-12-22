@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Plus, Search, X } from 'lucide-vue-next'
+import HighlightText from '@/Components/UI/HighlightText.vue'
 
 const props = defineProps({
     modelValue: { type: [String, Number, null], default: null },
@@ -75,7 +76,7 @@ onBeforeUnmount(() => {
                 class="block w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-blue-50"
                 @mousedown.prevent="select(option)"
             >
-                {{ option[optionLabel] }}
+                <HighlightText :text="option[optionLabel]" :keyword="query" />
             </button>
             <div v-if="!filteredOptions.length" class="px-3 py-2 text-sm text-slate-500">Không tìm thấy dữ liệu phù hợp.</div>
             <button type="button" class="flex w-full items-center gap-2 border-t-2 border-blue-200 bg-blue-50 px-3 py-2.5 text-left text-sm font-bold text-blue-700 hover:bg-blue-100" @mousedown.prevent="create">

@@ -10,7 +10,7 @@ import SearchableReferenceSelect from '@/Components/UI/SearchableReferenceSelect
 import BaseModal from '@/Components/UI/BaseModal.vue'
 import TagBadge from '@/Components/UI/TagBadge.vue'
 import {toast} from 'vue-sonner'
-import { ImagePlus, Plus, Trash2 } from 'lucide-vue-next'
+import { ImagePlus, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
 import BarcodeCameraButton from '@/Components/BarcodeCameraButton.vue'
 import { useReferenceData } from '@/Stores/referenceData'
 import { imageUrl } from '@/utils/imageUrl'
@@ -690,6 +690,30 @@ watch(
     }
 )
 
+// Nút "Tạo tự động" ở ô SKU: lấy số kế tiếp theo danh mục / thương hiệu đang chọn (mặc định tiền tố SP).
+const generatingSku = ref(false)
+const generateSkuNow = async () => {
+    if (generatingSku.value) return
+    generatingSku.value = true
+    ++skuPreviewRequestId // bỏ qua phản hồi gợi ý tự động đang chờ
+    try {
+        const response = await fetch(
+            route('products.previewSku', { category_id: form.category_id || '', brand_id: form.brand_id || '', force: 1 }),
+            { headers: { Accept: 'application/json' } }
+        )
+        if (!response.ok) throw new Error('Không lấy được SKU')
+        const result = await response.json()
+        if (result.sku) {
+            form.sku = result.sku
+            autoSku.value = result.sku
+        }
+    } catch (error) {
+        console.error('Generate SKU error:', error)
+    } finally {
+        generatingSku.value = false
+    }
+}
+
 const normalize = (text) => {
     return (text || '')
         .toString()
@@ -1301,12 +1325,25 @@ const submit = () => {
                         @create="openReferenceCreate('unit')"
                     />
 
-                    <FloatingInput
-                        v-model="form.sku"
-                        label="SKU"
-                        input-class="!rounded-xl"
-                        :error="form.errors.sku"
-                    />
+                    <div class="relative">
+                        <FloatingInput
+                            v-model="form.sku"
+                            label="SKU"
+                            input-class="!rounded-xl !pr-24"
+                            :error="form.errors.sku"
+                        />
+                        <button
+                            type="button"
+                            class="absolute right-1.5 top-5 z-10 inline-flex -translate-y-1/2 items-center gap-1 rounded-lg bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-60"
+                            title="Tạo SKU tự động theo danh mục / thương hiệu"
+                            :disabled="generatingSku"
+                            @click="generateSkuNow"
+                        >
+                            <Loader2 v-if="generatingSku" class="h-3.5 w-3.5 animate-spin" />
+                            <RefreshCw v-else class="h-3.5 w-3.5" />
+                            Tạo tự động
+                        </button>
+                    </div>
 
                     <div class="relative">
                         <FloatingInput

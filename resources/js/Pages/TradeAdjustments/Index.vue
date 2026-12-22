@@ -11,6 +11,7 @@ import { formatMoney } from '@/utils/format'
 import ScanPicker from './ScanPicker.vue'
 import ReturnExchangeModal from './ReturnExchangeModal.vue'
 import { toast } from 'vue-sonner'
+import HighlightText from '@/Components/UI/HighlightText.vue'
 
 defineOptions({ layout: AdminLayout })
 const props = defineProps({ documents: Object, products: Array, customers: Array, suppliers: Array, filters: Object, tabCounts: Object, prefill: Object })
@@ -343,7 +344,7 @@ const stepIndex = (doc) => {
             <article v-for="doc in rows" :key="doc.id" class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
                     <div class="flex flex-wrap items-center gap-2">
-                        <span class="font-mono text-sm font-bold text-indigo-700">{{ doc.code }}</span>
+                        <span class="font-mono text-sm font-bold text-indigo-700"><HighlightText :text="doc.code" :keyword="search" /></span>
                         <span class="rounded-md bg-white px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200">{{ labels[doc.kind] }}</span>
                         <span class="rounded-full px-2.5 py-0.5 text-xs font-bold ring-1 ring-inset" :class="stageMeta[doc.stage]?.class">{{ stageMeta[doc.stage]?.label || doc.stage }}</span>
                         <span v-if="doc.resolution" class="text-xs text-slate-500">→ {{ resolutionLabel[doc.resolution] }}</span>
@@ -357,8 +358,8 @@ const stepIndex = (doc) => {
                         <div v-for="item in doc.items" :key="item.id" class="flex items-start gap-3">
                             <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"><Smartphone class="h-5 w-5" /></div>
                             <div class="min-w-0">
-                                <div class="truncate text-sm font-semibold text-slate-900">{{ item.product?.name }}<span v-if="item.quantity > 1" class="font-normal text-slate-400"> × {{ item.quantity }}</span></div>
-                                <Link v-if="item.serial_number" :href="route('product-imeis.lookup', { q: item.serial_number })" class="mt-0.5 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700" title="Mở lịch sử thiết bị trong Tra cứu">{{ item.serial_number }}<ExternalLink class="h-3 w-3" /></Link>
+                                <div class="truncate text-sm font-semibold text-slate-900"><HighlightText :text="item.product?.name || ''" :keyword="search" /><span v-if="item.quantity > 1" class="font-normal text-slate-400"> × {{ item.quantity }}</span></div>
+                                <Link v-if="item.serial_number" :href="route('product-imeis.lookup', { q: item.serial_number })" class="mt-0.5 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700" title="Mở lịch sử thiết bị trong Tra cứu"><HighlightText :text="item.serial_number" :keyword="search" /><ExternalLink class="h-3 w-3" /></Link>
                                 <span v-if="item.imei?.status" class="ml-1.5 text-[11px] text-slate-400">{{ deviceStatusLabel[item.imei.status] || item.imei.status }}</span>
                                 <div v-if="item.replacement_serial || item.replacement_product_id" class="mt-1 inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700"><ArrowDownLeft class="h-3 w-3" />{{ doc.kind === 'supplier_warranty' ? 'NCC đổi' : 'Đã đổi sang' }}: <span v-if="item.replacement_serial" class="font-mono">{{ item.replacement_serial }}</span><span v-else>{{ productById(item.replacement_product_id)?.name }} × {{ item.replacement_quantity }}</span></div>
                             </div>
@@ -375,7 +376,7 @@ const stepIndex = (doc) => {
 
                     <!-- Đối tượng + bảo hành + tiến trình -->
                     <div class="min-w-0 space-y-2.5">
-                        <div><div class="text-sm font-medium text-slate-800">{{ partyName(doc) }}</div><div class="text-xs text-slate-500">{{ doc.party_type === 'customer' ? 'Khách hàng' : doc.party_type === 'supplier' ? 'Nhà cung cấp' : 'Cửa hàng đối tác' }}<span v-if="partyPhone(doc)"> · {{ partyPhone(doc) }}</span></div></div>
+                        <div><div class="text-sm font-medium text-slate-800"><HighlightText :text="partyName(doc)" :keyword="search" /></div><div class="text-xs text-slate-500">{{ doc.party_type === 'customer' ? 'Khách hàng' : doc.party_type === 'supplier' ? 'Nhà cung cấp' : 'Cửa hàng đối tác' }}<span v-if="partyPhone(doc)"> · {{ partyPhone(doc) }}</span></div></div>
                         <span v-if="doc.warranty_state" class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset" :class="warrantyClass[doc.warranty_state]">
                             <component :is="doc.warranty_state === 'active' ? ShieldCheck : doc.warranty_state === 'expired' || doc.warranty_state === 'voided' ? ShieldX : ShieldAlert" class="h-3.5 w-3.5" />
                             {{ doc.warranty_state === 'active' ? 'Còn BH lúc tiếp nhận' : doc.warranty_state === 'expired' ? 'Hết BH lúc tiếp nhận' : doc.warranty_state === 'voided' ? 'BH đã hủy' : 'Không có BH' }}<span v-if="doc.warranty_expires_at"> · {{ fmtDate(doc.warranty_expires_at) }}</span>

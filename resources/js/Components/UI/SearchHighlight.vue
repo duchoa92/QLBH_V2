@@ -1,17 +1,13 @@
 <script setup>
-import { computed } from 'vue'
-import { highlightSegments } from '@/utils/highlight'
+import HighlightText from '@/Components/UI/HighlightText.vue'
 
-// Tô vàng từ khóa của ô "Tìm nhanh toàn hệ thống": hỗ trợ nhiều từ, không dấu, gõ gần đúng.
-// (HighlightText.vue là component dùng chung của các bảng, chỉ khớp một cụm liền.)
-const props = defineProps({
+// Bí danh của HighlightText để mọi ô tìm kiếm trong dự án dùng chung một cách tô vàng / rút gọn.
+defineProps({
     text: { type: [String, Number], default: '' },
     keyword: { type: String, default: '' },
 })
-
-const segments = computed(() => highlightSegments(props.text, props.keyword))
 </script>
 
 <template>
-    <template v-for="(segment, index) in segments" :key="index"><mark v-if="segment.hit" class="search-mark">{{ segment.text }}</mark><template v-else>{{ segment.text }}</template></template>
+    <HighlightText :text="text" :keyword="keyword" />
 </template>

@@ -40,6 +40,18 @@ export function highlightSegments(text, keyword) {
     const marked = new Array(chars.length).fill(false)
     const mark = (from, to) => { for (let i = from; i < to; i++) marked[owner[i]] = true }
 
+    // Gõ nhiều từ liền nhau (vd. "Note 14 5G"): ưu tiên tô nguyên cụm đúng thứ tự; chỉ khi không có cụm mới tô từng từ.
+    const ordered = normalizeText(keyword).split(/[^a-z0-9]+/).filter(Boolean)
+    if (ordered.length > 1) {
+        const phrase = new RegExp(ordered.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^a-z0-9]+'), 'g')
+        let any = false
+        for (const match of flat.matchAll(phrase)) {
+            any = true
+            mark(match.index, match.index + match[0].length)
+        }
+        if (any) return buildSegments(chars, marked)
+    }
+
     for (const token of tokens) {
         let found = false
         let at = flat.indexOf(token)
@@ -61,6 +73,10 @@ export function highlightSegments(text, keyword) {
         }
     }
 
+    return buildSegments(chars, marked)
+}
+
+function buildSegments(chars, marked) {
     const segments = []
     chars.forEach((ch, index) => {
         const last = segments[segments.length - 1]
@@ -68,4 +84,35 @@ export function highlightSegments(text, keyword) {
         else segments.push({ text: ch, hit: marked[index] })
     })
     return segments
+}
+
+/**
+ * Khi chỗ hiển thị hẹp: chỉ giữ đoạn chứa phần khớp cùng ít chữ xung quanh, cắt ở ranh giới từ và thêm "…".
+ * Ví dụ "Điện thoại redmi Note 14 5G có NFC có sạc không dây" tìm "Note 14 5G" -> "…thoại redmi Note 14 5G có NFC…".
+ */
+export function excerptSegments(segments, { before = 12, after = 8, maxSpan = 80 } = {}) {
+    const chars = []
+    segments.forEach(segment => Array.from(segment.text).forEach(ch => chars.push({ ch, hit: segment.hit })))
+    const first = chars.findIndex(item => item.hit)
+    if (first === -1) return segments
+
+    let last = first
+    chars.forEach((item, index) => { if (item.hit && index < first + maxSpan) last = index })
+
+    let start = Math.max(0, first - before)
+    let end = Math.min(chars.length, last + 1 + after)
+    while (start > 0 && start < first && !/\s/.test(chars[start - 1].ch)) start++
+    while (end < chars.length && end > last + 1 && !/\s/.test(chars[end].ch)) end--
+    while (end > last + 1 && /\s/.test(chars[end - 1].ch)) end--
+
+    const out = []
+    const push = (text, hit) => {
+        const tail = out[out.length - 1]
+        if (tail && tail.hit === hit) tail.text += text
+        else out.push({ text, hit })
+    }
+    if (start > 0) push('…', false)
+    chars.slice(start, end).forEach(item => push(item.ch, item.hit))
+    if (end < chars.length) push('…', false)
+    return out
 }

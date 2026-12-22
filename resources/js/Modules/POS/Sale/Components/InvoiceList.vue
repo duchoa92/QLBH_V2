@@ -14,6 +14,7 @@ import FloatingInput from '@/Components/UI/FloatingInput.vue'
 import FloatingSelect from '@/Components/UI/FloatingSelect.vue'
 import PrintPreviewModal from '@/Components/PrintPreviewModal.vue'
 import { useSaleHistory } from '../Composables/useSaleHistory'
+import HighlightText from '@/Components/UI/HighlightText.vue'
 
 const {
     invoices,
@@ -231,11 +232,11 @@ const refreshInvoices = () => {
                 >
                     <td class="px-2 py-1 text-blue-700 font-bold">
                         <div class="group inline-flex max-w-full min-w-0 items-center gap-1">
-                            <span class="block min-w-0 truncate" :title="`#${invoice.code}`">#{{ invoice.code }}</span>
+                            <span class="block min-w-0 truncate" :title="`#${invoice.code}`"><HighlightText :text="`#${invoice.code}`" :keyword="filters.search" /></span>
                             <button type="button" class="shrink-0 rounded p-1 text-slate-400 opacity-100 hover:bg-blue-100 hover:text-blue-700 sm:opacity-0 sm:group-hover:opacity-100" title="Sao chép mã hóa đơn" aria-label="Sao chép mã hóa đơn" @click.stop="copyCode(invoice.code)"><Copy class="h-3.5 w-3.5" /></button>
                         </div>
                     </td>
-                    <td class="px-2 py-1 text-center"><span class="block truncate" :title="invoice.customer?.full_name ?? 'Khách lẻ'">{{ invoice.customer?.full_name ?? 'Khách lẻ' }}</span></td>
+                    <td class="px-2 py-1 text-center"><span class="block truncate" :title="invoice.customer?.full_name ?? 'Khách lẻ'"><HighlightText :text="invoice.customer?.full_name ?? 'Khách lẻ'" :keyword="filters.search" /></span></td>
                     <td class="px-2 py-1 text-center">
                         <span
                             v-if="invoice.status === 'cancelled'"

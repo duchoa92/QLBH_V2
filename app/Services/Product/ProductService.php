@@ -674,9 +674,10 @@ class ProductService extends BaseService
     }
 
     /** Gợi ý SKU hiển thị trên form; số thật được cấp lại ngay lúc lưu để tránh trùng khi nhiều người tạo cùng lúc. */
-    public function previewNextSku(?int $categoryId, ?int $brandId): string
+    public function previewNextSku(?int $categoryId, ?int $brandId, bool $force = false): string
     {
-        if (! $categoryId && ! $brandId) {
+        // $force: người dùng bấm nút "Tạo tự động" ở ô SKU, kể cả khi chưa chọn danh mục / thương hiệu (tiền tố mặc định SP).
+        if (! $force && ! $categoryId && ! $brandId) {
             return '';
         }
 

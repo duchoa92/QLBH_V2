@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import HighlightText from '@/Components/UI/HighlightText.vue'
 import { Building2, ChevronRight, Package, PackageCheck, ReceiptText, Smartphone, UserRound, Users, Wrench } from 'lucide-vue-next'
 
 // Một dòng gợi ý / kết quả trong trang Tra cứu: thiết bị (imei), phiếu sửa (repair),
@@ -7,6 +8,7 @@ import { Building2, ChevronRight, Package, PackageCheck, ReceiptText, Smartphone
 const props = defineProps({
     item: { type: Object, required: true },
     active: { type: Boolean, default: false },
+    keyword: { type: String, default: '' },
 })
 defineEmits(['select'])
 
@@ -88,8 +90,8 @@ const statusBadge = computed(() => {
 <template>
     <div v-if="isLine" class="flex items-start gap-3 px-3.5 py-2.5">
         <span class="min-w-0 flex-1">
-            <span class="block truncate text-sm font-semibold text-slate-800">{{ title }}</span>
-            <span v-if="detailLine" class="mt-0.5 block truncate text-xs text-slate-500">{{ detailLine }}</span>
+            <span class="block truncate text-sm font-semibold text-slate-800"><HighlightText :text="title" :keyword="keyword" /></span>
+            <span v-if="detailLine" class="mt-0.5 block truncate text-xs text-slate-500"><HighlightText :text="detailLine" :keyword="keyword" /></span>
         </span>
     </div>
 
@@ -106,17 +108,17 @@ const statusBadge = computed(() => {
         </span>
         <span class="min-w-0 flex-1">
             <span class="flex flex-wrap items-baseline gap-x-2">
-                <span class="truncate text-sm font-bold text-slate-900">{{ title }}</span>
+                <span class="truncate text-sm font-bold text-slate-900"><HighlightText :text="title" :keyword="keyword" /></span>
                 <span v-if="item.variant" class="text-xs font-medium text-slate-500">{{ item.variant }}</span>
             </span>
             <span v-if="parts.length" class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500">
                 <template v-for="(part, index) in parts" :key="index">
                     <span v-if="index" class="text-slate-300">·</span>
-                    <span :class="part.money ? 'font-semibold tabular-nums text-slate-800' : ''">{{ part.text }}</span>
+                    <span :class="part.money ? 'font-semibold tabular-nums text-slate-800' : ''"><HighlightText v-if="!part.money" :text="part.text" :keyword="keyword" /><template v-else>{{ part.text }}</template></span>
                 </template>
             </span>
-            <span v-else-if="detailLine" class="mt-0.5 block truncate font-mono text-xs text-slate-600">{{ detailLine }}</span>
-            <span v-if="customerLine" class="mt-0.5 block truncate text-xs text-slate-500">{{ customerLine }}</span>
+            <span v-else-if="detailLine" class="mt-0.5 block truncate font-mono text-xs text-slate-600"><HighlightText :text="detailLine" :keyword="keyword" /></span>
+            <span v-if="customerLine" class="mt-0.5 block truncate text-xs text-slate-500"><HighlightText :text="customerLine" :keyword="keyword" /></span>
         </span>
         <span class="flex shrink-0 flex-col items-end gap-1">
             <span v-if="item.match" class="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">{{ item.match }}</span>

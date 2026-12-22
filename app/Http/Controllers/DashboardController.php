@@ -40,8 +40,8 @@ class DashboardController extends Controller
 
     public function index(Request $request): Response
     {
-        // Lợi nhuận chỉ tính và gửi về trình duyệt cho tài khoản được cấp quyền dashboard.profit.
-        $canViewProfit = (bool) $request->user()?->can('dashboard.profit');
+        // Trang chủ (Dashboard) KHÔNG hiển thị lợi nhuận cho bất kỳ tài khoản nào: máy chủ không tính và không gửi số này.
+        // Lợi nhuận chỉ xem ở trang Báo cáo (theo quyền dashboard.profit).
 
         $todayStart = now()->startOfDay();
         $todayEnd = now()->endOfDay();
@@ -55,8 +55,6 @@ class DashboardController extends Controller
         $revenueChangePercent = $yesterdayRevenue > 0
             ? round((($todayRevenue - $yesterdayRevenue) / $yesterdayRevenue) * 100, 1)
             : ($todayRevenue > 0 ? 100.0 : 0.0);
-
-        $todayProfit = $canViewProfit ? $this->profitBetween($todayStart, $todayEnd) : null;
 
         /*
         |--------------------------------------------------------------------------
@@ -110,8 +108,6 @@ class DashboardController extends Controller
             'stats' => [
                 'todayRevenue' => $todayRevenue,
                 'revenueChangePercent' => $revenueChangePercent,
-                'todayProfit' => $todayProfit,
-                'canViewProfit' => $canViewProfit,
                 'cashAmount' => $cashAmount,
                 'bankAmount' => $bankAmount,
                 'totalDebt' => $totalDebt,
@@ -133,8 +129,8 @@ class DashboardController extends Controller
             'recentOrders' => $this->recentOrders(),
 
             'revenueChart' => [
-                'week' => $this->dailyChart(now()->subDays(6)->startOfDay(), $todayEnd, $canViewProfit),
-                'month' => $this->dailyChart(now()->startOfMonth(), $todayEnd, $canViewProfit),
+                'week' => $this->dailyChart(now()->subDays(6)->startOfDay(), $todayEnd),
+                'month' => $this->dailyChart(now()->startOfMonth(), $todayEnd),
             ],
 
             'revenueBreakdown' => $this->revenueBreakdown(
@@ -168,7 +164,7 @@ class DashboardController extends Controller
             $from = $to->copy()->subDays(365)->startOfDay();
         }
 
-        return response()->json($this->dailyChart($from, $to, (bool) $request->user()?->can('dashboard.profit')));
+        return response()->json($this->dailyChart($from, $to));
     }
 
     /**
@@ -192,53 +188,6 @@ class DashboardController extends Controller
 
         // Trả / đổi hàng khách: trừ (hoặc cộng) vào doanh thu của ngày trả.
         return $posRevenue + $repairRevenue + \App\Support\TradeReturnReport::totals($from, $to)['revenue'];
-    }
-
-    /**
-     * Lợi nhuận gộp: doanh thu trừ giá vốn hàng bán và linh kiện sửa chữa.
-     */
-    private function profitBetween(Carbon $from, Carbon $to): float
-    {
-        $posRow = SaleItem::query()
-            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
-            ->join('products', 'products.id', '=', 'sale_items.product_id')
-            ->where('sales.status', '!=', 'cancelled')
-            ->whereBetween('sales.created_at', [$from, $to])
-            ->selectRaw('
-                COALESCE(SUM((sale_items.subtotal - COALESCE(COALESCE(sales.invoice_discount, 0) * sale_items.subtotal / NULLIF(sales.subtotal - sales.discount, 0), 0))), 0) as revenue,
-                COALESCE(SUM((CASE WHEN sale_items.unit_cost IS NOT NULL THEN sale_items.unit_cost * sale_items.quantity ELSE COALESCE(sale_items.base_quantity, sale_items.quantity) * products.cost_price END)), 0) as cost
-            ')
-            ->first();
-
-        $giftCost = SaleItemGift::query()
-            ->join('sale_items', 'sale_items.id', '=', 'sale_item_gifts.sale_item_id')
-            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
-            ->join('products', 'products.id', '=', 'sale_item_gifts.product_id')
-            ->where('sales.status', '!=', 'cancelled')
-            ->whereBetween('sales.created_at', [$from, $to])
-            ->selectRaw('COALESCE(SUM((CASE WHEN sale_item_gifts.unit_cost IS NOT NULL THEN sale_item_gifts.unit_cost * sale_item_gifts.quantity ELSE COALESCE(sale_item_gifts.base_quantity, sale_item_gifts.quantity) * products.cost_price END)), 0) as cost')
-            ->value('cost');
-
-        $posProfit = (float) $posRow->revenue - (float) $posRow->cost - (float) $giftCost;
-
-        $repairRevenue = (float) Repair::query()
-            ->whereIn('status', self::REPAIR_REVENUE_STATUSES)
-            ->whereRaw(
-                'COALESCE(returned_at, completed_at, updated_at) BETWEEN ? AND ?',
-                [$from, $to]
-            )
-            ->selectRaw('COALESCE(SUM(COALESCE(final_cost, estimated_cost, 0)), 0) as total')
-            ->value('total');
-
-        $repairCost = (float) \Illuminate\Support\Facades\DB::table('repair_parts')
-            ->join('repairs', 'repairs.id', '=', 'repair_parts.repair_id')
-            ->whereIn('repairs.status', self::REPAIR_REVENUE_STATUSES)
-            ->whereRaw('COALESCE(repairs.returned_at, repairs.completed_at, repairs.updated_at) BETWEEN ? AND ?', [$from, $to])
-            ->sum(\Illuminate\Support\Facades\DB::raw('repair_parts.cost_price * repair_parts.quantity'));
-
-        $trade = \App\Support\TradeReturnReport::totals($from, $to);
-
-        return $posProfit + $repairRevenue - $repairCost + $trade['revenue'] - $trade['cost'];
     }
 
     /**

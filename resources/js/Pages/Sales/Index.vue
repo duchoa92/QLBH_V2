@@ -36,6 +36,7 @@ import api from '@/Services/api'
 import CancelOrderModal from '@/Components/CancelOrderModal.vue'
 import { loadSaleForCancel, saleCancelItems, saleCancelRequest } from '@/utils/cancelOrder'
 import { DEFAULT_CANCEL_REASONS, openReceiptInTab, printReceiptFrame as printReceiptInFrame } from '@/utils/receiptPrint'
+import HighlightText from '@/Components/UI/HighlightText.vue'
 
 defineOptions({
     layout: AdminLayout
@@ -437,24 +438,6 @@ const saleSearchMatches = (sale) => {
         return true
     }).slice(0, 3)
 }
-const highlightedSearchSegments = (value) => {
-    const searchable = searchableText(value)
-    const keyword = normalizeSearchText(search.value.trim())
-    if (!keyword) return [{ text: searchable.text, match: false }]
-
-    const normalizedStart = searchable.normalized.indexOf(keyword)
-    if (normalizedStart < 0) return [{ text: searchable.text, match: false }]
-
-    const start = searchable.sourceIndexes[normalizedStart]
-    const endIndex = normalizedStart + keyword.length - 1
-    const end = (searchable.sourceIndexes[endIndex] ?? start) + 1
-
-    return [
-        { text: searchable.text.slice(0, start), match: false },
-        { text: searchable.text.slice(start, end), match: true },
-        { text: searchable.text.slice(end), match: false },
-    ].filter(segment => segment.text)
-}
 </script>
 
 <template>
@@ -568,16 +551,7 @@ const highlightedSearchSegments = (value) => {
                                     class="cursor-pointer text-xs font-bold text-emerald-700 hover:text-emerald-900 hover:underline"
                                     title="Bấm vào dòng để xem hóa đơn"
                                 >
-                                    <template
-                                        v-for="(segment, segmentIndex) in highlightedSearchSegments(`#${sale.code || ''}`)"
-                                        :key="segmentIndex"
-                                    >
-                                        <mark
-                                            v-if="segment.match"
-                                            class="search-mark"
-                                        >{{ segment.text }}</mark>
-                                        <span v-else>{{ segment.text }}</span>
-                                    </template>
+                                    <HighlightText :text="`#${sale.code || ''}`" :keyword="search" />
                                 </button>
                                 <div
                                     v-if="hasActiveSearch && saleSearchMatches(sale).length"
@@ -590,16 +564,7 @@ const highlightedSearchSegments = (value) => {
                                         :title="`${match.label}: ${match.text}`"
                                     >
                                         <span>{{ match.label }}: </span>
-                                        <template
-                                            v-for="(segment, segmentIndex) in highlightedSearchSegments(match.text)"
-                                            :key="segmentIndex"
-                                        >
-                                            <mark
-                                                v-if="segment.match"
-                                                class="search-mark"
-                                            >{{ segment.text }}</mark>
-                                            <span v-else>{{ segment.text }}</span>
-                                        </template>
+                                        <HighlightText :text="match.text" :keyword="search" />
                                     </div>
                                 </div>
                             </td>
@@ -611,23 +576,11 @@ const highlightedSearchSegments = (value) => {
                                     title="Bấm để lọc theo khách hàng này"
                                     @click.stop="filterByCustomer(getCustomerName(sale))"
                                 >
-                                    <template
-                                        v-for="(segment, segmentIndex) in highlightedSearchSegments(getCustomerName(sale))"
-                                        :key="segmentIndex"
-                                    >
-                                        <mark
-                                            v-if="segment.match"
-                                            class="search-mark"
-                                        >{{ segment.text }}</mark>
-                                        <span v-else>{{ segment.text }}</span>
-                                    </template>
+                                    <HighlightText :text="getCustomerName(sale)" :keyword="search" />
                                 </span>
                                 <div class="mt-0.5 flex items-center gap-1 text-[10px] font-medium text-slate-400">
                                     <Phone class="h-3 w-3" />
-                                    <template v-for="(segment, segmentIndex) in highlightedSearchSegments(getCustomerPhone(sale))" :key="segmentIndex">
-                                        <mark v-if="segment.match" class="search-mark">{{ segment.text }}</mark>
-                                        <span v-else>{{ segment.text }}</span>
-                                    </template>
+                                    <HighlightText :text="getCustomerPhone(sale)" :keyword="search" />
                                 </div>
                             </td>
 
@@ -638,16 +591,7 @@ const highlightedSearchSegments = (value) => {
                                     title="Bấm để lọc theo thu ngân này"
                                     @click.stop="filterByCashier(sale.user?.name)"
                                 >
-                                    <template
-                                        v-for="(segment, segmentIndex) in highlightedSearchSegments(sale.user?.name || '-')"
-                                        :key="segmentIndex"
-                                    >
-                                        <mark
-                                            v-if="segment.match"
-                                            class="search-mark"
-                                        >{{ segment.text }}</mark>
-                                        <span v-else>{{ segment.text }}</span>
-                                    </template>
+                                    <HighlightText :text="sale.user?.name || '-'" :keyword="search" />
                                 </span>
                             </td>
 
@@ -745,10 +689,7 @@ const highlightedSearchSegments = (value) => {
                     <article v-for="sale in sortedSalesData" :key="`mobile-${sale.id}`" class="cursor-pointer space-y-2.5 rounded-xl border border-slate-200 border-l-4 bg-white p-3.5 shadow-sm transition active:bg-slate-50" :class="sale.status === 'cancelled' ? 'border-l-rose-400' : saleHasDebt(sale) ? 'border-l-amber-400' : 'border-l-emerald-500'" @click="openSaleDetail(sale)">
                         <div class="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2">
                             <div class="text-sm font-bold text-slate-900">
-                                <template v-for="(segment, segmentIndex) in highlightedSearchSegments(`#${sale.code || ''}`)" :key="segmentIndex">
-                                    <mark v-if="segment.match" class="search-mark">{{ segment.text }}</mark>
-                                    <span v-else>{{ segment.text }}</span>
-                                </template>
+                                <HighlightText :text="`#${sale.code || ''}`" :keyword="search" />
                             </div>
                             <span v-if="sale.status === 'cancelled'" class="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[10px] font-bold text-rose-600"><XCircle class="h-3 w-3" /> Đã hủy</span>
                             <span v-else-if="saleHasDebt(sale)" class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700"><Clock class="h-3 w-3" /> Còn nợ</span>
@@ -758,10 +699,7 @@ const highlightedSearchSegments = (value) => {
                         <div class="flex items-start justify-between gap-3">
                             <div class="min-w-0">
                                 <div class="truncate text-sm font-bold text-slate-800">
-                                    <template v-for="(segment, segmentIndex) in highlightedSearchSegments(getCustomerName(sale))" :key="segmentIndex">
-                                        <mark v-if="segment.match" class="search-mark">{{ segment.text }}</mark>
-                                        <span v-else>{{ segment.text }}</span>
-                                    </template>
+                                    <HighlightText :text="getCustomerName(sale)" :keyword="search" />
                                 </div>
                                 <div class="mt-0.5 flex items-center gap-1 text-[11px] text-slate-400"><Phone class="h-3 w-3" /> {{ getCustomerPhone(sale) }}</div>
                             </div>
@@ -774,10 +712,7 @@ const highlightedSearchSegments = (value) => {
                         <div v-if="hasActiveSearch && saleSearchMatches(sale).length" class="space-y-0.5 text-[10px] font-medium text-slate-500">
                             <div v-for="match in saleSearchMatches(sale)" :key="`mobile-${match.label}-${match.text}`" class="truncate">
                                 {{ match.label }}:
-                                <template v-for="(segment, segmentIndex) in highlightedSearchSegments(match.text)" :key="segmentIndex">
-                                    <mark v-if="segment.match" class="search-mark">{{ segment.text }}</mark>
-                                    <span v-else>{{ segment.text }}</span>
-                                </template>
+                                <HighlightText :text="match.text" :keyword="search" />
                             </div>
                         </div>
 

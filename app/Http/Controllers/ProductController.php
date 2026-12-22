@@ -105,8 +105,9 @@ class ProductController extends Controller
     public function previewSku(Request $request)
     {
         $sku = $this->service->previewNextSku(
-            $request->category_id,
-            $request->brand_id
+            $request->category_id ? (int) $request->category_id : null,
+            $request->brand_id ? (int) $request->brand_id : null,
+            $request->boolean('force')
         );
 
         return response()->json([
