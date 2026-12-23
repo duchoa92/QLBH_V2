@@ -62,6 +62,8 @@ class PosController extends Controller
             'items.*.warranty_unit' => ['nullable', 'in:day,week,month,year'],
             'items.*.warranty_note' => ['nullable', 'string', 'max:1000'],
             'items.*.device_screen_password' => ['nullable', 'string', 'max:255'],
+            'items.*.device_screen_lock_type' => ['nullable', 'in:pin,password,pattern'],
+            'items.*.device_screen_pattern' => ['nullable', 'string', 'max:255'],
             'items.*.device_account_email' => ['nullable', 'string', 'max:255'],
             'items.*.device_account_password' => ['nullable', 'string', 'max:255'],
             'items.*.note' => ['nullable', 'string', 'max:1000'],
@@ -271,6 +273,8 @@ class PosController extends Controller
             'items.*.warranty_note' => 'nullable|string|max:1000',
 
             'items.*.device_screen_password' => 'nullable|string|max:255',
+            'items.*.device_screen_lock_type' => 'nullable|in:pin,password,pattern',
+            'items.*.device_screen_pattern' => 'nullable|string|max:255',
 
             'items.*.device_account_email' => 'nullable|string|max:255',
 

@@ -1,6 +1,7 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import axios from 'axios'
+import PatternLock from '@/Components/PatternLock.vue'
 import { KeyRound, Eye, EyeOff, Loader2, X, Copy } from 'lucide-vue-next'
 
 const props = defineProps({
@@ -42,11 +43,12 @@ function copy(value) {
     try { navigator.clipboard?.writeText(value || '') } catch (e) { /* bỏ qua */ }
 }
 
-const rows = [
-    { key: 'screen_password', label: 'Mật khẩu máy' },
+const lockLabels = { password: 'Mật khẩu máy', pin: 'Mã PIN máy' }
+const rows = computed(() => [
+    ...(data.value?.screen_lock_type === 'pattern' ? [] : [{ key: 'screen_password', label: lockLabels[data.value?.screen_lock_type] || 'Mật khẩu máy' }]),
     { key: 'account_email', label: 'TK đăng nhập', plain: true },
     { key: 'account_password', label: 'Mật khẩu tài khoản' },
-]
+])
 </script>
 
 <template>
@@ -74,6 +76,15 @@ const rows = [
                         </span>
                         <button v-if="data[row.key]" type="button" class="text-slate-400 hover:text-slate-700" aria-label="Sao chép" @click="copy(data[row.key])"><Copy :size="12" /></button>
                     </span>
+                </div>
+                <div v-if="data.screen_lock_type === 'pattern'" class="flex flex-col items-center border-t border-slate-100 pt-2">
+                    <span class="mb-1 text-slate-500">Mẫu hình mở khóa</span>
+                    <template v-if="data.screen_pattern">
+                        <div v-if="reveal" class="inline-flex rounded-xl border border-slate-200 bg-slate-50/70 p-2"><PatternLock :model-value="data.screen_pattern" readonly /></div>
+                        <span v-else class="font-mono font-semibold text-slate-800">•••••• (bấm "Hiện giá trị")</span>
+                        <span v-if="reveal" class="mt-1 font-mono text-[11px] text-slate-500">{{ data.screen_pattern }}</span>
+                    </template>
+                    <span v-else>—</span>
                 </div>
             </template>
         </div>

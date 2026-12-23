@@ -227,6 +227,8 @@ class SaleController extends Controller
             'items.*.warranty_days' => ['nullable', 'integer', 'min:0', 'max:3650'],
             'items.*.warranty_note' => ['nullable', 'string', 'max:1000'],
             'items.*.device_screen_password' => ['nullable', 'string', 'max:255'],
+            'items.*.device_screen_lock_type' => ['nullable', 'in:pin,password,pattern'],
+            'items.*.device_screen_pattern' => ['nullable', 'string', 'max:255'],
             'items.*.device_account_email' => ['nullable', 'string', 'max:255'],
             'items.*.device_account_password' => ['nullable', 'string', 'max:255'],
             'items.*.note' => ['nullable', 'string', 'max:1000'],
@@ -405,7 +407,7 @@ class SaleController extends Controller
                 $warrantyDays = max(0, min(3650, (int) ($row['warranty_days'] ?? ($product->warranty_days ?? 0))));
                 $warranty_note = filled($row['warranty_note'] ?? null) ? trim($row['warranty_note']) : null;
                 // Thông tin đăng nhập máy: có gửi khóa thì ghi đè (rỗng = xóa); không gửi thì giữ nguyên giá trị đã lưu ở lần bán.
-                $credentialKeys = ['device_screen_password', 'device_account_email', 'device_account_password'];
+                $credentialKeys = ['device_screen_password', 'device_account_email', 'device_account_password', 'device_screen_lock_type', 'device_screen_pattern'];
                 $credentials = [];
                 foreach ($credentialKeys as $credentialKey) {
                     if (array_key_exists($credentialKey, $row)) {
@@ -495,6 +497,8 @@ class SaleController extends Controller
                     'device_screen_password' => $previous?->device_screen_password,
                     'device_account_email' => $previous?->device_account_email,
                     'device_account_password' => $previous?->device_account_password,
+                    'device_screen_lock_type' => $previous?->device_screen_lock_type,
+                    'device_screen_pattern' => $previous?->device_screen_pattern,
                 ];
                 $saleItem = $sale->items()->create([
                     ...$credentialValues,

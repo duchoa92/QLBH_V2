@@ -24,11 +24,13 @@ class DeviceCredentialAccess
         return false;
     }
 
-    /** @return array{screen_password: ?string, account_email: ?string, account_password: ?string} */
+    /** @return array{screen_lock_type: ?string, screen_pattern: ?string, screen_password: ?string, account_email: ?string, account_password: ?string} */
     public static function payload(SaleItem $item): array
     {
         return [
+            'screen_lock_type' => $item->device_screen_lock_type ?: ($item->device_screen_pattern ? 'pattern' : ($item->device_screen_password ? 'password' : null)),
             'screen_password' => $item->device_screen_password,
+            'screen_pattern' => $item->device_screen_pattern,
             'account_email' => $item->device_account_email,
             'account_password' => $item->device_account_password,
         ];

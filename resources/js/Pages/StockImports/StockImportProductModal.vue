@@ -634,7 +634,21 @@ const canLoose = computed(() => {
     return Boolean(item && item.has_unit_conversion && Number(item.conversion_factor || 1) > 1
         && !item.manage_stock_by_serial && (item.type === 'simple' || item.type === 'variant'))
 })
-const looseOn = computed(() => canLoose.value && Boolean(entryModal.value.loose))
+const looseOn = computed(() => {
+    if (!canLoose.value) return false
+    const item = entryModal.value.item
+    return item.type === 'simple' ? Boolean(item.is_loose) : Boolean(entryModal.value.loose)
+})
+// Mỗi lần chỉ nhập theo một đơn vị (thùng/hộp HOẶC lẻ) để không nhầm; đổi đơn vị thì số lượng của đơn vị kia không tính.
+const setLooseMode = (value) => {
+    const modal = entryModal.value
+    if (modal.item?.type === 'simple') {
+        modal.item.is_loose = value
+        if (value && !Number(modal.item.loose_quantity || 0)) modal.item.loose_quantity = 1
+    } else {
+        modal.loose = value
+    }
+}
 
 const resetEntryInputs = (keepPrices = false, keepVariant = false) => {
     const modal = entryModal.value
@@ -1078,14 +1092,14 @@ onBeforeUnmount(() => {
                     <!-- NÚT CHUYỂN: NHẬP THEO THÙNG/HỘP hoặc NHẬP LẺ (đơn vị cơ sở) -->
                     <div v-if="canLoose" class="min-w-0 !flex-[1_1_100%]">
                         <div class="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold" role="group" aria-label="Chọn đơn vị nhập">
-                            <button type="button" class="rounded-lg px-3 py-1.5 transition" :class="!looseOn ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'" @click="entryModal.loose = false">
+                            <button type="button" class="rounded-lg px-3 py-1.5 transition" :class="!looseOn ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'" @click="setLooseMode(false)">
                                 Nhập {{ entryModal.item.unit_name || 'thùng/hộp' }}
                             </button>
-                            <button type="button" class="rounded-lg px-3 py-1.5 transition" :class="looseOn ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'" @click="entryModal.loose = true">
+                            <button type="button" class="rounded-lg px-3 py-1.5 transition" :class="looseOn ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'" @click="setLooseMode(true)">
                                 Nhập lẻ ({{ entryModal.item.base_unit_name || 'cái' }})
                             </button>
                         </div>
-                        <span class="ml-2 text-[11px] text-slate-500">1 {{ entryModal.item.unit_name || 'thùng/hộp' }} = {{ entryModal.item.conversion_factor }} {{ entryModal.item.base_unit_name || 'cái' }}<template v-if="looseOn"> · giá nhập mỗi {{ entryModal.item.base_unit_name || 'cái' }} tự tính theo giá {{ entryModal.item.unit_name || 'thùng/hộp' }}</template></span>
+                        <span class="ml-2 text-[11px] text-slate-500">1 {{ entryModal.item.unit_name || 'thùng/hộp' }} = {{ entryModal.item.conversion_factor }} {{ entryModal.item.base_unit_name || 'cái' }}<template v-if="looseOn"> · chỉ tính số lẻ, không tính số {{ entryModal.item.unit_name || 'thùng/hộp' }} · giá nhập mỗi {{ entryModal.item.base_unit_name || 'cái' }} tự tính theo giá {{ entryModal.item.unit_name || 'thùng/hộp' }}</template></span>
                     </div>
 
                     <!-- INPUT: SẢN PHẨM THƯỜNG -->
@@ -1093,7 +1107,7 @@ onBeforeUnmount(() => {
                         <FloatingInput
                             v-model.number="entryModal.item.quantity"
                             type="number"
-                            :min="Number(entryModal.item.loose_quantity || 0) > 0 ? 0 : 1"
+                             min="1"
                             :label="canLoose ? `Số lượng nhập (${entryModal.item.unit_name || 'thùng/hộp'})` : 'Số lượng nhập'"
                         />
                     </div>
@@ -1101,7 +1115,7 @@ onBeforeUnmount(() => {
                         <FloatingInput
                             v-model.number="entryModal.item.loose_quantity"
                             type="number"
-                            min="0"
+                            min="1"
                             :label="`Số lượng lẻ (${entryModal.item.base_unit_name || 'cái'})`"
                         />
                     </div>

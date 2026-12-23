@@ -314,6 +314,10 @@ class PosCheckoutService
 
                     'device_account_password' => filled($item['device_account_password'] ?? null) ? trim($item['device_account_password']) : null,
 
+                    'device_screen_lock_type' => in_array(($item['device_screen_lock_type'] ?? null), ['pin', 'password', 'pattern'], true) ? $item['device_screen_lock_type'] : null,
+
+                    'device_screen_pattern' => filled($item['device_screen_pattern'] ?? null) ? trim($item['device_screen_pattern']) : null,
+
                     'discount_amount' =>
                         $lineDiscount,
 

@@ -1069,6 +1069,7 @@ class RepairController extends Controller
         $item = \App\Models\SaleItem::query()
             ->whereIn('product_imei_id', $imeiIds)
             ->where(fn ($q) => $q->whereNotNull('device_screen_password')
+                ->orWhereNotNull('device_screen_pattern')
                 ->orWhereNotNull('device_account_email')
                 ->orWhereNotNull('device_account_password'))
             ->whereHas('sale', fn ($q) => $q->where('status', '!=', 'cancelled'))

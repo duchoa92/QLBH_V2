@@ -559,7 +559,7 @@ const printPurchaseContract = () => {
         if (item.type === 'simple') {
             const loose = looseQty(item)
             return [
-                { name: item.name, variant: '', quantity: item.quantity, unit: itemUnit(item), price: item.cost_price },
+                ...(isLooseItem(item) ? [] : [{ name: item.name, variant: '', quantity: item.quantity, unit: itemUnit(item), price: item.cost_price }]),
                 ...(loose ? [{ name: item.name, variant: '', quantity: loose, unit: item.base_unit_name || 'Cái', price: looseUnitPrice(item, item.cost_price) }] : []),
             ]
         }
@@ -882,11 +882,8 @@ const variantLabel = (variant) => {
 
 // Nhãn số lượng: "2 Thùng + 5 Cái" khi có nhập lẻ.
 const itemQuantityLabel = (item) => {
-    const loose = looseQty(item)
-    if (!loose) return `${itemQuantity(item)} ${itemUnit(item)}`
-    const boxes = Math.max(0, Number(item.quantity || 0))
-    const base = item.base_unit_name || 'Cái'
-    return boxes > 0 ? `${boxes} ${itemUnit(item)} + ${loose} ${base}` : `${loose} ${base}`
+    if (isLooseItem(item)) return `${looseQty(item)} ${item.base_unit_name || 'Cái'} (lẻ)`
+    return `${itemQuantity(item)} ${itemUnit(item)}`
 }
 
 const itemConversionHint = (item) => {
@@ -913,7 +910,7 @@ const itemQuantity = (item) => {
     if (
         item.type === 'simple'
     ) {
-        return Math.max(0, Number(item.quantity || 0)) + looseQty(item)
+        return boxQty(item) + looseQty(item)
     }
 
     if (
@@ -1115,7 +1112,7 @@ const total = computed(() =>
                 return (
                     total +
                     Number(
-                        Math.max(0, Number(item.quantity || 0) - Number(item.gift_quantity || 0))
+                        Math.max(0, boxQty(item) - (isLooseItem(item) ? 0 : Number(item.gift_quantity || 0)))
                     ) *
                     Number(
                         importPrice(item, item.cost_price)
@@ -1167,7 +1164,7 @@ const vatRate = computed(() => Math.min(100, Math.max(0, Number(page.props.setti
 
 const itemVatBase = (item) => {
     if (item.type === 'simple') {
-        return Math.max(0, Number(item.quantity || 0)) * importPrice(item, item.sell_price)
+        return boxQty(item) * importPrice(item, item.sell_price)
             + looseQty(item) * looseUnitPrice(item, item.sell_price)
     }
 
@@ -1207,9 +1204,10 @@ const withGiftLine = (line, giftQuantity) => {
 }
 
 // Nhập lẻ: số lượng đơn vị cơ sở (cái) nhập thêm cùng với số thùng/hộp. Chỉ áp dụng cho sản phẩm thường có quy đổi.
-const looseQty = (item) => (item.type === 'simple' && item.has_unit_conversion && Number(item.conversion_factor || 1) > 1)
-    ? Math.max(0, Math.round(Number(item.loose_quantity || 0)))
-    : 0
+// Mỗi sản phẩm thường chỉ nhập theo MỘT đơn vị: thùng/hộp (quantity) hoặc lẻ (loose_quantity) tùy item.is_loose.
+const isLooseItem = (item) => Boolean(item.type === 'simple' && item.is_loose && item.has_unit_conversion && Number(item.conversion_factor || 1) > 1)
+const looseQty = (item) => isLooseItem(item) ? Math.max(0, Math.round(Number(item.loose_quantity || 0))) : 0
+const boxQty = (item) => isLooseItem(item) ? 0 : Math.max(0, Number(item.quantity || 0))
 // Giá theo dòng: dòng biến thể nhập lẻ tính theo đơn vị cơ sở.
 const rowPrice = (item, row, value) => row?.is_loose ? looseUnitPrice(item, value) : importPrice(item, value)
 const looseUnitPrice = (item, value) => Math.round(importPrice(item, value) / Math.max(1, Number(item.conversion_factor || 1)))
@@ -1345,7 +1343,7 @@ const confirm = (payment = {}) => {
                 variant_id: null,
                 unit_id: item.unit_id ?? null,
                 unit_name: item.unit_name ?? itemUnit(item),
-                quantity: Math.max(0, Math.round(Number(item.quantity || 0))),
+                quantity: Math.max(0, Math.round(boxQty(item))),
                 cost_price: importPrice(item, item.cost_price),
                 sell_price: importPrice(item, item.sell_price),
                 has_vat: item.is_used ? false : Boolean(item.has_vat),

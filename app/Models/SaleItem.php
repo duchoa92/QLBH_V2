@@ -57,6 +57,10 @@ class SaleItem extends Model
         'device_account_email',
 
         'device_account_password',
+
+        'device_screen_lock_type',
+
+        'device_screen_pattern',
     ];
 
     /** Thông tin đăng nhập máy không bao giờ đi theo JSON/Inertia; chỉ lấy qua endpoint riêng có quyền. */
@@ -64,6 +68,7 @@ class SaleItem extends Model
         'device_screen_password',
         'device_account_email',
         'device_account_password',
+        'device_screen_pattern',
     ];
 
     protected $appends = ['has_device_credentials'];
@@ -72,11 +77,13 @@ class SaleItem extends Model
     {
         return filled($this->attributes['device_screen_password'] ?? null)
             || filled($this->attributes['device_account_email'] ?? null)
-            || filled($this->attributes['device_account_password'] ?? null);
+            || filled($this->attributes['device_account_password'] ?? null)
+            || filled($this->attributes['device_screen_pattern'] ?? null);
     }
 
     protected $casts = [
         'device_screen_password' => 'encrypted',
+        'device_screen_pattern' => 'encrypted',
         'device_account_email' => 'encrypted',
         'device_account_password' => 'encrypted',
         'quantity' => 'integer',

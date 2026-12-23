@@ -17,6 +17,8 @@ export const buildCheckoutItems = (cart, { offline = false } = {}) =>
         warranty_unit: item.customer_warranty_unit ?? null,
         warranty_note: item.customer_warranty_note ?? null,
         ...(item.device_screen_password !== undefined ? { device_screen_password: item.device_screen_password } : {}),
+        ...(item.device_screen_lock_type !== undefined ? { device_screen_lock_type: item.device_screen_lock_type || null } : {}),
+        ...(item.device_screen_pattern !== undefined ? { device_screen_pattern: item.device_screen_pattern } : {}),
         ...(item.device_account_email !== undefined ? { device_account_email: item.device_account_email } : {}),
         ...(item.device_account_password !== undefined ? { device_account_password: item.device_account_password } : {}),
         note: item.note,

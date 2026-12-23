@@ -370,13 +370,21 @@ watch(() => form.imei, (value) => {
         }
     }, 500);
 });
-const applySaleCredentialHint = () => {
+const applySaleCredentialHint = async () => {
     const hint = saleCredentialHint.value;
     if (!hint) return;
-    if (hint.screen_password) {
-        lockType.value = 'password';
-        form.screen_lock_type = 'password';
+    applyingHistoryDevice.value = true;
+    if (hint.screen_lock_type === 'pattern' && hint.screen_pattern) {
+        lockType.value = 'pattern';
+        form.screen_lock_type = 'pattern';
+        form.screen_pattern = hint.screen_pattern;
+        form.screen_password = '';
+    } else if (hint.screen_password) {
+        const type = hint.screen_lock_type === 'pin' ? 'pin' : 'password';
+        lockType.value = type;
+        form.screen_lock_type = type;
         form.screen_password = hint.screen_password;
+        form.screen_pattern = '';
     }
     if (hint.account_email || hint.account_password) {
         // Phải chọn loại tài khoản thì ô email/mật khẩu mới hiện; không biết loại thì để "Khác".
@@ -386,6 +394,8 @@ const applySaleCredentialHint = () => {
     }
     securityExpanded.value = true;
     saleCredentialHint.value = null;
+    await nextTick();
+    applyingHistoryDevice.value = false;
 };
 let credentialRequest = 0;
 const applyDeviceSelection = async (device) => {

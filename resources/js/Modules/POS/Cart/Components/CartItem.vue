@@ -3,6 +3,7 @@ import UnitInput from '@/Components/UI/UnitInput.vue'
 import { WARRANTY_UNIT_OPTIONS, DEFAULT_WARRANTY_UNIT, splitWarrantyDays, warrantyUnitDays, warrantyMaxValue } from '@/utils/warranty'
 import { computed, ref } from 'vue'
 import { BadgeCheck, Gift, KeyRound, MessageSquareText, X } from 'lucide-vue-next'
+import PatternLock from '@/Components/PatternLock.vue'
 import CartItemHeader from './CartItemHeader.vue'
 import CartItemQuantity from './CartItemQuantity.vue'
 import CartItemGiftList from './CartItemGiftList.vue'
@@ -41,6 +42,8 @@ const openEditor = type => {
     if (type === 'promotion') nextDraft.showPromotion = true
     if (type === 'security') {
         nextDraft.device_screen_password = props.item.device_screen_password || ''
+        nextDraft.device_screen_pattern = props.item.device_screen_pattern || ''
+        nextDraft.device_screen_lock_type = props.item.device_screen_lock_type || (props.item.device_screen_pattern ? 'pattern' : 'password')
         nextDraft.device_account_email = props.item.device_account_email || ''
         nextDraft.device_account_password = props.item.device_account_password || ''
         nextDraft.showSecret = false
@@ -123,7 +126,20 @@ const saveEditor = () => {
     } else if (activeEditor.value === 'security') {
         // Chỉ gán trường có nhập; trường để trống mà đã có dữ liệu lưu sẵn thì giữ nguyên (không gửi khóa).
         // Bấm "Xóa thông tin" thì gán chuỗi rỗng tường minh để máy chủ xóa.
-        for (const key of ['device_screen_password', 'device_account_email', 'device_account_password']) {
+        const lockKeys = ['device_screen_lock_type', 'device_screen_password', 'device_screen_pattern']
+        const lockType = draft.value.device_screen_lock_type || 'password'
+        const lockSecret = ((lockType === 'pattern' ? draft.value.device_screen_pattern : draft.value.device_screen_password) ?? '').toString().trim()
+        if (draft.value.securityCleared) {
+            lockKeys.forEach(key => { props.item[key] = '' })
+        } else if (lockSecret !== '') {
+            // Khóa màn hình là một nhóm: chỉ gửi giá trị của kiểu đang chọn, xóa giá trị kiểu còn lại.
+            props.item.device_screen_lock_type = lockType
+            props.item.device_screen_password = lockType === 'pattern' ? '' : lockSecret
+            props.item.device_screen_pattern = lockType === 'pattern' ? lockSecret : ''
+        } else {
+            lockKeys.forEach(key => { if (props.item[key] !== undefined) delete props.item[key] })
+        }
+        for (const key of ['device_account_email', 'device_account_password']) {
             const value = (draft.value[key] ?? '').toString().trim()
             if (value !== '' || draft.value.securityCleared) props.item[key] = value
             else if (props.item[key] !== undefined) delete props.item[key]
@@ -156,6 +172,7 @@ const clearSecurity = () => {
     if (!draft.value) return
 
     draft.value.device_screen_password = ''
+    draft.value.device_screen_pattern = ''
     draft.value.device_account_email = ''
     draft.value.device_account_password = ''
     draft.value.securityCleared = true
@@ -238,9 +255,17 @@ const editorTitle = computed(() => ({
 
                     <div v-else-if="activeEditor === 'security'" class="space-y-3">
                         <p v-if="item.has_device_credentials" class="rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-800">Đã có thông tin lưu trước đó. Chỉ nhập vào ô nào muốn thay đổi; ô để trống sẽ được giữ nguyên.</p>
-                        <label class="block text-xs font-semibold text-slate-600">Mật khẩu máy (mã mở khóa)
-                            <input v-model="draft.device_screen_password" :type="draft.showSecret ? 'text' : 'password'" autocomplete="off" maxlength="255" class="mt-1 w-full rounded-xl border border-slate-300 p-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
-                        </label>
+                        <div>
+                            <div class="mb-1 text-xs font-semibold text-slate-600">Khóa màn hình máy</div>
+                            <div class="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold" role="group" aria-label="Kiểu khóa màn hình">
+                                <button v-for="opt in [{ v: 'password', l: 'Mật khẩu' }, { v: 'pin', l: 'Mã PIN' }, { v: 'pattern', l: 'Mẫu hình' }]" :key="opt.v" type="button" class="rounded-lg px-3 py-1.5 transition" :class="draft.device_screen_lock_type === opt.v ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'" @click="draft.device_screen_lock_type = opt.v">{{ opt.l }}</button>
+                            </div>
+                            <input v-if="draft.device_screen_lock_type !== 'pattern'" v-model="draft.device_screen_password" :type="draft.showSecret || draft.device_screen_lock_type === 'pin' ? 'text' : 'password'" :inputmode="draft.device_screen_lock_type === 'pin' ? 'numeric' : 'text'" :placeholder="draft.device_screen_lock_type === 'pin' ? 'Nhập mã PIN' : 'Nhập mật khẩu máy'" autocomplete="off" maxlength="255" class="mt-2 w-full rounded-xl border border-slate-300 p-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
+                            <div v-else class="mt-2 flex flex-col items-center">
+                                <div class="inline-flex justify-center rounded-xl border border-slate-200 bg-slate-50/70 p-2"><PatternLock v-model="draft.device_screen_pattern" /></div>
+                                <p class="mt-1 text-[11px] text-slate-500">Vẽ mẫu hình mở khóa của máy.</p>
+                            </div>
+                        </div>
                         <label class="block text-xs font-semibold text-slate-600">TK đăng nhập (Apple ID / Google / Mi...)
                             <input v-model="draft.device_account_email" type="text" autocomplete="off" maxlength="255" class="mt-1 w-full rounded-xl border border-slate-300 p-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
                         </label>
