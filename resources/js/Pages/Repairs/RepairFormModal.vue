@@ -350,6 +350,43 @@ watch(() => form.account_type, (value) => {
 });
 
 const applyingHistoryDevice = ref(false);
+
+// Gợi ý mật khẩu/tài khoản khách đã để lại lúc mua máy (theo IMEI/Serial) để phục vụ sửa chữa.
+const saleCredentialHint = ref(null);
+let saleCredentialTimer = null;
+let saleCredentialSeq = 0;
+watch(() => form.imei, (value) => {
+    clearTimeout(saleCredentialTimer);
+    saleCredentialHint.value = null;
+    const code = String(value || '').trim();
+    if (code.length < 5) return;
+    saleCredentialTimer = setTimeout(async () => {
+        const seq = ++saleCredentialSeq;
+        try {
+            const { data } = await axios.get(route('repairs.sale-credentials'), { params: { code } });
+            if (seq === saleCredentialSeq && data?.found) saleCredentialHint.value = data;
+        } catch (e) {
+            // Không có quyền hoặc lỗi mạng: bỏ qua gợi ý.
+        }
+    }, 500);
+});
+const applySaleCredentialHint = () => {
+    const hint = saleCredentialHint.value;
+    if (!hint) return;
+    if (hint.screen_password) {
+        lockType.value = 'password';
+        form.screen_lock_type = 'password';
+        form.screen_password = hint.screen_password;
+    }
+    if (hint.account_email || hint.account_password) {
+        // Phải chọn loại tài khoản thì ô email/mật khẩu mới hiện; không biết loại thì để "Khác".
+        if (!form.account_type) form.account_type = 'other';
+        form.account_email = hint.account_email || '';
+        form.account_password = hint.account_password || '';
+    }
+    securityExpanded.value = true;
+    saleCredentialHint.value = null;
+};
 let credentialRequest = 0;
 const applyDeviceSelection = async (device) => {
     const name = device.name || device.device_name || '';
@@ -1673,6 +1710,10 @@ const selectWorkflowStep = (status) => {
                             <span><strong class="block text-[11px] font-bold text-slate-700">Mật khẩu & tài khoản máy</strong><small class="text-[10px] text-slate-500">{{ securityExpanded ? 'Thu gọn thông tin bảo mật' : 'Mở rộng khi cần nhập hoặc xem thông tin' }}</small></span>
                             <span class="text-slate-400">{{ securityExpanded ? '−' : '+' }}</span>
                         </button>
+                    </div>
+                    <div v-if="saleCredentialHint" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
+                        <span>Gợi ý: máy này có lưu mật khẩu / tài khoản từ hóa đơn bán <strong>{{ saleCredentialHint.sale_code }}</strong>.</span>
+                        <button type="button" class="rounded-md bg-indigo-600 px-2.5 py-1 font-semibold text-white hover:bg-indigo-700" @click="applySaleCredentialHint">Dùng thông tin này</button>
                     </div>
                     <div v-if="securityExpanded" class="space-y-3">
                         <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-2.5">

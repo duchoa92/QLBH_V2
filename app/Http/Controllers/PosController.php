@@ -61,6 +61,9 @@ class PosController extends Controller
             'items.*.warranty_value' => ['nullable', 'integer', 'min:0', 'max:3650'],
             'items.*.warranty_unit' => ['nullable', 'in:day,week,month,year'],
             'items.*.warranty_note' => ['nullable', 'string', 'max:1000'],
+            'items.*.device_screen_password' => ['nullable', 'string', 'max:255'],
+            'items.*.device_account_email' => ['nullable', 'string', 'max:255'],
+            'items.*.device_account_password' => ['nullable', 'string', 'max:255'],
             'items.*.note' => ['nullable', 'string', 'max:1000'],
             'items.*.gifts' => ['nullable', 'array'],
             'items.*.gifts.*.id' => ['required', 'integer', 'exists:products,id'],
@@ -267,6 +270,12 @@ class PosController extends Controller
 
             'items.*.warranty_note' => 'nullable|string|max:1000',
 
+            'items.*.device_screen_password' => 'nullable|string|max:255',
+
+            'items.*.device_account_email' => 'nullable|string|max:255',
+
+            'items.*.device_account_password' => 'nullable|string|max:255',
+
             'items.*.gift_product_id' => 'nullable|integer',
 
             'items.*.gifts' => 'nullable|array',
@@ -360,6 +369,7 @@ class PosController extends Controller
 
                         return [
                             'id' => $item->id,
+                            'has_device_credentials' => (bool) $item->has_device_credentials,
                             'quantity' => $item->quantity,
                             'unit_name' => $item->unit_name,
                             'unit_price' => $item->unit_price,

@@ -556,7 +556,13 @@ const printPurchaseContract = () => {
         return
     }
     const rows = selectedItems.value.flatMap(item => {
-        if (item.type === 'simple') return [{ name: item.name, variant: '', quantity: item.quantity, unit: itemUnit(item), price: item.cost_price }]
+        if (item.type === 'simple') {
+            const loose = looseQty(item)
+            return [
+                { name: item.name, variant: '', quantity: item.quantity, unit: itemUnit(item), price: item.cost_price },
+                ...(loose ? [{ name: item.name, variant: '', quantity: loose, unit: item.base_unit_name || 'Cái', price: looseUnitPrice(item, item.cost_price) }] : []),
+            ]
+        }
         if (item.type === 'variant') return (item.rows || []).map(row => ({ name: item.name, variant: variantLabel(row.variant), quantity: row.quantity, unit: itemUnit(item), price: row.cost_price }))
         return (item.imeis || []).map(row => ({
             name: item.name,
@@ -874,6 +880,15 @@ const variantLabel = (variant) => {
     return attributes.join(' / ') || variant.sku || ''
 }
 
+// Nhãn số lượng: "2 Thùng + 5 Cái" khi có nhập lẻ.
+const itemQuantityLabel = (item) => {
+    const loose = looseQty(item)
+    if (!loose) return `${itemQuantity(item)} ${itemUnit(item)}`
+    const boxes = Math.max(0, Number(item.quantity || 0))
+    const base = item.base_unit_name || 'Cái'
+    return boxes > 0 ? `${boxes} ${itemUnit(item)} + ${loose} ${base}` : `${loose} ${base}`
+}
+
 const itemConversionHint = (item) => {
     const factor = Math.max(1, Number(item.conversion_factor || 1))
 
@@ -898,7 +913,7 @@ const itemQuantity = (item) => {
     if (
         item.type === 'simple'
     ) {
-        return Math.max(0, Number(item.quantity || 0))
+        return Math.max(0, Number(item.quantity || 0)) + looseQty(item)
     }
 
     if (
@@ -1104,7 +1119,8 @@ const total = computed(() =>
                     ) *
                     Number(
                         importPrice(item, item.cost_price)
-                    )
+                    ) +
+                    looseQty(item) * looseUnitPrice(item, item.cost_price)
                 )
             }
 
@@ -1152,6 +1168,7 @@ const vatRate = computed(() => Math.min(100, Math.max(0, Number(page.props.setti
 const itemVatBase = (item) => {
     if (item.type === 'simple') {
         return Math.max(0, Number(item.quantity || 0)) * importPrice(item, item.sell_price)
+            + looseQty(item) * looseUnitPrice(item, item.sell_price)
     }
 
     const variantTotal = (item.rows || []).reduce(
@@ -1188,6 +1205,12 @@ const withGiftLine = (line, giftQuantity) => {
         { ...line, quantity: quantity - gifts },
     ]
 }
+
+// Nhập lẻ: số lượng đơn vị cơ sở (cái) nhập thêm cùng với số thùng/hộp. Chỉ áp dụng cho sản phẩm thường có quy đổi.
+const looseQty = (item) => (item.type === 'simple' && item.has_unit_conversion && Number(item.conversion_factor || 1) > 1)
+    ? Math.max(0, Math.round(Number(item.loose_quantity || 0)))
+    : 0
+const looseUnitPrice = (item, value) => Math.round(importPrice(item, value) / Math.max(1, Number(item.conversion_factor || 1)))
 
 const importPrice = (item, value) => {
     const price = Number(value || 0)
@@ -1315,7 +1338,7 @@ const confirm = (payment = {}) => {
     form.items = selectedItems.value.flatMap(item => {
         // Sản phẩm thường
         if (item.type === 'simple') {
-            return withGiftLine({
+            const simpleLine = {
                 product_id: item.product_id,
                 variant_id: null,
                 unit_id: item.unit_id ?? null,
@@ -1329,7 +1352,20 @@ const confirm = (payment = {}) => {
                 supplier_warranty_unit: item.supplier_warranty_unit || 'months',
                 extra_info: itemExtraInfo(item),
                 imeis: [],
-            }, item.gift_quantity)
+            }
+            const loose = looseQty(item)
+            const boxLines = simpleLine.quantity > 0 ? withGiftLine(simpleLine, item.gift_quantity) : []
+            if (!loose) return boxLines
+            // Dòng nhập lẻ theo đơn vị cơ sở: giá mỗi cái = giá thùng / quy đổi.
+            return [...boxLines, {
+                ...simpleLine,
+                quantity: loose,
+                unit_id: null,
+                unit_name: item.base_unit_name ?? null,
+                import_in_base_unit: true,
+                cost_price: looseUnitPrice(item, item.cost_price),
+                sell_price: looseUnitPrice(item, item.sell_price),
+            }]
         }
 
         // Sản phẩm có biến thể
@@ -1611,7 +1647,7 @@ const confirm = (payment = {}) => {
                                 <div class="truncate text-sm font-semibold leading-5 text-slate-900" :title="item.name">{{ item.name }}</div>
                                 <div v-if="item.model" class="text-xs text-slate-500">Model: {{ item.model }}</div>
                                 <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-                                    <span class="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700"><Boxes class="h-3 w-3" />{{ itemQuantity(item) }} {{ itemUnit(item) }}</span>
+                                    <span class="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700"><Boxes class="h-3 w-3" />{{ itemQuantityLabel(item) }}</span>
                                     <span v-if="itemConversionHint(item)" class="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-600">{{ itemConversionHint(item) }}</span>
                                     <span v-if="item.type === 'variant' || item.type === 'imei_variant'" class="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700"><Layers class="h-3 w-3" />{{ variantCount(item) }} biến thể</span>
                                     <span v-if="item.type === 'imei' || item.type === 'imei_variant'" class="inline-flex items-center gap-1 rounded-md bg-orange-50 px-2 py-0.5 text-[11px] font-medium text-orange-700"><Smartphone class="h-3 w-3" />{{ (item.imeis || []).length }} IMEI</span>
@@ -1765,7 +1801,7 @@ const confirm = (payment = {}) => {
                                 </td>
 
                                 <td class="px-3 py-3 text-center">
-                                    <div class="font-semibold text-slate-900">{{ itemQuantity(item) }} {{ itemUnit(item) }}</div>
+                                    <div class="font-semibold text-slate-900">{{ itemQuantityLabel(item) }}</div>
                                     <div v-if="itemConversionHint(item)" class="mt-0.5 text-[11px] font-medium text-indigo-600">{{ itemConversionHint(item) }}</div>
                                 </td>
 

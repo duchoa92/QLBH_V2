@@ -636,7 +636,11 @@ class StockImportService
                 }
 
                 $quantity = (int) round((float) $item['quantity']);
-                $conversionFactor = $product->inventoryConversionFactor();
+                // Dòng nhập lẻ: sản phẩm quy đổi (thùng/hộp) nhưng dòng này nhập theo đơn vị cơ sở (cái).
+                $importInBaseUnit = $product->has_unit_conversion
+                    && ! $product->manage_stock_by_serial
+                    && filter_var($item['import_in_base_unit'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                $conversionFactor = $importInBaseUnit ? 1 : $product->inventoryConversionFactor();
                 $baseQuantity = $quantity * $conversionFactor;
 
                 $costPrice = (float) $item['cost_price'];
@@ -699,11 +703,11 @@ class StockImportService
 
                     'variant_id' => $variantId,
 
-                    'unit_id' => $product->has_unit_conversion
+                    'unit_id' => ($product->has_unit_conversion && ! $importInBaseUnit)
                         ? $product->conversion_unit_id
                         : $product->unit_id,
 
-                    'unit_name' => $product->has_unit_conversion
+                    'unit_name' => ($product->has_unit_conversion && ! $importInBaseUnit)
                         ? ($product->conversionUnit?->short_name ?: $product->conversionUnit?->name)
                         : ($product->unit?->short_name ?: $product->unit?->name),
 

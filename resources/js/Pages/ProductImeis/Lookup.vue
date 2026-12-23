@@ -41,6 +41,7 @@ import BarcodeCameraButton from '@/Components/BarcodeCameraButton.vue'
 import BaseModal from '@/Components/UI/BaseModal.vue'
 import { patchQuery, readQuery } from '@/Composables/useUrlState'
 import LookupSuggestionItem from './LookupSuggestionItem.vue'
+import DeviceCredentialsViewer from '@/Components/DeviceCredentialsViewer.vue'
 
 defineOptions({
     layout: AdminLayout,
@@ -1347,6 +1348,9 @@ const historyCount = type => type === 'all'
                         <dd class="min-w-0 break-words text-right font-semibold text-slate-900">{{ row.value }}</dd>
                     </div>
                 </dl>
+                <div v-if="selectedEvent.type === 'sale' && selectedEvent.has_credentials" class="rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+                    <DeviceCredentialsViewer :key="selectedEvent.id" :sale-item-id="selectedEvent.id" />
+                </div>
             </div>
         </BaseModal>
     </div>

@@ -1049,6 +1049,44 @@ class RepairController extends Controller
     }
 
     /**
+     * Gợi ý mật khẩu/tài khoản máy khách đã để lại lúc mua hàng (theo IMEI hoặc serial).
+     */
+    public function saleCredentials(Request $request): JsonResponse
+    {
+        $code = trim((string) $request->query('code', ''));
+        $headers = ['Cache-Control' => 'no-store, private'];
+        if (mb_strlen($code) < 5) {
+            return response()->json(['found' => false], 200, $headers);
+        }
+
+        $imeiIds = ProductImei::query()
+            ->where(fn ($q) => $q->where('imei', $code)->orWhere('serial', $code))
+            ->pluck('id');
+        if ($imeiIds->isEmpty()) {
+            return response()->json(['found' => false], 200, $headers);
+        }
+
+        $item = \App\Models\SaleItem::query()
+            ->whereIn('product_imei_id', $imeiIds)
+            ->where(fn ($q) => $q->whereNotNull('device_screen_password')
+                ->orWhereNotNull('device_account_email')
+                ->orWhereNotNull('device_account_password'))
+            ->whereHas('sale', fn ($q) => $q->where('status', '!=', 'cancelled'))
+            ->with('sale')
+            ->latest('id')
+            ->first();
+        if (! $item) {
+            return response()->json(['found' => false], 200, $headers);
+        }
+
+        return response()->json([
+            'found' => true,
+            'sale_code' => $item->sale?->code,
+            'sold_at' => optional($item->sale?->created_at)->toAtomString(),
+        ] + \App\Support\DeviceCredentialAccess::payload($item), 200, $headers);
+    }
+
+    /**
      * Lưu phiếu sửa.
      */
     public function store(
@@ -1454,7 +1492,9 @@ class RepairController extends Controller
             'decline_warranty' => ['nullable', 'boolean'],
             'decline_reason' => ['nullable', 'required_if:decline_warranty,1', 'string', 'min:5', 'max:2000'],
             'parts' => ['nullable', 'array'],
-            'parts.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'parts.*.product_id' => ['nullable', 'required_unless:parts.*.is_external,true,1', 'integer', 'exists:products,id'],
+            'parts.*.is_external' => ['nullable', 'boolean'],
+            'parts.*.product_name' => ['nullable', 'string', 'max:255'],
             'parts.*.variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
             'parts.*.imei_id' => ['nullable', 'integer', 'exists:product_imeis,id'],
             'parts.*.quantity' => ['required', 'integer', 'min:1'],
@@ -1515,6 +1555,29 @@ class RepairController extends Controller
             $partsTotal = 0.0;
             $allowNegativeStock = filter_var(setting('allow_negative_stock', false), FILTER_VALIDATE_BOOLEAN);
             foreach ($data['parts'] ?? [] as $line) {
+                // Linh kiện ngoài kho (không có trong danh sách sản phẩm): chỉ ghi tên + giá thay thế khách trả.
+                // Không đụng tồn kho; giá vốn = giá thu nên khoản này thu hộ, KHÔNG sinh lãi trong mọi báo cáo.
+                if (! empty($line['is_external'])) {
+                    $name = trim((string) ($line['product_name'] ?? ''));
+                    if ($name === '') {
+                        throw ValidationException::withMessages(['parts' => 'Vui lòng nhập tên linh kiện ngoài kho.']);
+                    }
+                    $externalPrice = (float) $line['unit_price'];
+                    $externalQty = (int) $line['quantity'];
+                    $partsTotal += $externalPrice * $externalQty;
+                    RepairPart::query()->create([
+                        'repair_id' => $repair->id,
+                        'product_id' => null,
+                        'variant_id' => null,
+                        'product_name' => 'Linh kiện ngoài kho: ' . $name,
+                        'sku' => null,
+                        'quantity' => $externalQty,
+                        'unit_price' => $externalPrice,
+                        'cost_price' => $externalPrice,
+                        'subtotal' => $externalPrice * $externalQty,
+                    ]);
+                    continue;
+                }
                 $product = Product::query()->lockForUpdate()->findOrFail($line['product_id']);
                 if (! $product->is_active) {
                     throw ValidationException::withMessages(['parts' => "Sản phẩm {$product->name} không thể dùng làm linh kiện xuất kho."]);

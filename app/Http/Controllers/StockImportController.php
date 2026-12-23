@@ -313,6 +313,8 @@ class StockImportController extends Controller
                 'max:50',
             ],
 
+            'items.*.import_in_base_unit' => ['nullable', 'boolean'],
+
             'items.*.quantity' => [
                 'required',
                 'integer',

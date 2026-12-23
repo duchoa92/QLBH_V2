@@ -535,7 +535,8 @@ class ReportController extends Controller
         $repairRevenue = (float) (clone $repairs)->sum(DB::raw('COALESCE(final_cost, estimated_cost, 0)'));
         $repairPartBase = DB::table('repair_parts')
             ->join('repairs', 'repairs.id', '=', 'repair_parts.repair_id')
-            ->join('products', 'products.id', '=', 'repair_parts.product_id')
+            // leftJoin: linh kiện ngoài kho (product_id null) vẫn phải vào giá vốn (= giá thu) để không sinh lãi.
+            ->leftJoin('products', 'products.id', '=', 'repair_parts.product_id')
             ->whereIn('repairs.status', ['done', 'returned'])
             ->whereRaw("COALESCE(repairs.returned_at, repairs.completed_at, repairs.updated_at) BETWEEN ? AND ?", [$from, $to])
             ->when($source === 'sales', fn ($query) => $query->whereRaw('1 = 0'))
@@ -656,6 +657,7 @@ class ReportController extends Controller
             ->get();
 
         $repairPartsByProduct = (clone $repairPartBase)
+            ->whereNotNull('repair_parts.product_id')
             ->selectRaw('products.id, products.name, SUM(repair_parts.quantity) as qty_sold, SUM(repair_parts.subtotal) as revenue, SUM(repair_parts.cost_price * repair_parts.quantity) as cost')
             ->groupBy('products.id', 'products.name')->get();
 

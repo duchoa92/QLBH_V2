@@ -1065,8 +1065,18 @@ onBeforeUnmount(() => {
                         <FloatingInput
                             v-model.number="entryModal.item.quantity"
                             type="number"
-                            min="1"
-                            label="Số lượng nhập"
+                            :min="Number(entryModal.item.loose_quantity || 0) > 0 ? 0 : 1"
+                            :label="entryModal.item.has_unit_conversion && Number(entryModal.item.conversion_factor || 1) > 1 ? `Số lượng nhập (${entryModal.item.unit_name || 'thùng/hộp'})` : 'Số lượng nhập'"
+                        />
+                    </div>
+
+                    <!-- NHẬP LẺ: thêm số lượng đơn vị cơ sở bên cạnh thùng/hộp -->
+                    <div v-if="entryModal.mode === 'normal' && entryModal.item.has_unit_conversion && Number(entryModal.item.conversion_factor || 1) > 1" class="min-w-0">
+                        <FloatingInput
+                            v-model.number="entryModal.item.loose_quantity"
+                            type="number"
+                            min="0"
+                            :label="`Nhập lẻ thêm (${entryModal.item.base_unit_name || 'cái'})`"
                         />
                     </div>
 

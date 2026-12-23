@@ -67,7 +67,7 @@ const submit = async () => {
             parts: [
                 ...parts.value.map((item) => ({ ...item, is_gift: false })),
                 ...gifts.value.map((item) => ({ ...item, unit_price: 0, is_gift: true })),
-            ].map(({ product_id, variant_id, imei_id, quantity, unit_price, is_gift }) => ({ product_id, variant_id, imei_id: imei_id || null, quantity: Number(quantity), unit_price: Number(unit_price), is_gift })),
+            ].map(({ product_id, variant_id, imei_id, quantity, unit_price, is_gift, is_external, product_name }) => ({ product_id: product_id || null, variant_id, imei_id: imei_id || null, quantity: Number(quantity), unit_price: Number(unit_price), is_gift, is_external: Boolean(is_external), product_name: is_external ? product_name : undefined })),
             discount_amount: discountAmount.value,
             note: props.note,
             labor_cost: Number(laborCost.value || 0),
@@ -110,8 +110,8 @@ defineExpose({ submit, saving: computed(() => saving.value) })
                     <table class="m-cards w-full text-sm">
                         <thead class="bg-slate-50 text-[10px] uppercase text-slate-500"><tr><th class="px-1 py-1.5 text-left">Linh kiện</th><th class="px-1 py-1.5 text-center">SL</th><th class="px-1 py-1.5 text-right">Giá bán</th><th class="px-1 py-1.5 text-right font-normal text-slate-400">Giá nhập</th><th class="px-1 py-1.5 text-right">Thành tiền</th></tr></thead>
                         <tbody class="divide-y divide-slate-100">
-                            <tr v-for="part in parts" :key="`${part.product_id}-${part.variant_id}-${part.imei_id || ''}`">
-                                <td class="px-1 py-1.5"><span class="font-medium text-slate-800">{{ part.product_name }}</span><small class="ml-1 text-slate-400">{{ part.sku }}</small></td>
+                            <tr v-for="part in parts" :key="part._key || `${part.product_id}-${part.variant_id}-${part.imei_id || ''}`">
+                                <td class="px-1 py-1.5"><span class="font-medium text-slate-800">{{ part.product_name }}</span><small class="ml-1 text-slate-400">{{ part.sku }}</small><span v-if="part.is_external" class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">Ngoài kho · không tính lãi</span></td>
                                 <td class="px-1 py-1.5 text-center">{{ part.quantity }}</td>
                                 <td class="px-1 py-1.5 text-right font-semibold">{{ money(part.unit_price) }}</td>
                                 <td class="px-1 py-1.5 text-right text-slate-400">{{ money(part.cost_price) }}</td>
@@ -131,7 +131,7 @@ defineExpose({ submit, saving: computed(() => saving.value) })
             </div>
             <div>
                 <div class="mb-1 text-xs font-bold uppercase tracking-wide text-slate-600">Quà tặng (không tính tiền)</div>
-                <RepairPartsPicker v-model="gifts" search-label="Nhập để tìm quà tặng" search-id="repair_gift_search" empty-text="Chưa chọn quà tặng." />
+                <RepairPartsPicker v-model="gifts" :allow-external="false" search-label="Nhập để tìm quà tặng" search-id="repair_gift_search" empty-text="Chưa chọn quà tặng." />
             </div>
             <div v-if="isWarrantyBilling" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <FloatingInput v-model.number="warrantyCoveredAmount" type="number" format-thousands min="0" :max="total" step="1000" label="Chi phí được bảo hành (VNĐ)" id="repair_warranty_covered" @input="coverageTouched = true" />

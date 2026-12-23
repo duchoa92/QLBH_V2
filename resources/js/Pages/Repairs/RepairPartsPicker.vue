@@ -10,7 +10,7 @@ import { toast } from 'vue-sonner'
 import { findProductByScannedCode } from '@/Modules/POS/Product/Services/productBarcodeLookup'
 import BarcodeCameraButton from '@/Components/BarcodeCameraButton.vue'
 
-const props = defineProps({ modelValue: { type: Array, default: () => [] }, searchLabel: { type: String, default: 'Nhập để tìm linh kiện' }, searchId: { type: String, default: 'repair_progress_part_search' }, emptyText: { type: String, default: 'Chưa chọn linh kiện thay thế.' } })
+const props = defineProps({ modelValue: { type: Array, default: () => [] }, searchLabel: { type: String, default: 'Nhập để tìm linh kiện' }, searchId: { type: String, default: 'repair_progress_part_search' }, emptyText: { type: String, default: 'Chưa chọn linh kiện thay thế.' }, allowExternal: { type: Boolean, default: true } })
 const emit = defineEmits(['update:modelValue'])
 const page = usePage()
 const allowNegativeStock = computed(() => [true, 1, '1', 'true', 'on'].includes(page.props.settings?.allow_negative_stock))
@@ -215,8 +215,43 @@ const updatePartQuantity = (index, value) => {
     const quantity = Math.max(1, Number(value || 1))
     const part = parts.value[index]
     if (part.imei_id) return
-    updatePart(index, 'quantity', allowNegativeStock.value ? quantity : Math.min(quantity, Number(part.stock)))
+    updatePart(index, 'quantity', (allowNegativeStock.value || part.is_external) ? quantity : Math.min(quantity, Number(part.stock)))
 }
+
+// Linh kiện ngoài kho: không có trong danh sách sản phẩm nên chỉ nhập tên + giá thay thế khách trả.
+// Không trừ kho, và giá vốn = giá thu nên khoản này không tính vào lãi.
+const externalOpen = ref(false)
+const external = ref({ name: '', quantity: 1, unit_price: '' })
+let externalSeq = 0
+const openExternal = () => {
+    external.value = { name: keyword.value.trim(), quantity: 1, unit_price: '' }
+    externalOpen.value = true
+    closeSuggestions()
+}
+const addExternalPart = () => {
+    const name = external.value.name.trim()
+    const price = Number(external.value.unit_price || 0)
+    if (!name) return toast.warning('Vui lòng nhập tên linh kiện')
+    if (!(price > 0)) return toast.warning('Vui lòng nhập giá trị linh kiện thay thế')
+    parts.value = [...parts.value, {
+        _key: `external-${Date.now()}-${++externalSeq}`,
+        is_external: true,
+        product_id: null,
+        variant_id: null,
+        product_name: name,
+        sku: '',
+        quantity: Math.max(1, Number(external.value.quantity || 1)),
+        unit_price: price,
+        sell_price: price,
+        cost_price: price,
+    }]
+    externalOpen.value = false
+}
+const updateExternalPrice = (index, value) => {
+    const price = Math.max(0, Number(value || 0))
+    parts.value = parts.value.map((part, partIndex) => partIndex === index ? { ...part, unit_price: price, sell_price: price, cost_price: price } : part)
+}
+const partKey = (part) => part._key || `${part.product_id}-${part.variant_id}-${part.imei_id || ''}`
 
 const removePart = (index) => {
     parts.value = parts.value.filter((_, partIndex) => partIndex !== index)
@@ -243,7 +278,7 @@ const removePart = (index) => {
             </div>
             <div v-if="keyword.trim().length >= 2 && !imeiProduct" class="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
                 <p v-if="loading" class="p-3 text-xs text-slate-500">Đang tìm trong kho...</p>
-                <p v-else-if="!products.length" class="p-3 text-xs text-slate-500">Không tìm thấy linh kiện phù hợp.</p>
+                <div v-else-if="!products.length" class="p-3 text-xs text-slate-500">Không tìm thấy linh kiện phù hợp.<button v-if="allowExternal" type="button" class="ml-1 font-semibold text-blue-600 hover:text-blue-800" @click="openExternal">Nhập linh kiện ngoài kho</button></div>
                 <div v-for="product in products" :key="product.id" class="border-b border-slate-100 p-2 last:border-0">
                     <button v-if="isImeiProduct(product)" type="button" class="flex w-full items-center justify-between gap-3 px-2 py-1.5 text-left transition hover:bg-blue-50" @click="openImeiPicker(product)">
                         <span class="min-w-0"><strong class="block truncate text-sm text-slate-800"><SearchHighlight :text="product.name" :keyword="keyword" /></strong><SearchMatchLine :match="product.search_match" :keyword="keyword" :visible="['Tên']" /></span>
@@ -266,13 +301,40 @@ const removePart = (index) => {
             </div>
         </div>
 
+        <template v-if="allowExternal">
+            <button v-if="!externalOpen" type="button" class="text-xs font-semibold text-blue-600 hover:text-blue-800" @click="openExternal">
+                + Linh kiện không có trong danh sách? Nhập linh kiện ngoài kho
+            </button>
+            <div v-else class="space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+                <div class="flex items-center justify-between gap-2">
+                    <strong class="text-xs text-amber-900">Linh kiện ngoài kho</strong>
+                    <button type="button" class="text-xs text-slate-500 hover:text-slate-700" @click="externalOpen = false">Đóng</button>
+                </div>
+                <FloatingInput v-model="external.name" label="Tên linh kiện *" id="repair_external_part_name" autocomplete="off" />
+                <div class="grid grid-cols-2 gap-2">
+                    <FloatingInput v-model.number="external.quantity" type="number" min="1" step="1" label="Số lượng" id="repair_external_part_qty" />
+                    <FloatingInput v-model="external.unit_price" type="number" format-thousands min="0" step="1000" label="Giá trị thay thế (VNĐ) *" id="repair_external_part_price" />
+                </div>
+                <p class="text-[11px] text-amber-800">Không trừ kho. Số tiền này tính vào tiền khách trả nhưng được coi là chi phí linh kiện nên <b>không tính vào lãi</b>.</p>
+                <button type="button" class="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700" @click="addExternalPart">Thêm linh kiện</button>
+            </div>
+        </template>
+
         <div v-if="parts.length" class="overflow-x-auto">
             <table class="m-cards w-full text-xs">
                 <thead class="bg-slate-50 text-[10px] uppercase text-slate-500"><tr><th class="px-1 py-1 text-left">Linh kiện</th><th class="w-20 px-1 py-1">SL</th><th class="w-8"></th></tr></thead>
                 <tbody class="divide-y divide-slate-100">
-                    <tr v-for="(part, index) in parts" :key="`${part.product_id}-${part.variant_id}-${part.imei_id || ''}`">
-                        <td class="px-1 py-1"><strong class="block text-slate-800">{{ part.product_name }}</strong></td>
-                        <td class="px-1 py-1"><input :value="part.quantity" type="number" min="1" :max="part.imei_id ? 1 : (allowNegativeStock ? undefined : part.stock)" :disabled="Boolean(part.imei_id)" class="w-16 border-0 border-b border-slate-300 px-1.5 py-1 text-center text-xs" @input="updatePartQuantity(index, $event.target.value)" /></td>
+                    <tr v-for="(part, index) in parts" :key="partKey(part)">
+                        <td class="px-1 py-1">
+                            <strong class="block text-slate-800">{{ part.product_name }}</strong>
+                            <div v-if="part.is_external" class="mt-1 flex flex-wrap items-center gap-2">
+                                <span class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">Ngoài kho · không tính lãi</span>
+                                <label class="flex items-center gap-1 text-[11px] text-slate-500">Giá trị
+                                    <input :value="part.unit_price" type="number" min="0" step="1000" class="w-28 border-0 border-b border-slate-300 px-1.5 py-0.5 text-right text-xs" @input="updateExternalPrice(index, $event.target.value)" /> đ
+                                </label>
+                            </div>
+                        </td>
+                        <td class="px-1 py-1"><input :value="part.quantity" type="number" min="1" :max="part.imei_id ? 1 : ((allowNegativeStock || part.is_external) ? undefined : part.stock)" :disabled="Boolean(part.imei_id)" class="w-16 border-0 border-b border-slate-300 px-1.5 py-1 text-center text-xs" @input="updatePartQuantity(index, $event.target.value)" /></td>
                         <td class="px-1 py-1 text-center"><button type="button" class="text-rose-500 hover:text-rose-700" aria-label="Bỏ linh kiện" @click="removePart(index)">×</button></td>
                     </tr>
                 </tbody>

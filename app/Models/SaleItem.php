@@ -51,9 +51,34 @@ class SaleItem extends Model
         'warranty_unit',
 
         'warranty_note',
+
+        'device_screen_password',
+
+        'device_account_email',
+
+        'device_account_password',
     ];
 
+    /** Thông tin đăng nhập máy không bao giờ đi theo JSON/Inertia; chỉ lấy qua endpoint riêng có quyền. */
+    protected $hidden = [
+        'device_screen_password',
+        'device_account_email',
+        'device_account_password',
+    ];
+
+    protected $appends = ['has_device_credentials'];
+
+    public function getHasDeviceCredentialsAttribute(): bool
+    {
+        return filled($this->attributes['device_screen_password'] ?? null)
+            || filled($this->attributes['device_account_email'] ?? null)
+            || filled($this->attributes['device_account_password'] ?? null);
+    }
+
     protected $casts = [
+        'device_screen_password' => 'encrypted',
+        'device_account_email' => 'encrypted',
+        'device_account_password' => 'encrypted',
         'quantity' => 'integer',
         'base_quantity' => 'integer',
         'conversion_factor' => 'integer',

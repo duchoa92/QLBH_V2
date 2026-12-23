@@ -371,6 +371,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/repairs/customer-by-phone', [RepairController::class, 'customerByPhone'])->middleware('permission:repairs.create|repairs.edit')->name('repairs.customer-by-phone');
     Route::get('/repairs/{repair}/images/{image}', [RepairController::class, 'image'])->whereNumber('repair')->whereNumber('image')->middleware('permission:repairs.view|repairs.create|repairs.edit|repairs.complete')->name('repairs.images.show');
     Route::delete('/repairs/{repair}/images/{image}', [RepairController::class, 'destroyImage'])->whereNumber('repair')->whereNumber('image')->middleware('permission:repairs.edit|repairs.create')->name('repairs.images.destroy');
+    Route::get('/repairs/sale-credentials', [RepairController::class, 'saleCredentials'])->middleware('permission:repairs.create|repairs.edit|repairs.complete')->name('repairs.sale-credentials');
+    Route::get('/sale-items/{saleItem}/credentials', [SaleController::class, 'itemCredentials'])->middleware('permission:pos.access|sales.view|products.view|repairs.create|repairs.edit|repairs.complete')->name('sale-items.credentials');
     Route::get('/repairs/{repair}/credentials', [RepairController::class, 'credentials'])->middleware('permission:repairs.create|repairs.edit|repairs.complete')->name('repairs.credentials');
     Route::patch('/repairs/{repair}/status', [RepairController::class, 'updateStatus'])->middleware('permission:repairs.edit')->name('repairs.update-status');
     Route::patch('/repairs/{repair}/warranty/decline', [RepairController::class, 'declineWarranty'])->middleware('permission:repairs.edit')->name('repairs.warranty-decline');

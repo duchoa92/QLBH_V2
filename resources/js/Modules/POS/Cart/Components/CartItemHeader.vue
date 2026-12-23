@@ -8,6 +8,7 @@ import {
     Cpu,
     Layers,
     Receipt,
+    KeyRound,
 } from 'lucide-vue-next'
 
 import { computed } from 'vue'
@@ -30,12 +31,14 @@ const props = defineProps({
 
 const noteCount = computed(() => props.item.note?.trim() ? 1 : 0)
 const giftCount = computed(() => (props.item.gifts || []).reduce((total, gift) => total + Math.max(1, Number(gift.quantity ?? 1)), 0) + (Number(props.item.discount_value || 0) > 0 ? 1 : 0))
+const securityCount = computed(() => (props.item.device_screen_password || props.item.device_account_email || props.item.device_account_password || props.item.has_device_credentials) ? 1 : 0)
 const warrantyCount = computed(() => Number(props.item.customer_warranty_days ?? props.item.warranty_days ?? 0) > 0 ? 1 : 0)
 
 const emit = defineEmits([
     'edit-note',
     'edit-promotion',
     'edit-warranty',
+    'edit-security',
     'select-variant',
     'select-imei',
     'remove',
@@ -88,6 +91,10 @@ const emit = defineEmits([
             <button type="button" @click="emit('edit-warranty')" class="relative flex h-9 w-9 items-center sm:h-7 sm:w-7 justify-center rounded-md transition" :class="warrantyCount ? 'text-emerald-600 hover:bg-white' : 'text-slate-400 hover:bg-white hover:text-emerald-600'" title="Bảo hành" aria-label="Bảo hành">
                 <ShieldCheck class="h-4 w-4" />
                 <span v-if="warrantyCount" class="absolute -right-1 -top-1 inline-flex h-3 min-w-3 items-center justify-center rounded-full bg-rose-600 px-0.5 text-[8px] font-bold text-white ring-2 ring-white">{{ warrantyCount }}</span>
+            </button>
+            <button type="button" @click="emit('edit-security')" class="relative flex h-9 w-9 items-center sm:h-7 sm:w-7 justify-center rounded-md transition" :class="securityCount ? 'text-indigo-600 hover:bg-white' : 'text-slate-400 hover:bg-white hover:text-indigo-600'" title="Mật khẩu máy / tài khoản đăng nhập" aria-label="Mật khẩu máy và tài khoản đăng nhập">
+                <KeyRound class="h-4 w-4" />
+                <span v-if="securityCount" class="absolute -right-1 -top-1 inline-flex h-3 min-w-3 items-center justify-center rounded-full bg-indigo-600 px-0.5 text-[8px] font-bold text-white ring-2 ring-white">1</span>
             </button>
             <button v-if="showRemove" type="button" @click="emit('remove')" class="flex h-9 w-9 items-center sm:h-7 sm:w-7 justify-center rounded-md bg-rose-50 text-rose-500 transition hover:bg-rose-100 hover:text-rose-700" title="Xóa sản phẩm" aria-label="Xóa sản phẩm khỏi giỏ hàng">
                 <Trash2 class="h-4 w-4" />

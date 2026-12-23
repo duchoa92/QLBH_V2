@@ -3,6 +3,7 @@
 import { isDebtSale, effectivePaymentMethod } from '@/utils/salePayment'
 import { formatCurrency, formatDateTime, formatDate as formatConfiguredDate, formatDatePlusDays, formatNumber } from '@/utils/format'
 import { computed, ref } from 'vue'
+import DeviceCredentialsViewer from '@/Components/DeviceCredentialsViewer.vue'
 import { allocateSaleVat } from '@/utils/lineVat'
 import {
     CheckCircle2,
@@ -373,6 +374,8 @@ const cancelReason = computed(() =>
                                                 </span>
                                                 <span v-if="item.product_imei?.is_used" class="inline-flex shrink-0 items-center rounded-md border border-amber-300 bg-amber-100 px-1.5 py-0.5 align-middle text-[10px] font-bold not-italic text-amber-800 font-sans">CŨ</span>
                                             </div>
+
+                                            <DeviceCredentialsViewer v-if="item.has_device_credentials && item.id" :sale-item-id="item.id" />
 
                                             <div v-if="item.product_imei?.customer_warranty_days !== null && item.product_imei?.customer_warranty_days !== undefined" class="inline-flex items-center gap-1.5">
                                                 <span class="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold" :class="warrantyEndDate(item) ? 'text-emerald-700' : 'text-slate-500'">

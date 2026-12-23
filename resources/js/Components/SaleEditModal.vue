@@ -117,6 +117,7 @@ const form = useForm({
         customer_warranty_days: Number(item.warranty_days ?? item.product_imei?.customer_warranty_days ?? item.product?.warranty_days ?? 0),
         warranty_note: item.warranty_note || '',
         customer_warranty_note: item.warranty_note || '',
+        has_device_credentials: Boolean(item.has_device_credentials),
         note: item.note || '',
         is_imei: Boolean(item.product_imei_id || item.product?.product_type === 'imei' || item.product?.manage_stock_by_serial),
         has_vat: Boolean(item.has_vat),

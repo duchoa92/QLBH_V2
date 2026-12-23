@@ -2,7 +2,7 @@
 import UnitInput from '@/Components/UI/UnitInput.vue'
 import { WARRANTY_UNIT_OPTIONS, DEFAULT_WARRANTY_UNIT, splitWarrantyDays, warrantyUnitDays, warrantyMaxValue } from '@/utils/warranty'
 import { computed, ref } from 'vue'
-import { BadgeCheck, Gift, MessageSquareText, X } from 'lucide-vue-next'
+import { BadgeCheck, Gift, KeyRound, MessageSquareText, X } from 'lucide-vue-next'
 import CartItemHeader from './CartItemHeader.vue'
 import CartItemQuantity from './CartItemQuantity.vue'
 import CartItemGiftList from './CartItemGiftList.vue'
@@ -39,6 +39,12 @@ const openEditor = type => {
         nextDraft.customer_warranty_days = days
     }
     if (type === 'promotion') nextDraft.showPromotion = true
+    if (type === 'security') {
+        nextDraft.device_screen_password = props.item.device_screen_password || ''
+        nextDraft.device_account_email = props.item.device_account_email || ''
+        nextDraft.device_account_password = props.item.device_account_password || ''
+        nextDraft.showSecret = false
+    }
     draft.value = nextDraft
     promotionError.value = ''
     activeEditor.value = type
@@ -114,6 +120,15 @@ const saveEditor = () => {
         props.item.customer_warranty_value = draft.value.customer_warranty_value
         props.item.customer_warranty_unit = draft.value.customer_warranty_unit
         props.item.customer_warranty_note = draft.value.customer_warranty_note?.trim() || null
+    } else if (activeEditor.value === 'security') {
+        // Chỉ gán trường có nhập; trường để trống mà đã có dữ liệu lưu sẵn thì giữ nguyên (không gửi khóa).
+        // Bấm "Xóa thông tin" thì gán chuỗi rỗng tường minh để máy chủ xóa.
+        for (const key of ['device_screen_password', 'device_account_email', 'device_account_password']) {
+            const value = (draft.value[key] ?? '').toString().trim()
+            if (value !== '' || draft.value.securityCleared) props.item[key] = value
+            else if (props.item[key] !== undefined) delete props.item[key]
+        }
+        if (draft.value.securityCleared) props.item.has_device_credentials = false
     } else if (activeEditor.value === 'promotion') {
         props.item.gifts = draft.value.gifts.map(gift => ({
             ...gift,
@@ -134,6 +149,16 @@ const clearWarranty = () => {
     draft.value.customer_warranty_value = null
     draft.value.customer_warranty_unit = null
     draft.value.customer_warranty_note = null
+    saveEditor()
+}
+
+const clearSecurity = () => {
+    if (!draft.value) return
+
+    draft.value.device_screen_password = ''
+    draft.value.device_account_email = ''
+    draft.value.device_account_password = ''
+    draft.value.securityCleared = true
     saveEditor()
 }
 
@@ -160,6 +185,7 @@ const editorTitle = computed(() => ({
     note: 'Ghi chú sản phẩm',
     promotion: 'Quà tặng và giảm giá',
     warranty: 'Thời hạn bảo hành',
+    security: 'Mật khẩu máy / tài khoản',
 }[activeEditor.value] || ''))
 </script>
 
@@ -175,6 +201,7 @@ const editorTitle = computed(() => ({
             @edit-note="openEditor('note')"
             @edit-promotion="openEditor('promotion')"
             @edit-warranty="openEditor('warranty')"
+            @edit-security="openEditor('security')"
             @select-variant="emit('select-variant')"
             @select-imei="emit('select-imei')"
             @remove="emit('remove', item)"
@@ -190,9 +217,10 @@ const editorTitle = computed(() => ({
             <section role="dialog" aria-modal="true" :aria-label="editorTitle" class="relative flex max-h-[calc(100dvh-24px)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" style="max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px);">
                 <header class="flex items-center justify-between border-b border-slate-200 bg-slate-50/70 px-4 py-3 pr-12 sm:px-5 sm:pr-5">
                     <div class="flex min-w-0 items-center gap-2.5">
-                        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" :class="activeEditor === 'note' ? 'bg-blue-50 text-blue-600' : activeEditor === 'promotion' ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'">
+                        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" :class="activeEditor === 'note' ? 'bg-blue-50 text-blue-600' : activeEditor === 'promotion' ? 'bg-amber-50 text-amber-600' : activeEditor === 'security' ? 'bg-indigo-50 text-indigo-600' : 'bg-emerald-50 text-emerald-600'">
                             <MessageSquareText v-if="activeEditor === 'note'" class="h-5 w-5" />
                             <Gift v-else-if="activeEditor === 'promotion'" class="h-5 w-5" />
+                            <KeyRound v-else-if="activeEditor === 'security'" class="h-5 w-5" />
                             <BadgeCheck v-else class="h-5 w-5" />
                         </span>
                         <div class="min-w-0">
@@ -206,6 +234,21 @@ const editorTitle = computed(() => ({
                 <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5">
                     <div v-if="activeEditor === 'note'" class="space-y-3">
                         <textarea v-model="draft.note" rows="4" autofocus placeholder="Nhập ghi chú cho sản phẩm..." class="w-full rounded-xl border border-slate-300 p-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+                    </div>
+
+                    <div v-else-if="activeEditor === 'security'" class="space-y-3">
+                        <p v-if="item.has_device_credentials" class="rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-800">Đã có thông tin lưu trước đó. Chỉ nhập vào ô nào muốn thay đổi; ô để trống sẽ được giữ nguyên.</p>
+                        <label class="block text-xs font-semibold text-slate-600">Mật khẩu máy (mã mở khóa)
+                            <input v-model="draft.device_screen_password" :type="draft.showSecret ? 'text' : 'password'" autocomplete="off" maxlength="255" class="mt-1 w-full rounded-xl border border-slate-300 p-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
+                        </label>
+                        <label class="block text-xs font-semibold text-slate-600">TK đăng nhập (Apple ID / Google / Mi...)
+                            <input v-model="draft.device_account_email" type="text" autocomplete="off" maxlength="255" class="mt-1 w-full rounded-xl border border-slate-300 p-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
+                        </label>
+                        <label class="block text-xs font-semibold text-slate-600">Mật khẩu tài khoản
+                            <input v-model="draft.device_account_password" :type="draft.showSecret ? 'text' : 'password'" autocomplete="new-password" maxlength="255" class="mt-1 w-full rounded-xl border border-slate-300 p-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
+                        </label>
+                        <label class="flex items-center gap-2 text-xs text-slate-600"><input v-model="draft.showSecret" type="checkbox" class="rounded" /> Hiện mật khẩu khi nhập</label>
+                        <p class="text-[11px] text-slate-500">Thông tin được mã hóa khi lưu, chỉ nhân viên có quyền mới xem lại được ở hóa đơn / tra cứu IMEI và gợi ý khi tiếp nhận sửa chữa.</p>
                     </div>
 
                     <div v-else-if="activeEditor === 'warranty'" class="space-y-4">
@@ -244,6 +287,7 @@ const editorTitle = computed(() => ({
 
                     <footer class="-mx-4 -mb-4 mt-4 flex gap-2 border-t border-slate-200 bg-slate-50/70 p-3 sm:-mx-5 sm:-mb-5 sm:px-5">
                     <button v-if="activeEditor === 'warranty'" type="button" class="flex-1 rounded-xl border border-rose-200 px-4 py-3 text-sm font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400" :disabled="!hasWarrantyDetails" @click="clearWarranty"><X class="mr-1 inline h-4 w-4" />Xóa bảo hành</button>
+                    <button v-else-if="activeEditor === 'security'" type="button" class="flex-1 rounded-xl border border-rose-200 px-4 py-3 text-sm font-semibold text-rose-600 transition hover:bg-rose-50" @click="clearSecurity"><X class="mr-1 inline h-4 w-4" />Xóa thông tin</button>
                     <button v-else-if="activeEditor === 'note'" type="button" class="flex-1 rounded-xl border border-rose-200 px-4 py-3 text-sm font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400" :disabled="!hasNote" @click="clearNote"><X class="mr-1 inline h-4 w-4" />Xóa ghi chú</button>
                     <button v-else-if="activeEditor === 'promotion'" type="button" class="flex-1 rounded-xl border border-rose-200 px-4 py-3 text-sm font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400" :disabled="!hasPromotionDetails" @click="clearPromotion"><X class="mr-1 inline h-4 w-4" />Xóa</button>
                     <button v-else type="button" class="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50" @click="closeEditor">Hủy</button>

@@ -308,6 +308,12 @@ class PosCheckoutService
                             ? trim($item['warranty_note'])
                             : null,
 
+                    'device_screen_password' => filled($item['device_screen_password'] ?? null) ? trim($item['device_screen_password']) : null,
+
+                    'device_account_email' => filled($item['device_account_email'] ?? null) ? trim($item['device_account_email']) : null,
+
+                    'device_account_password' => filled($item['device_account_password'] ?? null) ? trim($item['device_account_password']) : null,
+
                     'discount_amount' =>
                         $lineDiscount,
 

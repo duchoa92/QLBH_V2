@@ -226,6 +226,9 @@ class SaleController extends Controller
             'items.*.imei_id' => ['nullable', 'integer', 'exists:product_imeis,id'],
             'items.*.warranty_days' => ['nullable', 'integer', 'min:0', 'max:3650'],
             'items.*.warranty_note' => ['nullable', 'string', 'max:1000'],
+            'items.*.device_screen_password' => ['nullable', 'string', 'max:255'],
+            'items.*.device_account_email' => ['nullable', 'string', 'max:255'],
+            'items.*.device_account_password' => ['nullable', 'string', 'max:255'],
             'items.*.note' => ['nullable', 'string', 'max:1000'],
             'items.*.quantity' => ['required', 'integer', 'min:1'],
             'items.*.unit_price' => ['required', 'numeric', 'min:0'],
@@ -401,13 +404,21 @@ class SaleController extends Controller
                 }
                 $warrantyDays = max(0, min(3650, (int) ($row['warranty_days'] ?? ($product->warranty_days ?? 0))));
                 $warranty_note = filled($row['warranty_note'] ?? null) ? trim($row['warranty_note']) : null;
+                // Thông tin đăng nhập máy: có gửi khóa thì ghi đè (rỗng = xóa); không gửi thì giữ nguyên giá trị đã lưu ở lần bán.
+                $credentialKeys = ['device_screen_password', 'device_account_email', 'device_account_password'];
+                $credentials = [];
+                foreach ($credentialKeys as $credentialKey) {
+                    if (array_key_exists($credentialKey, $row)) {
+                        $credentials[$credentialKey] = filled($row[$credentialKey]) ? trim((string) $row[$credentialKey]) : null;
+                    }
+                }
                 $note = filled($row['note'] ?? null) ? trim($row['note']) : null;
                 $unitId = $row['unit_id'] ?? $product->unit_id;
                 $unitName = filled($row['unit_name'] ?? null) ? trim($row['unit_name']) : ($product->unit?->short_name ?: $product->unit?->name);
                 $unitCost = (float) ($imei?->cost_price ?? $variant?->cost_price ?? $product->cost_price ?? 0);
                 // Sản phẩm cũ (IMEI nhập là hàng cũ) mặc định không chịu VAT, trừ khi cửa hàng bật tính VAT cho hàng cũ.
                 $vatApplied = (! ($imei?->is_used) || filter_var(setting('pos_vat_used_enabled', false), FILTER_VALIDATE_BOOLEAN)) && filter_var($row['apply_vat'] ?? false, FILTER_VALIDATE_BOOLEAN);
-                $newItems[] = compact('product', 'variant', 'quantity', 'baseQuantity', 'conversionFactor', 'unitId', 'unitName', 'price', 'unitCost', 'type', 'value', 'lineDiscount', 'lineTotal', 'imei', 'gifts', 'warrantyDays', 'warranty_note', 'note', 'vatApplied');
+                $newItems[] = compact('product', 'variant', 'quantity', 'baseQuantity', 'conversionFactor', 'unitId', 'unitName', 'price', 'unitCost', 'type', 'value', 'lineDiscount', 'lineTotal', 'imei', 'gifts', 'warrantyDays', 'warranty_note', 'credentials', 'note', 'vatApplied');
             }
 
             $oldStockDelta = [];
@@ -471,9 +482,22 @@ class SaleController extends Controller
                 if ($item['imei']) $this->markEditedImeiSold($item['imei'], $soldAt, $item['warrantyDays']);
                 foreach ($item['gifts'] as $gift) if ($gift['imei']) $this->markEditedImeiSold($gift['imei'], $soldAt, (int) ($gift['product']->warranty_days ?? 0));
             }
+            // Gom thông tin đăng nhập cũ trước khi xóa dòng để giữ lại cho dòng không gửi lên giá trị mới.
+            $oldCredentialRows = $sale->items()->get()->filter(fn ($old) => $old->has_device_credentials);
+            $oldCredentialsByImei = $oldCredentialRows->filter(fn ($old) => $old->product_imei_id)->keyBy('product_imei_id');
+            $oldCredentialsByProduct = $oldCredentialRows->filter(fn ($old) => ! $old->product_imei_id)->groupBy(fn ($old) => $old->product_id . '|' . ($old->variant_id ?? 0));
             $sale->items()->delete();
             foreach ($newItems as $item) {
+                $previous = $item['imei']
+                    ? $oldCredentialsByImei->get($item['imei']->id)
+                    : $oldCredentialsByProduct->get($item['product']->id . '|' . ($item['variant']?->id ?? 0))?->shift();
+                $credentialValues = $item['credentials'] + [
+                    'device_screen_password' => $previous?->device_screen_password,
+                    'device_account_email' => $previous?->device_account_email,
+                    'device_account_password' => $previous?->device_account_password,
+                ];
                 $saleItem = $sale->items()->create([
+                    ...$credentialValues,
                     'product_id' => $item['product']->id,
                     'variant_id' => $item['variant']?->id,
                     'product_imei_id' => $item['imei']?->id,
@@ -860,6 +884,14 @@ class SaleController extends Controller
      * - Tính lại tạm tính/giảm giá/VAT/tổng tiền; khách đã trả dư thì ghi nhận là tiền thừa phải hoàn.
      * - Điều chỉnh công nợ khách và điểm tích lũy theo tổng mới.
      */
+    /** Xem lại mật khẩu/tài khoản máy khách để lại ở dòng hàng (giải mã theo yêu cầu). */
+    public function itemCredentials(SaleItem $saleItem): JsonResponse
+    {
+        abort_unless(\App\Support\DeviceCredentialAccess::allowed(request()->user()), 403);
+
+        return response()->json(\App\Support\DeviceCredentialAccess::payload($saleItem), 200, ['Cache-Control' => 'no-store, private']);
+    }
+
     public function cancelItems(Request $request, Sale $sale)
     {
         $data = $request->validate([

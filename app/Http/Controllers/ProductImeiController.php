@@ -319,6 +319,7 @@ class ProductImeiController extends Controller
             'sales' => $saleItems->map(fn (SaleItem $item) => [
                 'id' => $item->id,
                 'sale_id' => $item->sale?->id,
+                'has_credentials' => (bool) $item->has_device_credentials,
                 'code' => $item->sale?->code,
                 'customer_name' => $item->sale?->customer?->full_name,
                 'customer_phone' => $item->sale?->customer?->phone,
