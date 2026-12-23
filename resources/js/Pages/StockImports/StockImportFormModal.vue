@@ -563,7 +563,7 @@ const printPurchaseContract = () => {
                 ...(loose ? [{ name: item.name, variant: '', quantity: loose, unit: item.base_unit_name || 'Cái', price: looseUnitPrice(item, item.cost_price) }] : []),
             ]
         }
-        if (item.type === 'variant') return (item.rows || []).map(row => ({ name: item.name, variant: variantLabel(row.variant), quantity: row.quantity, unit: itemUnit(item), price: row.cost_price }))
+        if (item.type === 'variant') return (item.rows || []).map(row => ({ name: item.name, variant: variantLabel(row.variant), quantity: row.quantity, unit: row.is_loose ? (item.base_unit_name || 'Cái') : itemUnit(item), price: row.is_loose ? looseUnitPrice(item, row.cost_price) : row.cost_price }))
         return (item.imeis || []).map(row => ({
             name: item.name,
             variant: item.type === 'imei_variant' ? variantLabel((item.available_variants || item.variants || []).find(variant => Number(variant.id) === Number(row.variant_id))) : '',
@@ -1138,7 +1138,7 @@ const total = computed(() =>
                     ) =>
                         sum +
                         Math.max(0, Number(row.quantity || 0) - Number(row.gift_quantity || 0)) *
-                        importPrice(item, row.cost_price),
+                        rowPrice(item, row, row.cost_price),
                     0
                 )
 
@@ -1172,7 +1172,7 @@ const itemVatBase = (item) => {
     }
 
     const variantTotal = (item.rows || []).reduce(
-        (sum, row) => sum + Math.max(0, Number(row.quantity || 0)) * importPrice(item, row.sell_price),
+        (sum, row) => sum + Math.max(0, Number(row.quantity || 0)) * rowPrice(item, row, row.sell_price),
         0
     )
     const imeiTotal = (item.imeis || []).reduce(
@@ -1210,6 +1210,8 @@ const withGiftLine = (line, giftQuantity) => {
 const looseQty = (item) => (item.type === 'simple' && item.has_unit_conversion && Number(item.conversion_factor || 1) > 1)
     ? Math.max(0, Math.round(Number(item.loose_quantity || 0)))
     : 0
+// Giá theo dòng: dòng biến thể nhập lẻ tính theo đơn vị cơ sở.
+const rowPrice = (item, row, value) => row?.is_loose ? looseUnitPrice(item, value) : importPrice(item, value)
 const looseUnitPrice = (item, value) => Math.round(importPrice(item, value) / Math.max(1, Number(item.conversion_factor || 1)))
 
 const importPrice = (item, value) => {
@@ -1375,11 +1377,12 @@ const confirm = (payment = {}) => {
                 .flatMap(row => withGiftLine({
                     product_id: item.product_id,
                     variant_id: row.variant_id ?? null,
-                    unit_id: item.unit_id ?? null,
-                    unit_name: item.unit_name ?? itemUnit(item),
+                    unit_id: row.is_loose ? null : (item.unit_id ?? null),
+                    unit_name: row.is_loose ? (item.base_unit_name ?? null) : (item.unit_name ?? itemUnit(item)),
+                    ...(row.is_loose ? { import_in_base_unit: true } : {}),
                     quantity: Math.max(0, Math.round(Number(row.quantity || 0))),
-                    cost_price: importPrice(item, row.cost_price),
-                    sell_price: importPrice(item, row.sell_price),
+                    cost_price: rowPrice(item, row, row.cost_price),
+                    sell_price: rowPrice(item, row, row.sell_price),
                     has_vat: item.is_used ? false : Boolean(item.has_vat),
                     is_used: Boolean(item.is_used),
                     // Dòng chưa có BH riêng (thêm trước khi có tính năng này) thì dùng BH chung của sản phẩm.

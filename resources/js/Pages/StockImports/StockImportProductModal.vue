@@ -79,6 +79,7 @@ const entryModal = ref({
     customer_warranty_duration_value_input: null,
     customer_warranty_duration_unit_input: 'months',
     quantity_input: 1,
+    loose: false,
     cost_price_input: 0,
     sell_price_input: 0,
     // Khuyến mại: "gift" = mua X tặng Y (hàng tặng vẫn nhập kho, giá 0đ, số lượng đã gồm hàng tặng); "discount" = giảm tiền (số tiền hoặc %).
@@ -627,6 +628,14 @@ const changePriceUnitBasis = (basis) => {
     item.price_unit_basis = basis
 }
 
+// Nút chuyển "Thùng | Lẻ": chỉ hiện với sản phẩm thường/biến thể có quy đổi đơn vị.
+const canLoose = computed(() => {
+    const item = entryModal.value?.item
+    return Boolean(item && item.has_unit_conversion && Number(item.conversion_factor || 1) > 1
+        && !item.manage_stock_by_serial && (item.type === 'simple' || item.type === 'variant'))
+})
+const looseOn = computed(() => canLoose.value && Boolean(entryModal.value.loose))
+
 const resetEntryInputs = (keepPrices = false, keepVariant = false) => {
     const modal = entryModal.value
     const item = modal.item
@@ -638,6 +647,7 @@ const resetEntryInputs = (keepPrices = false, keepVariant = false) => {
     const selectedVariant = keepVariant ? variantSearch.value : ''
     modal.imei_input = ''
     modal.quantity_input = 1
+    modal.loose = false
     modal.variant_input = variantId
     modal.info_text_input = ''
     modal.account_input = ''
@@ -737,6 +747,7 @@ const selectVariantEntry = (index, copy = false) => {
     entryError.value = ''
     entryModal.value.variant_input = row.variant_id
     entryModal.value.quantity_input = Number(row.quantity || 1)
+    entryModal.value.loose = Boolean(row.is_loose)
     entryModal.value.warranty_duration_value_input = row.supplier_warranty_value || null
     entryModal.value.warranty_duration_unit_input = row.supplier_warranty_unit || 'months'
     entryModal.value.customer_warranty_duration_value_input = row.customer_warranty_value || null
@@ -764,6 +775,7 @@ const addEntry = async () => {
     if (modal.mode === 'variant') {
         const qty = Number(modal.quantity_input || 0)
         if (!qty) return false
+        const isLoose = looseOn.value
         const variants = item.available_variants || item.variants || []
         const variant = variants.find(v => Number(v.id) === Number(modal.variant_input))
         if (!variant) return false
@@ -778,6 +790,7 @@ const addEntry = async () => {
                 variant_id: variant.id,
                 variant,
                 quantity: qty,
+                is_loose: isLoose,
                 ...promo,
                 cost_price: priced.unitCost,
                 gift_quantity: priced.giftQty,
@@ -795,6 +808,7 @@ const addEntry = async () => {
         const mergeable = !(promoInfo?.type === 'discount' && promoInfo.dtype === 'amount')
         const exist = mergeable ? item.rows.find(row =>
             Number(row.variant_id) === Number(variant.id)
+            && Boolean(row.is_loose) === isLoose
             && Number(row.list_cost_price ?? row.cost_price) === promo.list_cost_price
             && (row.promo_type || null) === promo.promo_type
             && Number(row.promo_buy || 0) === Number(promo.promo_buy || 0)
@@ -816,6 +830,7 @@ const addEntry = async () => {
                 variant_id: variant.id,
                 variant,
                 quantity: qty,
+                is_loose: isLoose,
                 ...promo,
                 cost_price: priced.unitCost,
                 gift_quantity: priced.giftQty,
@@ -1060,23 +1075,34 @@ onBeforeUnmount(() => {
                     class="flex flex-wrap items-end gap-2.5 [&>*]:min-w-0 [&>*]:flex-[1_1_145px]"
                 >
 
+                    <!-- NÚT CHUYỂN: NHẬP THEO THÙNG/HỘP hoặc NHẬP LẺ (đơn vị cơ sở) -->
+                    <div v-if="canLoose" class="min-w-0 !flex-[1_1_100%]">
+                        <div class="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold" role="group" aria-label="Chọn đơn vị nhập">
+                            <button type="button" class="rounded-lg px-3 py-1.5 transition" :class="!looseOn ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'" @click="entryModal.loose = false">
+                                Nhập {{ entryModal.item.unit_name || 'thùng/hộp' }}
+                            </button>
+                            <button type="button" class="rounded-lg px-3 py-1.5 transition" :class="looseOn ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'" @click="entryModal.loose = true">
+                                Nhập lẻ ({{ entryModal.item.base_unit_name || 'cái' }})
+                            </button>
+                        </div>
+                        <span class="ml-2 text-[11px] text-slate-500">1 {{ entryModal.item.unit_name || 'thùng/hộp' }} = {{ entryModal.item.conversion_factor }} {{ entryModal.item.base_unit_name || 'cái' }}<template v-if="looseOn"> · giá nhập mỗi {{ entryModal.item.base_unit_name || 'cái' }} tự tính theo giá {{ entryModal.item.unit_name || 'thùng/hộp' }}</template></span>
+                    </div>
+
                     <!-- INPUT: SẢN PHẨM THƯỜNG -->
-                    <div v-if="entryModal.mode === 'normal'" class="min-w-0">
+                    <div v-if="entryModal.mode === 'normal' && !looseOn" class="min-w-0">
                         <FloatingInput
                             v-model.number="entryModal.item.quantity"
                             type="number"
                             :min="Number(entryModal.item.loose_quantity || 0) > 0 ? 0 : 1"
-                            :label="entryModal.item.has_unit_conversion && Number(entryModal.item.conversion_factor || 1) > 1 ? `Số lượng nhập (${entryModal.item.unit_name || 'thùng/hộp'})` : 'Số lượng nhập'"
+                            :label="canLoose ? `Số lượng nhập (${entryModal.item.unit_name || 'thùng/hộp'})` : 'Số lượng nhập'"
                         />
                     </div>
-
-                    <!-- NHẬP LẺ: thêm số lượng đơn vị cơ sở bên cạnh thùng/hộp -->
-                    <div v-if="entryModal.mode === 'normal' && entryModal.item.has_unit_conversion && Number(entryModal.item.conversion_factor || 1) > 1" class="min-w-0">
+                    <div v-if="entryModal.mode === 'normal' && looseOn" class="min-w-0">
                         <FloatingInput
                             v-model.number="entryModal.item.loose_quantity"
                             type="number"
                             min="0"
-                            :label="`Nhập lẻ thêm (${entryModal.item.base_unit_name || 'cái'})`"
+                            :label="`Số lượng lẻ (${entryModal.item.base_unit_name || 'cái'})`"
                         />
                     </div>
 
@@ -1140,7 +1166,7 @@ onBeforeUnmount(() => {
                             v-model.number="entryModal.quantity_input"
                             type="number"
                             min="1"
-                            label="Số lượng"
+                            :label="looseOn ? `Số lượng lẻ (${entryModal.item.base_unit_name || 'cái'})` : 'Số lượng'"
                         />
                     </div>
 
@@ -1419,7 +1445,7 @@ onBeforeUnmount(() => {
                                     <Layers class="h-4 w-4 shrink-0 text-violet-500" />
                                     <span class="break-words text-sm font-bold text-slate-900">{{ variantLabel(row.variant) }}</span>
                                 </span>
-                                <span class="text-xs font-medium text-slate-600">SL: {{ row.quantity }}</span>
+                                <span class="text-xs font-medium text-slate-600">SL: {{ row.quantity }}<template v-if="row.is_loose"> {{ entryModal.item.base_unit_name || 'cái' }} (lẻ)</template></span>
                                 <span v-if="promoBadge(row)" class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700" :title="promoBadge(row).title">
                                     <Gift class="h-3 w-3" />{{ promoBadge(row).text }}
                                 </span>
