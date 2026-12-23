@@ -39,6 +39,7 @@ class CustomerController extends Controller
                 'id',
                 'code',
                 'full_name',
+                'nickname',
                 'phone',
                 'birthday',
                 'gender',
@@ -121,6 +122,8 @@ class CustomerController extends Controller
         $data = $request->validate([
 
             'full_name' => ['required', 'string', 'max:255'],
+
+            'nickname' => ['nullable', 'string', 'max:100'],
 
             'phone' => ['nullable', 'string', 'max:20'],
 
@@ -215,6 +218,7 @@ class CustomerController extends Controller
         $request->merge(['cccd' => Customer::normalizeCccd($request->input('cccd'))]);
         $data = $request->validate([
             'full_name' => ['required', 'string'],
+            'nickname' => ['nullable', 'string', 'max:100'],
             'phone' => ['nullable', 'string'],
             'birthday' => ['nullable', 'date'],
             'gender' => ['nullable', 'string'],
@@ -284,6 +288,7 @@ class CustomerController extends Controller
                 'id',
                 'code',
                 'full_name',
+                'nickname',
                 'phone',
                 'cccd',
             ])

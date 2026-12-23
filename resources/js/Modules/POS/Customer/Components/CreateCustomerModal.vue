@@ -30,6 +30,7 @@ const emit = defineEmits([
 ])
 
 const fullName = ref('')
+const nickname = ref('')
 const phone = ref('')
 const faceConsent = ref(true) // DEMO: mặc định đồng ý, sửa lại thành false khi chạy thật
 const nameInput = ref(null)
@@ -62,6 +63,7 @@ const submit = () => {
         'save',
         {
             full_name: fullName.value,
+            nickname: nickname.value,
             phone: phone.value,
             ...(props.askFaceConsent ? { face_consent: faceConsent.value } : {}),
         }
@@ -98,6 +100,10 @@ const openFullDetail = () => {
         <label class="block text-sm font-semibold text-slate-700">
             Họ tên
             <input ref="nameInput" v-model="fullName" class="mt-1 w-full rounded-lg border border-slate-300 p-3 font-normal">
+        </label>
+        <label class="block text-sm font-semibold text-slate-700">
+            Biệt hiệu / gợi nhớ <span class="font-normal text-slate-400">(không in hóa đơn)</span>
+            <input v-model="nickname" maxlength="100" class="mt-1 w-full rounded-lg border border-slate-300 p-3 font-normal">
         </label>
         <label class="block text-sm font-semibold text-slate-700">
             Số điện thoại

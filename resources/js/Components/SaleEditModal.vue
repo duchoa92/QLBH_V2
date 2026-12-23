@@ -2,7 +2,7 @@
 import { showPaymentResult } from '@/utils/paymentResult'
 import { computed, ref, watch } from 'vue'
 import { useForm, usePage } from '@inertiajs/vue3'
-import { Plus, Save, Trash2, MessageSquare, Gift, Receipt } from 'lucide-vue-next'
+import { Plus, Save, Trash2, MessageSquare, Gift, Receipt, UserPlus } from 'lucide-vue-next'
 import BaseModal from '@/Components/UI/BaseModal.vue'
 import { formatMoney, formatDate, formatDatePlusDays } from '@/utils/format'
 import FloatingInput from '@/Components/UI/FloatingInput.vue'
@@ -15,6 +15,9 @@ import SelectProductModal from '@/Modules/POS/Product/Components/SelectProductMo
 import CheckoutModal from '@/Modules/POS/Payment/Components/CheckoutModal.vue'
 import SearchMatchLine from '@/Components/UI/SearchMatchLine.vue'
 import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
+import { customerDisplayName } from '@/utils/customerName'
+import CustomerFormModal from '@/Pages/Customers/CustomerFormModal.vue'
+import { openModal } from '@/Stores/modal'
 
 const props = defineProps({ sale: { type: Object, required: true }, blockedReason: { type: String, default: '' } })
 const page = usePage()
@@ -286,6 +289,20 @@ const searchCustomers = () => {
 }
 const hideCustomerSearchResults = () => { customerSearchOpen.value = false }
 const hideProductSearchResults = () => { productSearchOpen.value = false }
+// Thêm khách hàng mới ngay trong cửa sổ sửa hóa đơn: điền sẵn phần đã gõ (SĐT hoặc tên), lưu xong tự chọn khách đó.
+const createCustomer = () => {
+    const typed = customerQuery.value.trim()
+    const isPhone = /^[0-9+\s.-]{8,}$/.test(typed)
+    openModal(CustomerFormModal, {
+        props: {
+            title: 'Thêm khách hàng mới',
+            apiMode: true,
+            customer: typed ? (isPhone ? { phone: typed.replace(/[^0-9+]/g, '') } : { full_name: typed }) : {},
+        },
+        onUpdated: (customer) => { if (customer?.id) chooseCustomer(customer) },
+    })
+}
+
 const chooseCustomer = (customer) => {
     selectedCustomer.value = customer
     form.customer_id = customer.id
@@ -635,12 +652,13 @@ const confirmItemOptions = ({ variant, imei }) => {
             <div class="space-y-3 p-3 sm:p-4">
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <section class="min-w-0 p-1">
-                    <div v-if="selectedCustomer" class="flex h-10 w-full items-center justify-between rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm"><span class="min-w-0 truncate font-semibold text-blue-900">{{ selectedCustomer.full_name }} <small class="font-normal text-blue-600">{{ selectedCustomer.phone || '' }}</small></span><button type="button" @click="clearCustomer" class="ml-2 shrink-0 text-xs text-blue-700">Đổi khách</button></div>
+                    <div v-if="selectedCustomer" class="flex h-10 w-full items-center justify-between rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm"><span class="min-w-0 truncate font-semibold text-blue-900">{{ customerDisplayName(selectedCustomer) }} <small class="font-normal text-blue-600">{{ selectedCustomer.phone || '' }}</small></span><span class="ml-2 flex shrink-0 items-center gap-2"><button type="button" @click="createCustomer" class="inline-flex items-center gap-1 text-xs font-semibold text-blue-700"><UserPlus class="h-3.5 w-3.5" />Khách mới</button><button type="button" @click="clearCustomer" class="text-xs text-blue-700">Đổi khách</button></span></div>
                     <div v-else v-click-outside="hideCustomerSearchResults" class="relative">
                         <FloatingInput v-model="customerQuery" label="Khách hàng" placeholder-text="Khách lẻ · tìm theo tên, SĐT hoặc CCCD" input-class="!h-10 !rounded-lg !border-slate-300 !py-2 !pl-3 !pr-12 focus:!border-blue-500" @focus="customerSearchOpen = true" @input="searchCustomers" />
                         <CustomerIdCardScanner class="absolute right-1 top-1/2 -translate-y-1/2 " @search="customerQuery = $event; customerSearchOpen = true; searchCustomers()" />
-                        <div v-if="customerSearchOpen && customerResults.length" class="absolute left-0 right-0 top-full z-20 mt-0.5 max-h-48 overflow-y-auto rounded-md border bg-white shadow-lg">
-                            <button v-for="customer in customerResults" :key="customer.id" type="button" @click="chooseCustomer(customer)" class="block w-full border-b px-3 py-2 text-left text-sm hover:bg-blue-50"><b><SearchHighlight :text="customer.full_name" :keyword="customerQuery" /></b><span class="ml-2 text-xs text-slate-500"><SearchHighlight :text="customer.phone || customer.code || ''" :keyword="customerQuery" /></span><SearchMatchLine :match="customer.search_match" :keyword="customerQuery" :visible="['Tên', 'SĐT', 'Mã']" /></button>
+                        <div v-if="customerSearchOpen && (customerResults.length || customerQuery.trim().length >= 2)" class="absolute left-0 right-0 top-full z-20 mt-0.5 max-h-48 overflow-y-auto rounded-md border bg-white shadow-lg">
+                            <button type="button" class="flex w-full items-center gap-1.5 border-b bg-blue-50/60 px-3 py-2 text-left text-sm font-semibold text-blue-700 hover:bg-blue-100" @click="createCustomer"><UserPlus class="h-4 w-4" />Thêm khách hàng mới<span v-if="customerQuery.trim()" class="truncate font-normal text-blue-600">“{{ customerQuery.trim() }}”</span></button>
+                            <button v-for="customer in customerResults" :key="customer.id" type="button" @click="chooseCustomer(customer)" class="block w-full border-b px-3 py-2 text-left text-sm hover:bg-blue-50"><b><SearchHighlight :text="customer.full_name" :keyword="customerQuery" /></b><span v-if="customer.nickname" class="ml-1 text-xs text-slate-500">(<SearchHighlight :text="customer.nickname" :keyword="customerQuery" />)</span><span class="ml-2 text-xs text-slate-500"><SearchHighlight :text="customer.phone || customer.code || ''" :keyword="customerQuery" /></span><SearchMatchLine :match="customer.search_match" :keyword="customerQuery" :visible="['Tên', 'SĐT', 'Mã']" /></button>
                         </div>
                     </div>
                     <p v-if="searchingCustomers" class="mt-1 text-xs text-slate-400">Đang tìm khách hàng…</p>

@@ -373,7 +373,7 @@ onBeforeUnmount(() => {
                         <User :size="15" />
                     </span>
                     <span class="min-w-0 flex-1 truncate text-xs font-semibold leading-tight text-slate-900" :title="props.customer.full_name">
-                            {{ props.customer.full_name }}<span v-if="props.customer.phone" class="font-normal text-slate-400"> - {{ props.customer.phone }}</span>
+                            {{ props.customer.full_name }}<span v-if="props.customer.nickname" class="font-medium text-slate-500"> ({{ props.customer.nickname }})</span><span v-if="props.customer.phone" class="font-normal text-slate-400"> - {{ props.customer.phone }}</span>
                             <button
                                 v-if="Number(props.customer.debt_balance) > 0"
                                 type="button"
@@ -537,8 +537,8 @@ onBeforeUnmount(() => {
                             ]"
                         >
                             <div class="flex items-center justify-between gap-2">
-                                <span class="min-w-0 truncate text-sm font-semibold text-slate-900">
-                                    <SearchHighlight :text="customer.full_name" :keyword="keyword" />
+                                <span class="min-w-0 line-clamp-2 break-words text-sm font-semibold text-slate-900">
+                                    <SearchHighlight :text="customer.full_name" :keyword="keyword" /><span v-if="customer.nickname" class="font-medium text-slate-500"> (<SearchHighlight :text="customer.nickname" :keyword="keyword" />)</span>
                                 </span>
                                 <span
                                     v-if="Number(customer.debt_balance || 0) > 0"

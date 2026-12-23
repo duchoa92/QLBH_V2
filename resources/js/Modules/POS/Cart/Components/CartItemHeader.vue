@@ -31,7 +31,7 @@ const props = defineProps({
 
 const noteCount = computed(() => props.item.note?.trim() ? 1 : 0)
 const giftCount = computed(() => (props.item.gifts || []).reduce((total, gift) => total + Math.max(1, Number(gift.quantity ?? 1)), 0) + (Number(props.item.discount_value || 0) > 0 ? 1 : 0))
-const securityCount = computed(() => (props.item.device_screen_password || props.item.device_account_email || props.item.device_account_password || props.item.has_device_credentials) ? 1 : 0)
+const securityCount = computed(() => (props.item.device_screen_password || props.item.device_account_email || props.item.device_account_password || props.item.device_screen_pattern || props.item.has_device_credentials) ? 1 : 0)
 const warrantyCount = computed(() => Number(props.item.customer_warranty_days ?? props.item.warranty_days ?? 0) > 0 ? 1 : 0)
 
 const emit = defineEmits([

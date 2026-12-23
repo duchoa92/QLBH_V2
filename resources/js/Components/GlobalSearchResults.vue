@@ -49,8 +49,8 @@ const open = (event, name, payload) => {
                         @mouseenter="emit('hover', index)"
                     >
                         <span class="min-w-0 flex-1">
-                            <span class="block truncate text-sm font-bold leading-tight text-slate-800"><SearchHighlight :text="result.label" :keyword="keyword" /></span>
-                            <span v-if="result.detail" class="mt-0.5 block truncate text-xs text-slate-500"><SearchHighlight :text="result.detail" :keyword="keyword" /></span>
+                            <span class="block line-clamp-2 break-words text-sm font-bold leading-tight text-slate-800" :title="result.label"><SearchHighlight :text="result.label" :keyword="keyword" /></span>
+                            <span v-if="result.detail" class="mt-0.5 block line-clamp-2 break-words text-xs text-slate-500" :title="result.detail"><SearchHighlight :text="result.detail" :keyword="keyword" /></span>
                             <SearchMatchLine :match="result.match" :keyword="keyword" :visible="['Tên', 'Chi tiết']" />
                         </span>
                         <span v-if="result.badge" class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold" :class="tones[result.badge.tone]">{{ result.badge.text }}</span>

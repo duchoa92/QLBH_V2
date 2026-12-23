@@ -42,6 +42,7 @@ import BaseModal from '@/Components/UI/BaseModal.vue'
 import { patchQuery, readQuery } from '@/Composables/useUrlState'
 import LookupSuggestionItem from './LookupSuggestionItem.vue'
 import DeviceCredentialsViewer from '@/Components/DeviceCredentialsViewer.vue'
+import SaleSearchModal from '@/Components/Search/SaleSearchModal.vue'
 
 defineOptions({
     layout: AdminLayout,
@@ -326,6 +327,16 @@ const openEvent = (item) => {
     selectedEvent.value = item
     writeUrl({ event: `${item.type}:${item.id}` })
 }
+// Bấm mã hóa đơn / khách hàng / phiếu sửa trong kết quả để xem chi tiết.
+const viewSaleId = ref(null)
+const openLink = (link) => {
+    if (!link) return
+    if (link.kind === 'sale') { viewSaleId.value = link.id; return }
+    selectedEvent.value = null
+    if (link.kind === 'customer') selectSuggestion({ type: 'customer', id: link.id })
+    else if (link.kind === 'repair') selectSuggestion({ type: 'repair', repair_id: link.id })
+}
+
 const closeEvent = () => {
     selectedEvent.value = null
     writeUrl({ event: null })
@@ -713,8 +724,8 @@ const eventDetail = computed(() => {
     if (!item) return null
 
     const rows = []
-    const add = (label, value, show = true) => {
-        if (show) rows.push({ label, value: value === null || value === undefined || value === '' ? '-' : value })
+    const add = (label, value, show = true, link = null) => {
+        if (show) rows.push({ label, value: value === null || value === undefined || value === '' ? '-' : value, link: value ? link : null })
     }
 
     if (item.type === 'import') {
@@ -727,8 +738,8 @@ const eventDetail = computed(() => {
     }
 
     if (item.type === 'sale') {
-        add('Mã hóa đơn', item.code)
-        add('Khách hàng', item.customer_name || 'Khách lẻ')
+        add('Mã hóa đơn', item.code, true, item.sale_id ? { kind: 'sale', id: item.sale_id } : null)
+        add('Khách hàng', item.customer_name || 'Khách lẻ', true, item.customer_id ? { kind: 'customer', id: item.customer_id } : null)
         add('Số điện thoại', item.customer_phone)
         add('Đơn giá', money(item.unit_price))
         add('Giảm giá', money(item.discount_value))
@@ -737,9 +748,9 @@ const eventDetail = computed(() => {
         return { amountLabel: 'Thành tiền', amount: money(item.subtotal), rows }
     }
 
-    add('Mã phiếu sửa', item.code)
+    add('Mã phiếu sửa', item.code, true, item.id ? { kind: 'repair', id: item.id } : null)
     add('Thiết bị', item.device_name)
-    add('Khách gửi sửa', eventPartner(item))
+    add('Khách gửi sửa', eventPartner(item), true, item.customer_id ? { kind: 'customer', id: item.customer_id } : null)
     add('Yêu cầu sửa', item.repair_request)
     add('Kỹ thuật viên', item.technician_name)
     add('Chi phí dự kiến', money(item.estimated_cost))
@@ -1206,11 +1217,14 @@ const historyCount = type => type === 'all'
                                 Khách hàng gần nhất
                             </h3>
                             <template v-if="result.customer">
-                                <div class="font-bold text-slate-900">{{ result.customer.name || 'Khách lẻ' }}</div>
+                                <button v-if="result.customer.id" type="button" class="text-left font-bold text-indigo-600 underline decoration-dotted underline-offset-2 hover:text-indigo-800" title="Bấm để xem hồ sơ khách hàng" @click="openLink({ kind: 'customer', id: result.customer.id })">{{ result.customer.name || 'Khách lẻ' }}</button>
+                                <div v-else class="font-bold text-slate-900">{{ result.customer.name || 'Khách lẻ' }}</div>
                                 <div class="mt-0.5 text-sm text-slate-600">{{ result.customer.phone || 'Chưa có số điện thoại' }}</div>
                                 <div class="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
                                     {{ customerSourceLabel }}
-                                    <span class="font-bold text-slate-700">{{ result.customer.reference_code }}</span>
+                                    <button v-if="result.customer.source === 'sale' && result.customer.sale_id" type="button" class="font-bold text-indigo-600 underline decoration-dotted underline-offset-2 hover:text-indigo-800" title="Bấm để xem hóa đơn" @click="openLink({ kind: 'sale', id: result.customer.sale_id })">{{ result.customer.reference_code }}</button>
+                                    <button v-else-if="result.customer.source === 'repair' && result.customer.repair_id" type="button" class="font-bold text-indigo-600 underline decoration-dotted underline-offset-2 hover:text-indigo-800" title="Bấm để xem phiếu sửa" @click="openLink({ kind: 'repair', id: result.customer.repair_id })">{{ result.customer.reference_code }}</button>
+                                    <span v-else class="font-bold text-slate-700">{{ result.customer.reference_code }}</span>
                                     <div class="mt-0.5">{{ formatDate(result.customer.happened_at) }}</div>
                                 </div>
                             </template>
@@ -1328,6 +1342,7 @@ const historyCount = type => type === 'all'
             </div>
         </DataPanel>
 
+        <SaleSearchModal v-if="viewSaleId" :sale-id="viewSaleId" @close="viewSaleId = null" />
         <BaseModal v-if="selectedEvent && eventDetail" :title="`${eventTypeLabel(selectedEvent)} · ${selectedEvent.title}`" size="md" @close="closeEvent">
             <div class="space-y-4 p-4 text-sm">
                 <div class="flex items-center justify-between gap-3 rounded-xl border p-4" :class="eventColorClasses(selectedEvent)">
@@ -1345,7 +1360,10 @@ const historyCount = type => type === 'all'
                 <dl class="divide-y divide-slate-100 rounded-xl border border-slate-200">
                     <div v-for="row in eventDetail.rows" :key="row.label" class="flex items-start justify-between gap-6 px-4 py-2.5">
                         <dt class="shrink-0 text-slate-500">{{ row.label }}</dt>
-                        <dd class="min-w-0 break-words text-right font-semibold text-slate-900">{{ row.value }}</dd>
+                        <dd class="min-w-0 break-words text-right font-semibold text-slate-900">
+                            <button v-if="row.link" type="button" class="text-indigo-600 underline decoration-dotted underline-offset-2 hover:text-indigo-800" title="Bấm để xem chi tiết" @click="openLink(row.link)">{{ row.value }}</button>
+                            <template v-else>{{ row.value }}</template>
+                        </dd>
                     </div>
                 </dl>
                 <div v-if="selectedEvent.type === 'sale' && selectedEvent.has_credentials" class="rounded-xl border border-amber-200 bg-amber-50/50 p-3">

@@ -1,4 +1,5 @@
 <script setup>
+import { customerDisplayName } from '@/utils/customerName'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { router, usePage } from '@inertiajs/vue3'
 import {
@@ -279,6 +280,7 @@ const getCustomerName = (sale) => {
     if (!sale?.customer) return 'Khách lẻ'
     return sale.customer.full_name || sale.customer.name || 'Khách lẻ'
 }
+const getCustomerDisplay = (sale) => customerDisplayName(sale?.customer, 'Khách lẻ')
 const getCustomerPhone = (sale) => sale?.customer?.phone || 'Không có SĐT'
 
 // In hóa đơn
@@ -576,7 +578,7 @@ const saleSearchMatches = (sale) => {
                                     title="Bấm để lọc theo khách hàng này"
                                     @click.stop="filterByCustomer(getCustomerName(sale))"
                                 >
-                                    <HighlightText :text="getCustomerName(sale)" :keyword="search" />
+                                    <HighlightText :text="getCustomerDisplay(sale)" :keyword="search" />
                                 </span>
                                 <div class="mt-0.5 flex items-center gap-1 text-[10px] font-medium text-slate-400">
                                     <Phone class="h-3 w-3" />
@@ -699,7 +701,7 @@ const saleSearchMatches = (sale) => {
                         <div class="flex items-start justify-between gap-3">
                             <div class="min-w-0">
                                 <div class="truncate text-sm font-bold text-slate-800">
-                                    <HighlightText :text="getCustomerName(sale)" :keyword="search" />
+                                    <HighlightText :text="getCustomerDisplay(sale)" :keyword="search" />
                                 </div>
                                 <div class="mt-0.5 flex items-center gap-1 text-[11px] text-slate-400"><Phone class="h-3 w-3" /> {{ getCustomerPhone(sale) }}</div>
                             </div>

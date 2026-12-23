@@ -193,7 +193,7 @@ watch(() => page.url, openDetailFromGlobalSearch, { immediate: true })
                 <template #row="{ row }">
                     <td class="px-3.5 py-2.5 font-medium text-slate-700"><HighlightText :text="row.code" :keyword="search" /></td>
                     <td class="px-3.5 py-2.5 font-semibold text-slate-900">
-                        <span :class="row.is_active === false ? 'text-slate-400 line-through decoration-slate-300' : ''"><HighlightText :text="row.full_name" :keyword="search" /></span>
+                        <span :class="row.is_active === false ? 'text-slate-400 line-through decoration-slate-300' : ''"><HighlightText :text="row.full_name" :keyword="search" /><span v-if="row.nickname" class="ml-1 font-medium text-slate-500">(<HighlightText :text="row.nickname" :keyword="search" />)</span></span>
                         <span v-if="row.is_active === false" class="ml-2 inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 align-middle text-[10px] font-bold text-rose-700"><Ban class="h-3 w-3" />Đã chặn</span>
                     </td>
                     <td class="px-3.5 py-2.5 text-slate-600"><HighlightText v-if="row.phone" :text="row.phone" :keyword="search" /><template v-else>—</template></td>
@@ -227,7 +227,7 @@ watch(() => page.url, openDetailFromGlobalSearch, { immediate: true })
             <!-- Thẻ trên điện thoại: tên + trạng thái, số liệu chính, nút thao tác có chữ -->
             <template #mobile-title="{ row }">
                 <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span class="break-words text-sm font-bold" :class="row.is_active === false ? 'text-slate-400 line-through decoration-slate-300' : 'text-slate-900'"><HighlightText :text="row.full_name" :keyword="search" /></span>
+                    <span class="break-words text-sm font-bold" :class="row.is_active === false ? 'text-slate-400 line-through decoration-slate-300' : 'text-slate-900'"><HighlightText :text="row.full_name" :keyword="search" /><span v-if="row.nickname" class="ml-1 font-medium text-slate-500">(<HighlightText :text="row.nickname" :keyword="search" />)</span></span>
                     <span v-if="row.is_active === false" class="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700"><Ban class="h-3 w-3" />Đã chặn</span>
                 </div>
                 <div class="mt-0.5 text-xs text-slate-500"><HighlightText :text="row.code" :keyword="search" /> · <HighlightText v-if="row.phone" :text="row.phone" :keyword="search" /><template v-else>Chưa có SĐT</template></div>

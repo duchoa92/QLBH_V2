@@ -133,7 +133,7 @@ class SaleController extends Controller
         if (mb_strlen($term) < 2) return response()->json([]);
 
         $customers = Customer::query()
-            ->select('id', 'code', 'full_name', 'phone', 'cccd', 'email', 'address')
+            ->select('id', 'code', 'full_name', 'nickname', 'phone', 'cccd', 'email', 'address')
             ->where(function ($query) use ($term): void {
                 FuzzyMatcher::applyTokens($query, $term, ['full_name', 'search_text', 'phone', 'cccd', 'code']);
             })

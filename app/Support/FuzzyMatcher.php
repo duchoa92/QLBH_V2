@@ -28,7 +28,13 @@ class FuzzyMatcher
     {
         $len = strlen($token);
 
-        return $len >= 8 ? 2 : ($len >= 4 ? 1 : 0);
+        // Từ có chữ số (đời máy, dung lượng, mã, model: 14, 128gb, a2894...) phải khớp đúng, không cho sai lệch:
+        // nếu không "note 14" sẽ lẫn "note 13", "a1234" lẫn "a1235" và không phân biệt được kết quả.
+        if (preg_match('/\d/', $token)) {
+            return 0;
+        }
+
+        return $len >= 8 ? 2 : ($len >= 5 ? 1 : 0);
     }
 
     /**
@@ -307,7 +313,15 @@ class FuzzyMatcher
             }
 
             return ['item' => $item, 'score' => $relevance['score'] ?? 0, 'index' => $index];
-        })->sort(fn ($a, $b) => [$b['score'], $a['index']] <=> [$a['score'], $b['index']])
+        });
+
+        // Đã có kết quả khớp đủ từ khóa (>= 300 điểm) thì bỏ các kết quả chỉ "gần giống" (60-200 điểm) để danh sách không bị loãng.
+        $hasStrong = $ranked->contains(fn ($row) => $row['score'] >= 300);
+        if ($hasStrong) {
+            $ranked = $ranked->reject(fn ($row) => $row['score'] > 0 && $row['score'] <= 200);
+        }
+
+        $ranked = $ranked->sort(fn ($a, $b) => [$b['score'], $a['index']] <=> [$a['score'], $b['index']])
             ->pluck('item')->values();
 
         return $limit !== null ? $ranked->take($limit)->values() : $ranked;

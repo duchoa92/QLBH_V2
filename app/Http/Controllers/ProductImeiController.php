@@ -233,6 +233,8 @@ class ProductImeiController extends Controller
         $latestRepair = $repairs->first();
         $customer = $latestSale?->customer
             ? [
+                'id' => $latestSale->customer->id,
+                'sale_id' => $latestSale->id,
                 'name' => $latestSale->customer->full_name,
                 'phone' => $latestSale->customer->phone,
                 'source' => 'sale',
@@ -241,6 +243,8 @@ class ProductImeiController extends Controller
             ]
             : ($latestRepair && ($latestRepair->customer?->full_name || $latestRepair->customer?->phone || $latestRepair->contact_phone)
                 ? [
+                    'id' => $latestRepair->customer?->id,
+                    'repair_id' => $latestRepair->id,
                     'name' => $latestRepair->customer?->full_name,
                     'phone' => $latestRepair->customer?->phone ?: $latestRepair->contact_phone,
                     'source' => 'repair',
@@ -321,6 +325,7 @@ class ProductImeiController extends Controller
                 'sale_id' => $item->sale?->id,
                 'has_credentials' => (bool) $item->has_device_credentials,
                 'code' => $item->sale?->code,
+                'customer_id' => $item->sale?->customer_id,
                 'customer_name' => $item->sale?->customer?->full_name,
                 'customer_phone' => $item->sale?->customer?->phone,
                 'unit_price' => $item->unit_price,
@@ -338,6 +343,7 @@ class ProductImeiController extends Controller
                 'code' => $repair->code,
                 'device_name' => $repair->device_name,
                 'contact_phone' => $repair->contact_phone,
+                'customer_id' => $repair->customer_id,
                 'customer_name' => $repair->customer?->full_name,
                 'customer_phone' => $repair->customer?->phone,
                 'repair_request' => $repair->repair_request,

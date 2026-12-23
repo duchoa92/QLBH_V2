@@ -17,6 +17,7 @@ class Customer extends Model
     protected $fillable = [
         'code',
         'full_name',
+        'nickname',
         'phone',
         'email',
         'birthday',
@@ -204,7 +205,7 @@ class Customer extends Model
 
             $customer->search_text =
                 self::normalizeSearch(
-                    $customer->full_name ?? ''
+                    trim(($customer->full_name ?? '') . ' ' . ($customer->nickname ?? ''))
                 );
 
         });

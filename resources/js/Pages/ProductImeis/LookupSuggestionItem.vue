@@ -90,8 +90,8 @@ const statusBadge = computed(() => {
 <template>
     <div v-if="isLine" class="flex items-start gap-3 px-3.5 py-2.5">
         <span class="min-w-0 flex-1">
-            <span class="block truncate text-sm font-semibold text-slate-800"><HighlightText :text="title" :keyword="keyword" /></span>
-            <span v-if="detailLine" class="mt-0.5 block truncate text-xs text-slate-500"><HighlightText :text="detailLine" :keyword="keyword" /></span>
+            <span class="block line-clamp-2 break-words text-sm font-semibold text-slate-800"><HighlightText :text="title" :keyword="keyword" /></span>
+            <span v-if="detailLine" class="mt-0.5 block line-clamp-2 break-words text-xs text-slate-500"><HighlightText :text="detailLine" :keyword="keyword" /></span>
         </span>
     </div>
 
@@ -118,7 +118,7 @@ const statusBadge = computed(() => {
                 </template>
             </span>
             <span v-else-if="detailLine" class="mt-0.5 block truncate font-mono text-xs text-slate-600"><HighlightText :text="detailLine" :keyword="keyword" /></span>
-            <span v-if="customerLine" class="mt-0.5 block truncate text-xs text-slate-500"><HighlightText :text="customerLine" :keyword="keyword" /></span>
+            <span v-if="customerLine" class="mt-0.5 block line-clamp-2 break-words text-xs text-slate-500"><HighlightText :text="customerLine" :keyword="keyword" /></span>
         </span>
         <span class="flex shrink-0 flex-col items-end gap-1">
             <span v-if="item.match" class="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">{{ item.match }}</span>

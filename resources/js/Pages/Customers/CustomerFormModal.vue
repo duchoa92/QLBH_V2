@@ -76,6 +76,7 @@ let cccdCheckPromise = null
 
 const form = useForm({
     full_name: props.customer?.full_name || '',
+    nickname: props.customer?.nickname || '',
     phone: props.customer?.phone || '',
     birthday: props.customer?.birthday || '',
     gender: props.customer?.gender || '',
@@ -356,6 +357,23 @@ onMounted(async () => {
     }
 })
 
+// Họ & tên đệm + Tên: ghép lại thành họ tên đầy đủ (full_name) khi lưu; nhập từ CCCD thì tự tách.
+const splitFullName = (value) => {
+    const parts = String(value || '').trim().split(/\s+/).filter(Boolean)
+    return parts.length < 2 ? { last: '', first: parts[0] || '' } : { last: parts.slice(0, -1).join(' '), first: parts[parts.length - 1] }
+}
+const initialName = splitFullName(form.full_name)
+const nameLast = ref(initialName.last)
+const nameFirst = ref(initialName.first)
+const composedName = () => [nameLast.value, nameFirst.value].map(part => String(part || '').trim()).filter(Boolean).join(' ')
+watch([nameLast, nameFirst], () => { form.full_name = composedName() })
+watch(() => form.full_name, (value) => {
+    if (String(value || '').trim() === composedName()) return
+    const parts = splitFullName(value)
+    nameLast.value = parts.last
+    nameFirst.value = parts.first
+})
+
 const submitViaApi = async () => {
     form.processing = true
     form.clearErrors()
@@ -424,11 +442,25 @@ const submit = async () => {
         @close="emit('close')"
     >
         <div class="grid gap-4 md:grid-cols-2">
+            <div class="grid grid-cols-[3fr_2fr] gap-2">
+                <FloatingInput
+                    v-model="nameLast"
+                    id="customer-last-name"
+                    label="Họ và tên đệm"
+                />
+                <FloatingInput
+                    v-model="nameFirst"
+                    id="customer-first-name"
+                    label="Tên"
+                    :error="form.errors.full_name"
+                />
+            </div>
+
             <FloatingInput
-                v-model="form.full_name"
-                id="customer-full-name"
-                label="Họ tên"
-                :error="form.errors.full_name"
+                v-model="form.nickname"
+                id="customer-nickname"
+                label="Biệt hiệu / gợi nhớ (không in hóa đơn)"
+                :error="form.errors.nickname"
             />
 
             <FloatingInput

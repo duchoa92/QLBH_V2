@@ -12,6 +12,7 @@ class CustomerService
         return Customer::create([
             'code' => $this->generateCode(),
             'full_name' => $data['full_name'],
+            'nickname' => filled($data['nickname'] ?? null) ? trim($data['nickname']) : null,
             'phone' => $data['phone'] ?? null,
             'birthday' => $data['birthday'] ?? null,
             'gender' => $data['gender'] ?? null,
