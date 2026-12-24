@@ -9,10 +9,14 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use App\Models\Repair;
+use App\Models\RecurringExpense;
 use App\Support\RevenueAlert;
 
 class NotificationController extends Controller
 {
+    /** @var array<string, bool> */
+    private array $expenseReminderState = [];
+
     public function index(Request $request): JsonResponse
     {
         $this->dispatchDueReminders();
@@ -56,6 +60,10 @@ class NotificationController extends Controller
             return false;
         }
 
+        if (($notification['reminder_kind'] ?? null) === 'recurring_expense' && ! $this->expenseStillDue($notification)) {
+            return false;
+        }
+
         $permission = $notification['required_permission'] ?? null;
         if (! is_string($permission) || $permission === '') {
             $url = $this->internalPath($notification['url'] ?? null);
@@ -79,6 +87,24 @@ class NotificationController extends Controller
         }
 
         return $permission === null || $user->can($permission);
+    }
+
+    /** Nhắc chi phí chỉ còn hiện khi lịch đang bật, đúng kỳ đến hạn và kỳ đó chưa thanh toán. */
+    private function expenseStillDue(array $data): bool
+    {
+        $key = (string) ($data['reminder_key'] ?? '');
+        if (preg_match('/^expense:(\d+):(\d{4}-\d{2})$/', $key, $parts) !== 1) {
+            return true;
+        }
+
+        return $this->expenseReminderState[$key] ??= (function () use ($parts): bool {
+            $schedule = RecurringExpense::query()->find((int) $parts[1]);
+
+            return $schedule !== null
+                && $schedule->is_active
+                && $schedule->isDueInPeriod($parts[2])
+                && ! $schedule->payments()->where('period', $parts[2])->exists();
+        })();
     }
 
     /**

@@ -35,6 +35,23 @@ class RecurringExpense extends Model
         return $diff >= 0 && $diff % $interval === 0;
     }
 
+    /** Kỳ (Y-m) đến hạn gần nhất tính từ $period trở đi. */
+    public function nextDuePeriod(string $period): string
+    {
+        $interval = max(1, (int) $this->interval_months);
+        if ($interval === 1) {
+            return $period;
+        }
+
+        [$anchorYear, $anchorMonth] = array_map('intval', explode('-', $this->anchorPeriod()));
+        [$year, $month] = array_map('intval', explode('-', $period));
+        $anchor = $anchorYear * 12 + $anchorMonth - 1;
+        $diff = max(0, $year * 12 + $month - 1 - $anchor);
+        $next = $anchor + (int) ceil($diff / $interval) * $interval;
+
+        return sprintf('%04d-%02d', intdiv($next, 12), $next % 12 + 1);
+    }
+
     /** Các tháng trong năm có đến hạn, ví dụ quý bắt đầu tháng 1: [1, 4, 7, 10]. */
     public function dueMonths(): array
     {

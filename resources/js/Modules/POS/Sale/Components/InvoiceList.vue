@@ -6,6 +6,7 @@ import { usePage } from '@inertiajs/vue3'
 import { SquarePen, Undo2, X, CircleCheck, CircleX, Clock3, Copy, Printer, ChevronLeft, ChevronRight, Banknote, CreditCard, Wallet } from 'lucide-vue-next'
 import { isDebtSale, effectivePaymentMethod } from '@/utils/salePayment'
 import InvoiceDetailModal from '@/Components/InvoiceDetailModal.vue'
+import { returnBadge } from '@/utils/saleReturns'
 import SaleEditModal from '@/Components/SaleEditModal.vue'
 import CancelOrderModal from '@/Components/CancelOrderModal.vue'
 import { loadSaleForCancel, saleCancelItems, saleCancelRequest } from '@/utils/cancelOrder'
@@ -235,6 +236,7 @@ const refreshInvoices = () => {
                             <span class="block min-w-0 truncate" :title="`#${invoice.code}`"><HighlightText :text="`#${invoice.code}`" :keyword="filters.search" /></span>
                             <button type="button" class="shrink-0 rounded p-1 text-slate-400 opacity-100 hover:bg-blue-100 hover:text-blue-700 sm:opacity-0 sm:group-hover:opacity-100" title="Sao chép mã hóa đơn" aria-label="Sao chép mã hóa đơn" @click.stop="copyCode(invoice.code)"><Copy class="h-3.5 w-3.5" /></button>
                         </div>
+                        <div v-if="returnBadge(invoice)"><span v-if="returnBadge(invoice)" class="inline-flex items-center rounded-full border border-orange-300 bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-orange-700">{{ returnBadge(invoice) }}</span></div>
                     </td>
                     <td class="px-2 py-1 text-center"><span class="block truncate" :title="invoice.customer?.full_name ?? 'Khách lẻ'"><HighlightText :text="invoice.customer?.full_name ?? 'Khách lẻ'" :keyword="filters.search" /></span></td>
                     <td class="px-2 py-1 text-center">

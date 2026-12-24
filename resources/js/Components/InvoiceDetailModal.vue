@@ -1,6 +1,7 @@
 <!-- resources/js/Components/InvoiceDetailModal.vue -->
 <script setup>
 import { isDebtSale, effectivePaymentMethod } from '@/utils/salePayment'
+import { saleReturns, returnLabel, returnBadge, itemReturnNotes } from '@/utils/saleReturns'
 import { formatCurrency, formatDateTime, formatDate as formatConfiguredDate, formatDatePlusDays, formatNumber } from '@/utils/format'
 import { computed, ref } from 'vue'
 import DeviceCredentialsViewer from '@/Components/DeviceCredentialsViewer.vue'
@@ -260,6 +261,9 @@ const cancelReason = computed(() =>
                                 <component :is="paymentStatusMeta.icon" :size="13" />
                                 {{ paymentStatusMeta.label }}
                             </span>
+                            <span v-if="returnBadge(invoice)" class="inline-flex items-center gap-1 rounded-full border border-orange-300 bg-orange-50 px-2.5 py-0.5 text-xs font-bold text-orange-700">
+                                <Undo2 :size="13" /> {{ returnBadge(invoice) }}
+                            </span>
                         </div>
                     </div>
                 </div>
@@ -364,6 +368,9 @@ const cancelReason = computed(() =>
                                             </div>
 
                                             <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                            <span v-for="note in itemReturnNotes(invoice, item)" :key="note" class="inline-flex items-center gap-1 rounded-md border border-orange-300 bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-800">
+                                                <Undo2 :size="12" /> {{ note }}
+                                            </span>
                                             <div
                                                 v-if="variantLabel(item.variant)"
                                                 class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700"
@@ -449,6 +456,28 @@ const cancelReason = computed(() =>
                                 </template>
                             </tbody>
                         </table>
+                    </div>
+                </div>
+
+                <!-- ĐỔI / TRẢ HÀNG -->
+                <div v-if="saleReturns(invoice).length" class="overflow-hidden rounded-xl border border-orange-300 bg-orange-50/50 text-xs">
+                    <div class="flex items-center gap-1.5 border-b border-orange-200 bg-orange-100 px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-orange-800">
+                        <Undo2 :size="13" /> Đổi / trả hàng ({{ saleReturns(invoice).length }})
+                    </div>
+                    <div v-for="doc in saleReturns(invoice)" :key="doc.id" class="space-y-1 border-b border-orange-100 px-3 py-2 last:border-b-0">
+                        <div class="flex flex-wrap justify-between gap-2 font-bold text-slate-900">
+                            <span>{{ returnLabel(doc) }} · {{ doc.code }}<span v-if="!doc.done" class="ml-1 font-semibold text-amber-700">(đang xử lý)</span></span>
+                            <span class="font-medium text-slate-500">{{ formatDate(doc.date) }}</span>
+                        </div>
+                        <div v-for="(row, i) in doc.items" :key="`out-${i}`" class="text-rose-700">
+                            <strong>Khách trả:</strong> {{ row.name }} × {{ row.quantity }}<span v-if="row.imei" class="font-mono"> · {{ row.imei }}</span>
+                        </div>
+                        <div v-for="(row, i) in doc.received" :key="`in-${i}`" class="text-emerald-700">
+                            <strong>Khách nhận:</strong> {{ row.name }} × {{ row.quantity }}<span v-if="row.imei" class="font-mono"> · {{ row.imei }}</span><span v-if="row.unit_price !== null"> · {{ money(row.unit_price) }}</span>
+                        </div>
+                        <div v-if="doc.reason" class="italic text-slate-500">Lý do: {{ doc.reason }}</div>
+                        <div v-if="doc.fee > 0" class="text-slate-600">Phí trừ: {{ money(doc.fee) }}</div>
+                        <div v-if="doc.amount > 0" class="font-bold text-slate-900">{{ doc.customer_pays ? 'Khách bù thêm' : 'Hoàn khách' }}: {{ money(doc.amount) }}</div>
                     </div>
                 </div>
 

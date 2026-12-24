@@ -25,6 +25,7 @@ import AdminLayout from '@/Layouts/AdminLayout.vue'
 import DataPanel from '@/Components/UI/DataPanel.vue'
 import BaseModal from '@/Components/UI/BaseModal.vue'
 import InvoiceDetailModal from '@/Components/InvoiceDetailModal.vue'
+import { returnBadge } from '@/utils/saleReturns'
 import SaleEditModal from '@/Components/SaleEditModal.vue'
 import PaginationBar from '@/Components/UI/PaginationBar.vue'
 import { useAutoRefresh } from '@/Composables/useAutoRefresh'
@@ -555,6 +556,7 @@ const saleSearchMatches = (sale) => {
                                 >
                                     <HighlightText :text="`#${sale.code || ''}`" :keyword="search" />
                                 </button>
+                                <div v-if="returnBadge(sale)" class="mt-1"><span v-if="returnBadge(sale)" class="inline-flex items-center rounded-full border border-orange-300 bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-orange-700">{{ returnBadge(sale) }}</span></div>
                                 <div
                                     v-if="hasActiveSearch && saleSearchMatches(sale).length"
                                     class="mt-1 max-w-[260px] space-y-0.5 text-[10px] font-medium text-slate-500"
@@ -693,6 +695,7 @@ const saleSearchMatches = (sale) => {
                             <div class="text-sm font-bold text-slate-900">
                                 <HighlightText :text="`#${sale.code || ''}`" :keyword="search" />
                             </div>
+                            <span v-if="returnBadge(sale)" class="inline-flex items-center rounded-full border border-orange-300 bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-orange-700">{{ returnBadge(sale) }}</span>
                             <span v-if="sale.status === 'cancelled'" class="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[10px] font-bold text-rose-600"><XCircle class="h-3 w-3" /> Đã hủy</span>
                             <span v-else-if="saleHasDebt(sale)" class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700"><Clock class="h-3 w-3" /> Còn nợ</span>
                             <span v-else class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700"><CheckCircle2 class="h-3 w-3" /> Đã thanh toán</span>

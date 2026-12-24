@@ -65,7 +65,7 @@ class SaleController extends Controller
             ->paginate($perPage)
 
             ->withQueryString();
-
+        \App\Support\SaleReturns::attach($sales->getCollection());
 
         return response()->json(
             $sales
@@ -102,6 +102,7 @@ class SaleController extends Controller
         ]);
 
         $sale->withOldDebtPaid();
+        \App\Support\SaleReturns::attach([$sale]);
 
 
         return response()->json(

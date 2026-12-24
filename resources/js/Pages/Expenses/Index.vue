@@ -59,11 +59,12 @@ const list = useLiveList({
     props,
     dataKey: 'expenses',
     channels: ['expenses'],
-    extraKeys: ['summary'],
+    extraKeys: ['summary', 'recurringExpenses'],
     params: () => ({ month: month.value, search: search.value.trim(), category: category.value, status: status.value }),
 })
 const { data: expensesData, filters: filtersData, extras, loading } = list
 const summaryData = extras.summary
+const schedules = extras.recurringExpenses // đổi tháng thì trạng thái lịch cũng phải tải lại
 watch(search, () => list.schedule())
 watch([month, category, status], () => list.request())
 
@@ -166,10 +167,7 @@ const cycleText = (row) => {
     const interval = Number(row.interval_months || 1)
     if (interval === 1) return 'hàng tháng'
     if (interval > 12) {
-        const [year, month] = String(row.start_month || '').split('-')
-        const monthLabel = month ? `tháng ${Number(month)}` : 'tháng bắt đầu'
-        const startLabel = year && month ? `, từ ${month}/${year}` : ''
-        return `${interval / 12} năm / lần (${monthLabel}${startLabel})`
+        return `${interval / 12} năm / lần`
     }
     const months = (row.due_months || []).map(v => `T${v}`).join(', ')
     const label = intervalLabels[interval] || `${interval} tháng / lần`
@@ -294,15 +292,15 @@ const defaultDate = computed(() => (month.value === localToday().slice(0, 7) ? l
                 <div class="flex items-start gap-3">
                     <div class="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600"><BellRing :size="20" /></div>
                     <div>
-                        <div class="flex items-center gap-2"><h2 class="text-base font-bold text-slate-900">Lịch chi phí cố định</h2><span class="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">{{ recurringExpenses.length }} lịch</span></div>
+                        <div class="flex items-center gap-2"><h2 class="text-base font-bold text-slate-900">Lịch chi phí cố định</h2><span class="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">{{ schedules.length }} lịch</span></div>
                         <p class="mt-1 text-xs text-slate-500">Nhắc trước hạn trên trang tổng quan • Kỳ đang xem: <strong class="text-slate-700">{{ monthLabel }}</strong></p>
                     </div>
                 </div>
                 <ActionButton v-if="canManage" variant="secondary" class="self-start sm:self-auto" @click="openSchedule()"><Plus :size="16" class="text-slate-500" />Thêm lịch định kỳ</ActionButton>
             </div>
 
-            <div v-if="recurringExpenses.length" class="divide-y divide-slate-100">
-                <div v-for="row in recurringExpenses" :key="row.id" class="flex flex-col justify-between gap-4 p-4 transition sm:px-5 lg:flex-row lg:items-center" :class="[isPaidThisPeriod(row) ? 'bg-slate-50/40' : 'hover:bg-slate-50/80', !row.is_active ? 'opacity-60' : '']">
+            <div v-if="schedules.length" class="divide-y divide-slate-100">
+                <div v-for="row in schedules" :key="row.id" class="flex flex-col justify-between gap-4 p-4 transition sm:px-5 lg:flex-row lg:items-center" :class="[isPaidThisPeriod(row) ? 'bg-slate-50/40' : 'hover:bg-slate-50/80', !row.is_active ? 'opacity-60' : '']">
                     <div class="space-y-1.5">
                         <div class="flex flex-wrap items-center gap-2">
                             <span class="text-sm font-bold" :class="isPaidThisPeriod(row) ? 'text-slate-600' : 'text-slate-900'">{{ row.description }}</span>
@@ -311,8 +309,8 @@ const defaultDate = computed(() => (month.value === localToday().slice(0, 7) ? l
                             <span v-if="!row.is_active" class="text-xs text-slate-500">Đã tạm dừng</span>
                         </div>
                         <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-                            <span class="inline-flex items-center gap-1 font-medium text-slate-700"><CalendarClock :size="14" class="text-slate-400" />Ngày {{ String(row.due_day).padStart(2, '0') }} hàng kỳ</span>
-                            <span>•</span><span>Định kỳ {{ cycleText(row) }}</span>
+                            <span class="inline-flex items-center gap-1 font-medium text-slate-700"><CalendarClock :size="14" class="text-slate-400" />Hạn ngày {{ row.due_day }}</span>
+                            <span>•</span><span>{{ cycleText(row) }}</span>
                             <span>•</span><span>Nhắc trước {{ row.remind_days }} ngày</span>
                             <template v-if="row.recipient"><span>•</span><span>Người nhận: <strong class="font-medium text-slate-700">{{ row.recipient }}</strong></span></template>
                         </div>
@@ -321,7 +319,7 @@ const defaultDate = computed(() => (month.value === localToday().slice(0, 7) ? l
                         <span v-if="row.calc_type === 'meter'" class="inline-flex items-center gap-1 rounded-lg border border-sky-200/80 bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-700"><Gauge :size="14" />Số cũ: {{ fmtNum(row.last_index) }} {{ meterUnit(row.category) }} • {{ formatMoney(row.unit_price) }}/{{ meterUnit(row.category) }}</span>
                         <span v-else class="text-base font-bold" :class="isPaidThisPeriod(row) ? 'text-slate-500' : 'text-slate-900'">{{ formatMoney(row.amount) }}</span>
                         <div v-if="canManage" class="flex items-center gap-1">
-                            <span v-if="row.is_due_in_period === false" class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500">Không đến hạn {{ monthLabel.toLowerCase() }}</span>
+                            <span v-if="row.is_due_in_period === false" class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500">Kỳ tới: {{ String(row.next_due_period || '').split('-').reverse().join('/') }}</span>
                             <span v-else-if="isPaidThisPeriod(row)" class="inline-flex select-none items-center gap-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700"><CircleCheck :size="16" class="text-emerald-600" />Đã thanh toán kỳ này</span>
                             <button v-else-if="row.is_active" type="button" class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700" @click="openPay('recurring', row)"><Wallet :size="14" />Thanh toán</button>
                             <button type="button" class="rounded-lg p-2 text-slate-400 transition hover:bg-amber-50 hover:text-amber-600" title="Sửa lịch định kỳ" aria-label="Sửa lịch" @click="openSchedule(row)"><SquarePen :size="16" /></button>
@@ -344,7 +342,7 @@ const defaultDate = computed(() => (month.value === localToday().slice(0, 7) ? l
             @delete="remove(detail); detail = null"
             @pay="openPay('expense', detail); detail = null"
         />
-        <ExpenseFormModal v-if="formOpen" :key="editing?.id || 'new'" :expense="editing" :categories="categories" :utility-rates="utilityRates" :unpaid-recurring-expenses="recurringExpenses.filter(row => row.is_active && row.is_due_in_period && !row.payments?.length && row.calc_type === 'fixed')" :default-date="defaultDate" @close="closeForm" />
+        <ExpenseFormModal v-if="formOpen" :key="editing?.id || 'new'" :expense="editing" :categories="categories" :utility-rates="utilityRates" :unpaid-recurring-expenses="schedules.filter(row => row.is_active && row.is_due_in_period && !row.payments?.length && row.calc_type === 'fixed')" :default-date="defaultDate" @close="closeForm" />
         <ScheduleFormModal v-if="scheduleOpen" :key="editingSchedule?.id || 'new'" :schedule="editingSchedule" :categories="categories" :utility-rates="utilityRates" @close="closeSchedule" />
         <PaymentModal v-if="payTarget" :key="`${payTarget.type}-${payTarget.row.id}`" :target="payTarget" :period="month" @close="closePay" />
 

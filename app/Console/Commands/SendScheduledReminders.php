@@ -24,6 +24,7 @@ class SendScheduledReminders extends Command
         foreach (RecurringExpense::query()->where('is_active', true)->get() as $schedule) {
             foreach ([$today->copy(), $today->copy()->addMonthNoOverflow()->startOfMonth()] as $monthStart) {
                 $period = $monthStart->format('Y-m');
+                if (! $schedule->isDueInPeriod($period)) continue; // tháng không đến hạn thì không nhắc
                 if ($schedule->payments()->where('period', $period)->exists()) continue;
 
                 $dueDate = $monthStart->copy()->day(min((int) $schedule->due_day, $monthStart->daysInMonth));
@@ -35,30 +36,24 @@ class SendScheduledReminders extends Command
                 $key = "expense:{$schedule->id}:{$period}";
                 if (! Cache::add('system_reminder:' . $key, true, now()->addYear())) continue;
 
-                $timing = $daysUntil > 0
-                    ? "còn {$daysUntil} ngày đến hạn"
-                    : ($daysUntil === 0 ? 'đến hạn hôm nay' : 'đã quá hạn ' . abs($daysUntil) . ' ngày');
                 $amountText = $schedule->calc_type === 'meter'
-                    ? 'theo chỉ số công tơ'
+                    ? 'Theo công tơ'
                     : number_format((float) $schedule->amount, 0, ',', '.') . ' đ';
-                $message = "{$schedule->description} · " . $amountText
-                    . ' · ' . $timing . ' (' . $dueDate->format('d/m/Y') . ').';
-
-                $amount = $amountText;
+                // Ghi ngày hạn thay vì "còn/quá N ngày" để nội dung đã lưu không bị cũ đi.
+                $status = $daysUntil < 0 ? 'Quá hạn' : ($daysUntil === 0 ? 'Đến hạn hôm nay' : 'Sắp đến hạn');
+                $message = "{$amountText} · hạn " . $dueDate->format('d/m/Y');
                 Notification::send($users, new SystemNotification(
-                    $daysUntil < 0 ? 'Chi phí quá hạn' : ($daysUntil === 0 ? 'Chi phí đến hạn hôm nay' : 'Chi phí sắp đến hạn'),
+                    "{$status}: {$schedule->description}",
                     $message,
                     $daysUntil < 0 ? 'warning' : 'info',
                     route('expenses.index', ['month' => $period, 'open_schedule' => $schedule->id], false),
                     [
                         'reminder_key' => $key, 'reminder_kind' => 'recurring_expense', 'period' => $period, 'required_permission' => 'expenses.view',
                         'level' => $daysUntil <= 0 ? 'danger' : 'warning',
-                        'short' => "{$schedule->description} · {$amount} · {$timing}",
+                        'short' => $message,
                         'details' => [
-                            ['label' => 'Khoản chi', 'value' => (string) $schedule->description],
-                            ['label' => 'Số tiền', 'value' => $amount],
+                            ['label' => 'Số tiền', 'value' => $amountText],
                             ['label' => 'Hạn thanh toán', 'value' => $dueDate->format('d/m/Y')],
-                            ['label' => 'Tình trạng', 'value' => ucfirst($timing)],
                         ],
                         'action_label' => 'Mở lịch chi phí',
                     ]

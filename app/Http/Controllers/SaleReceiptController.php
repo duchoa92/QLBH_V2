@@ -28,6 +28,7 @@ class SaleReceiptController extends Controller
         ]);
 
         $sale->withOldDebtPaid();
+        \App\Support\SaleReturns::attach([$sale]);
 
         return Inertia::render(
             'Sales/Receipt',

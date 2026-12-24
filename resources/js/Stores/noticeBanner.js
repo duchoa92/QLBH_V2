@@ -82,7 +82,7 @@ export const buildNoticeItems = (feed) => {
         return {
             key: `expense-${item.id}-${item.period}`, kind: 'expense', tone: overdue ? 'rose' : 'amber',
             label: overdue ? 'Chi phí quá hạn' : 'Chi phí sắp đến hạn', title: item.description,
-            detail: `Hạn ${item.due_date} · ${money(item.amount)}`,
+            detail: `Hạn ${item.due_date.split('-').reverse().join('/')} · ${money(item.amount)}`,
             badge: overdue ? `Quá hạn ${Math.abs(item.days_until)} ngày` : item.days_until === 0 ? 'Đến hạn hôm nay' : `Còn ${item.days_until} ngày`,
             url: '/expenses', cta: 'Quản lý lịch chi phí', urgent: overdue || item.days_until === 0,
         }

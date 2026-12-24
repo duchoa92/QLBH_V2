@@ -1,5 +1,6 @@
 <script setup>
 import { isDebtSale } from '@/utils/salePayment'
+import { saleReturns, returnLabel, itemReturnNotes } from '@/utils/saleReturns'
 import { onMounted } from 'vue'
 import { usePage } from '@inertiajs/vue3'
 import { applyReceiptPrintStyle } from '@/utils/receiptPrint'
@@ -168,6 +169,7 @@ onMounted(() => {
                         <span>Thành tiền</span>
                         <strong>{{ formatMoney(item.subtotal) }}</strong>
                     </div>
+                    <div v-for="note in itemReturnNotes(sale, item)" :key="note" class="item-return">↩ {{ note }} (xem bên dưới)</div>
                     <div v-for="gift in item.gifts || []" :key="gift.id" class="item-gift">
                         <span>🎁 {{ gift.product?.name || 'Quà tặng' }} × {{ gift.quantity || 1 }}</span>
                         <span>Miễn phí</span>
@@ -210,6 +212,20 @@ onMounted(() => {
             </div>
 
             <div class="divider"></div>
+
+            <!-- ĐỔI / TRẢ HÀNG -->
+            <div v-if="saleReturns(sale).length" class="returns">
+                <div class="returns-title">HÓA ĐƠN CÓ ĐỔI / TRẢ HÀNG</div>
+                <div v-for="doc in saleReturns(sale)" :key="doc.id" class="return-doc">
+                    <div class="row"><strong>{{ returnLabel(doc) }} · {{ doc.code }}</strong><span>{{ formatDateTime(doc.date) }}</span></div>
+                    <div v-for="(row, i) in doc.items" :key="`out-${i}`">Khách trả: {{ row.name }} × {{ row.quantity }}<span v-if="row.imei" class="item-imei"> · {{ row.imei }}</span></div>
+                    <div v-for="(row, i) in doc.received" :key="`in-${i}`">Khách nhận: {{ row.name }} × {{ row.quantity }}<span v-if="row.imei" class="item-imei"> · {{ row.imei }}</span></div>
+                    <div v-if="doc.fee > 0" class="row"><span>Phí trừ:</span><span>{{ formatMoney(doc.fee) }}</span></div>
+                    <div v-if="doc.amount > 0" class="row"><span>{{ doc.customer_pays ? 'Khách bù thêm:' : 'Hoàn khách:' }}</span><strong>{{ formatMoney(doc.amount) }}</strong></div>
+                    <div v-if="!doc.done">(Đang xử lý)</div>
+                </div>
+                <div class="returns-hint">Số tiền phía trên là của đơn bán ban đầu.</div>
+            </div>
 
             <!-- 🔴 THÔNG TIN LÝ DO HỦY TRÊN HOÁ ĐƠN IN -->
             <div 
@@ -294,6 +310,11 @@ onMounted(() => {
 .item-calc { display: flex; justify-content: space-between; margin-top: 2px; }
 .item-discount, .item-gift { display: flex; justify-content: space-between; gap: 8px; margin-top: 2px; font-size: 10px; }
 .item-discount { color: #b45309; }
+.item-return { margin-top: 2px; font-size: 10px; font-weight: 700; }
+.returns { border: 1px solid #000; padding: 6px; margin-bottom: 8px; }
+.returns-title { text-align: center; font-weight: 900; margin-bottom: 4px; }
+.return-doc { border-top: 1px dashed #64748b; padding-top: 4px; margin-top: 4px; }
+.returns-hint { margin-top: 4px; font-size: 9px; font-style: italic; }
 .item-gift { color: #047857; }
 .item-net { display: flex; justify-content: space-between; margin-top: 2px; font-size: 10px; }
 

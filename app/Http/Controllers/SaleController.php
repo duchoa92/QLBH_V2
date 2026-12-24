@@ -765,6 +765,7 @@ class SaleController extends Controller
                 ->where('note', 'like', 'Trích tiền thừa hóa đơn%')], 'amount')
             ->paginate($perPage)
             ->withQueryString();
+        \App\Support\SaleReturns::attach($sales->getCollection());
 
         $filters = [
             'search' => $search,
@@ -785,18 +786,23 @@ class SaleController extends Controller
             ]);
         }
 
+        $selectedSale = $request->filled('open_sale')
+            ? Sale::query()->with([
+                'customer', 'user', 'items.product.conversionUnit',
+                'items.product.variants' => fn ($variants) => $variants->where('is_active', true),
+                'items.variant',
+                'items.productImei', 'items.gifts.product', 'items.gifts.productImei',
+            ])->findOrFail((int) $request->query('open_sale'))->withOldDebtPaid()
+            : null;
+        if ($selectedSale) {
+            \App\Support\SaleReturns::attach([$selectedSale]);
+        }
+
         return Inertia::render(
             'Sales/Index',
             [
                 'sales' => $sales,
-                'selectedSale' => $request->filled('open_sale')
-                    ? Sale::query()->with([
-                        'customer', 'user', 'items.product.conversionUnit',
-                        'items.product.variants' => fn ($variants) => $variants->where('is_active', true),
-                        'items.variant',
-                        'items.productImei', 'items.gifts.product', 'items.gifts.productImei',
-                    ])->findOrFail((int) $request->query('open_sale'))->withOldDebtPaid()
-                    : null,
+                'selectedSale' => $selectedSale,
                 'stats' => $stats,
                 'filters' => $filters,
             ]

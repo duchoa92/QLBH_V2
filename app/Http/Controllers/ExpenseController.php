@@ -59,6 +59,7 @@ class ExpenseController extends Controller
             ->each(function (RecurringExpense $schedule) use ($month): void {
                 $schedule->setAttribute('is_due_in_period', $schedule->isDueInPeriod($month));
                 $schedule->setAttribute('due_months', $schedule->dueMonths());
+                $schedule->setAttribute('next_due_period', $schedule->nextDuePeriod($month));
             });
 
         // Lịch còn phải trả trong tháng đang xem (đang bật, đến hạn kỳ này, chưa ghi nhận thanh toán).
