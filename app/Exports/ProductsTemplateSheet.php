@@ -24,7 +24,7 @@ class ProductsTemplateSheet extends DefaultValueBinder implements FromArray, Wit
 
     /**
      * Dòng ví dụ (mỗi dòng minh họa một trường hợp). Thứ tự cột theo ProductImportColumns::HEADINGS:
-     * STT, Tên, SKU, Model, Danh mục, Thương hiệu, Giá bán, Giá nhập, Tồn kho, Đơn vị, Loại, Biến thể, Trạng thái, Ảnh, Mô tả, Mã tương thích.
+     * STT, Tên, SKU, Model, Danh mục, Thương hiệu, Giá bán, Giá nhập, Tồn kho, Đơn vị, Loại, Biến thể, Trạng thái, Ảnh, Mô tả, Từ khóa / dòng máy tương thích.
      */
     public function array(): array
     {
@@ -35,7 +35,7 @@ class ProductsTemplateSheet extends DefaultValueBinder implements FromArray, Wit
             [4, 'Củ sạc 20W (ngừng bán)', 'SAC-20W', '20W-PD', 'Phụ kiện', 'Anker', 250000, 150000, 0, 'Cái', 'normal', '', 0, '', 'Trạng thái 0 = ngừng kinh doanh.', ''],
             [5, 'Áo thun cotton nam', 'AO-THUN-NAM', '', 'Thời trang', '', 150000, 80000, 0, 'Cái', 'normal', 'Màu: Đen|Trắng; Size: M|L|XL', 1, '', 'Có biến thể: tự sinh 6 biến thể (Đen/M, Đen/L, Đen/XL, Trắng/M, Trắng/L, Trắng/XL). Tồn kho để 0, nhập hàng qua phiếu nhập.', ''],
             [6, 'Điện thoại Samsung Galaxy A15', 'DT-SAM-A15', 'SM-A155', 'Điện thoại', 'Samsung', 4500000, 3900000, 0, 'Cái', 'imei', 'Màu: Đen|Xanh; Dung lượng: 128GB|256GB', 1, '', 'Vừa quản lý IMEI vừa có biến thể (4 biến thể). IMEI nhập theo từng biến thể ở phiếu nhập hàng.', ''],
-            [7, 'Kính cường lực iPhone/Samsung (dán chung)', 'KCL-CHUNG', '', 'Phụ kiện', '', 30000, 10000, 50, 'Miếng', 'normal', '', 1, '', 'Cột \"Mã tương thích\" cách nhau bằng dấu phẩy: gõ mã nào cũng tìm ra sản phẩm này.', 'iP 13, iP 13 Pro, iP 14, S23, S24, A54'],
+            [7, 'Kính cường lực iPhone/Samsung (dán chung)', 'KCL-CHUNG', '', 'Phụ kiện', '', 30000, 10000, 50, 'Miếng', 'normal', '', 1, '', 'Cột \"Từ khóa / dòng máy tương thích\" cách nhau bằng dấu phẩy: gõ từ nào cũng tìm ra sản phẩm này.', 'iP 13, iP 13 Pro, iP 14, S23, S24, A54'],
         ];
     }
 

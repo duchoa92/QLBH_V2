@@ -55,18 +55,26 @@ const selectProduct = (product, event = null) => {
         toast.error('Sản phẩm/Biến thể này đã hết hàng hoặc đã được chọn hết vào giỏ!')
         return
     }
-    emit('selected', product, event?.currentTarget?.getBoundingClientRect?.() ?? null)
+    const originRect = event?.currentTarget?.getBoundingClientRect?.() ?? null
+    if (product.matched_imei) {
+        addByCode(product.matched_imei, originRect)
+        return
+    }
+    emit('selected', product, originRect)
 }
 
 const scanImei = async () => {
     const value = keyword.value.trim()
-    if (!value) return
+    if (value) await addByCode(value)
+}
 
+// Thêm theo mã quét / IMEI / serial đầy đủ. Mã gõ dở thì chọn sản phẩm duy nhất đang hiện trong danh sách.
+const addByCode = async (value, originRect = null) => {
     try {
         const result = await productService.scan(value)
 
         if (result.type !== 'imei') {
-            emit('selected', result.data)
+            emit('selected', result.data, originRect)
             keyword.value = ''
             return
         }
@@ -79,7 +87,7 @@ const scanImei = async () => {
         )
 
         if (isImeiInCart) {
-            toast.error(`Mã IMEI/Serial (${value}) đã có trong giỏ hàng!`)
+            toast.error(`Mã IMEI/Serial (${value}) đã có trong giỏ hàng!`, { id: 'pos-cart-add' })
             return
         }
 
@@ -100,9 +108,20 @@ const scanImei = async () => {
             storage: result.data.storage ?? null,
         }
 
-        emit('selected', product)
+        emit('selected', product, originRect)
         keyword.value = ''
     } catch (error) {
+        if (error.response?.status === 404 && keyword.value.trim() === value) {
+            await loadProducts()
+            if (products.value.length === 1 && !products.value[0].matched_imei) {
+                selectProduct(products.value[0])
+                return
+            }
+            if (products.value.length) {
+                toast.info('Chọn đúng sản phẩm trong danh sách bên dưới.', { id: 'pos-search' })
+                return
+            }
+        }
         console.error(error)
         const message = error.response?.data?.message ?? 'Không tìm thấy sản phẩm hoặc IMEI không hợp lệ'
         toast.error(message)

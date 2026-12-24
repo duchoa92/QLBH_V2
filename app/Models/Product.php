@@ -133,14 +133,13 @@ class Product extends Model
     protected static function booted()
     {
         static::saving(function ($product) {
-            // Tên, SKU, danh mục, thương hiệu, mã tương thích và mô tả đều tìm được (có dấu và không dấu).
+            // Tên, SKU, danh mục, thương hiệu, từ khóa / dòng máy tương thích tìm được (có dấu và không dấu). Mô tả không tìm.
             $raw = mb_strtolower(trim(implode(' ', array_filter([
                 $product->name,
                 $product->sku,
                 optional($product->category)->name,
                 optional($product->brand)->name,
                 mb_substr((string) $product->search_keywords, 0, 2000),
-                mb_substr((string) $product->description, 0, 5000),
             ], fn ($part) => filled($part)))));
 
             $plain = self::normalizeSearch($raw);

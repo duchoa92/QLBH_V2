@@ -1356,10 +1356,10 @@ const submit = () => {
                     </div>
                 </div>
 
-                <!-- Mã tương thích + mô tả: cả hai đều được đưa vào tìm kiếm -->
+                <!-- Từ khóa được đưa vào tìm kiếm; mô tả thì không -->
                 <div class="space-y-3">
                     <div>
-                        <label for="product-search-keywords" class="mb-1 block text-xs font-semibold text-slate-600">Mã / dòng máy tương thích <span class="font-normal text-slate-400">(chỉ để tìm kiếm, không hiện trên tên)</span></label>
+                        <label for="product-search-keywords" class="mb-1 block text-xs font-semibold text-slate-600">Từ khóa / dòng máy tương thích <span class="font-normal text-slate-400">(chỉ để tìm kiếm, không hiện trên tên)</span></label>
                         <textarea
                             id="product-search-keywords"
                             v-model="form.search_keywords"
@@ -1369,11 +1369,11 @@ const submit = () => {
                             class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-100"
                         />
                         <p v-if="form.errors.search_keywords" class="mt-1 text-xs text-red-500">{{ form.errors.search_keywords }}</p>
-                        <p class="mt-1 text-[11px] italic text-slate-400">Nhiều mã, cách nhau bằng dấu phẩy. Gõ mã nào ở POS, nhập kho hay tìm kiếm cũng ra sản phẩm này.</p>
+                        <p class="mt-1 text-[11px] italic text-slate-400">Nhiều từ khóa hoặc dòng máy, cách nhau bằng dấu phẩy. Gõ từ nào ở POS, nhập kho hay tìm kiếm cũng ra sản phẩm này.</p>
                     </div>
 
                     <div>
-                        <label for="product-description" class="mb-1 block text-xs font-semibold text-slate-600">Mô tả sản phẩm <span class="font-normal text-slate-400">(cũng được tìm kiếm)</span></label>
+                        <label for="product-description" class="mb-1 block text-xs font-semibold text-slate-600">Mô tả sản phẩm</label>
                         <textarea
                             id="product-description"
                             v-model="form.description"

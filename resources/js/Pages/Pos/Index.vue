@@ -353,9 +353,22 @@ const selectedProduct = ref(null)
 const selectionOriginRect = ref(null)
 const posLayout = ref(null)
 
-const animateAddedProduct = (product, originRect = selectionOriginRect.value) => {
-    if (!originRect) return
-    nextTick(() => posLayout.value?.animateProductToCart(originRect, product?.name))
+// Thêm vào giỏ: chỉ báo thành công + chạy hiệu ứng khi số lượng trong giỏ thật sự tăng.
+// (Hết hàng / không đủ tồn đã có thông báo lỗi riêng trong useCart.)
+const addAndNotify = (payload, originRect = selectionOriginRect.value) => {
+    const before = cartItemCount.value
+    addToCart(payload)
+    if (cartItemCount.value <= before) {
+        if (payload.imei) toast.info(`IMEI ${payload.imei} đã có trong giỏ hàng.`, { id: 'pos-cart-add' })
+        return
+    }
+
+    toast.success(`Đã thêm vào giỏ: ${payload.name}`, {
+        id: 'pos-cart-add',
+        description: payload.imei ? `IMEI: ${payload.imei}` : undefined,
+        duration: 1800,
+    })
+    nextTick(() => posLayout.value?.animateProductToCart(originRect, payload.name, payload.image_url))
 }
 
 const handleSelectProduct = (product, originRect = null) => {
@@ -370,8 +383,7 @@ const handleSelectProduct = (product, originRect = null) => {
     // Đã xác định đúng 1 IMEI cụ thể rồi (quét mã hoặc quét barcode máy)
     // -> thêm thẳng vào giỏ, không cần hỏi lại
     if (product.imei_id) {
-        addToCart(product)
-        animateAddedProduct(product, originRect)
+        addAndNotify(product, originRect)
         return
     }
 
@@ -390,8 +402,7 @@ const handleSelectProduct = (product, originRect = null) => {
     }
 
     // 👉 sản phẩm thường
-    addToCart(product)
-    animateAddedProduct(product, originRect)
+    addAndNotify(product, originRect)
 }
 
 const handleConfirmSelect = ({ variant, imei }) => {
@@ -412,7 +423,7 @@ const handleConfirmSelect = ({ variant, imei }) => {
         ?? selectedProduct.value?.sell_price
         ?? selectedProduct.value?.price
 
-    addToCart({
+    addAndNotify({
         ...selectedProduct.value,
 
         variant: resolvedVariant,
@@ -441,7 +452,6 @@ const handleConfirmSelect = ({ variant, imei }) => {
         sell_price: price,
     })
 
-    animateAddedProduct(selectedProduct.value)
     selectionOriginRect.value = null
 
     showSelectModal.value = false

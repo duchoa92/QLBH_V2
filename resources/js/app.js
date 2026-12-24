@@ -257,6 +257,10 @@ createInertiaApp({
                         richColors: true,
                         position: 'top-right',
                         closeButton: true,
+                        // Xếp các thông báo thành từng hàng, không đè lên nhau.
+                        expand: true,
+                        visibleToasts: 3,
+                        gap: 8,
                         style: {
                             zIndex: 9999,
                             position: 'fixed'

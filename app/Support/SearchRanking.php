@@ -8,7 +8,7 @@ namespace App\Support;
  */
 class SearchRanking
 {
-    /** Sản phẩm (tên → mã → model → mã vạch/SKU biến thể → từ khóa → thương hiệu/danh mục → IMEI → mô tả). */
+    /** Sản phẩm (tên → mã → model → mã vạch/SKU biến thể → từ khóa → thương hiệu/danh mục → IMEI). */
     public static function products($products, string $term, ?int $limit = null)
     {
         return FuzzyMatcher::rank($products, $term, function ($product): array {
@@ -36,7 +36,6 @@ class SearchRanking
                     $fields[] = ['Serial', $imei->serial];
                 }
             }
-            $fields[] = ['Mô tả', mb_substr((string) $product->description, 0, 3000)];
 
             return $fields;
         }, $limit);

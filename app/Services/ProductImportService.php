@@ -755,7 +755,7 @@ class ProductImportService
         }
 
         if (mb_strlen($row['search_keywords']) > 2000) {
-            $optional('Mã tương thích quá dài (tối đa 2000 ký tự)', 'search_keywords');
+            $optional('Từ khóa / dòng máy tương thích quá dài (tối đa 2000 ký tự)', 'search_keywords');
         }
 
         if (mb_strlen($row['image_name']) > self::MAX_NAME) {

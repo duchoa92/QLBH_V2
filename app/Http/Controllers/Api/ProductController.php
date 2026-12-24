@@ -46,11 +46,26 @@ class ProductController extends Controller
         // Có từ khóa mà không chọn cách sắp xếp riêng: kết quả chính xác nhất lên đầu.
         $byRelevance = $keyword !== '' && ! $request->filled('sort');
 
+        // Gõ IMEI / serial (đủ hoặc một phần, từ 4 ký tự) cũng phải ra sản phẩm còn trong kho.
+        $searchImei = mb_strlen($keyword) >= 4;
+        $matchImei = function ($imeis) use ($keyword): void {
+            $like = '%' . addcslashes($keyword, '\\%_') . '%';
+            $imeis->where('status', ProductImei::STATUS_IN_STOCK)
+                ->where(fn ($code) => $code->where('imei', 'like', $like)->orWhere('serial', 'like', $like));
+        };
+
         $products = Product::query()
             ->where('is_active', true)
             ->when(filled($categoryId), fn ($query) => $query->where('category_id', (int) $categoryId))
-            ->when($keyword !== '', function ($query) use ($keyword): void {
-                $query->where(function ($match) use ($keyword): void {
+            ->when($searchImei, fn ($query) => $query->with(['imeis' => function ($imeis) use ($matchImei): void {
+                $matchImei($imeis);
+                $imeis->select(['id', 'product_id', 'imei', 'serial']);
+            }]))
+            ->when($keyword !== '', function ($query) use ($keyword, $searchImei, $matchImei): void {
+                $query->where(function ($match) use ($keyword, $searchImei, $matchImei): void {
+                    if ($searchImei) {
+                        $match->orWhereHas('imeis', $matchImei);
+                    }
                     FuzzyMatcher::applyTokens($match, $keyword, ['name', 'model', 'sku', 'search_text']);
                     $match->orWhereHas('variants', fn ($variants) => $variants
                         ->where('barcode', $keyword)
@@ -276,6 +291,10 @@ class ProductController extends Controller
                 'model' => $product->model,
                 'search_keywords' => $product->search_keywords,
                 'search_match' => $product->getAttribute('search_match'),
+                // Từ khóa chỉ trúng đúng một máy: POS thêm thẳng máy đó, không bắt chọn lại IMEI.
+                'matched_imei' => $product->relationLoaded('imeis') && $product->imeis->count() === 1
+                    ? ($product->imeis->first()->imei ?: $product->imeis->first()->serial)
+                    : null,
                 'image' => $product->image,
                 'image_url' => $product->image_url,
                 // Mô tả hiển thị ở nút xem mô tả trong POS (cắt bớt để danh sách nhẹ).

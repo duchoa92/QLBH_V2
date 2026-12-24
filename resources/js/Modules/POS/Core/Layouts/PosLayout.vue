@@ -14,6 +14,7 @@ const props = defineProps({
 })
 const mobilePanel = ref('products')
 const cartButton = ref(null)
+const cartIcon = ref(null)
 const cartPulse = ref(false)
 const cartNeedsAttention = ref(props.cartCount > 0)
 let cartPulseTimer = null
@@ -35,7 +36,7 @@ const pulseCartButton = () => {
   window.clearTimeout(cartPulseTimer)
   cartPulseTimer = window.setTimeout(() => {
     cartPulse.value = false
-  }, 1500)
+  }, 700)
 }
 const compactMoney = amount => {
   const value = Number(amount || 0)
@@ -44,48 +45,51 @@ const compactMoney = amount => {
   return value.toLocaleString('vi-VN')
 }
 
-const animateProductToCart = (originRect, productName = 'Sản phẩm') => {
-  if (!originRect || window.matchMedia('(min-width: 1024px)').matches) return
+// Ảnh sản phẩm bay theo đường vòng cung vào biểu tượng giỏ hàng, tới nơi thì giỏ nảy lên.
+const animateProductToCart = (originRect, productName = 'Sản phẩm', imageUrl = null) => {
+  if (window.matchMedia('(min-width: 1024px)').matches) return
 
-  const targetRect = cartButton.value?.getBoundingClientRect()
+  const targetRect = (cartIcon.value || cartButton.value)?.getBoundingClientRect()
   if (!targetRect) return
 
-  const width = Math.min(220, Math.max(132, originRect.width * 0.8))
-  const height = 36
-  const startX = originRect.left + (originRect.width - width) / 2
-  const startY = originRect.top + (originRect.height - height) / 2
-  const endX = targetRect.left + targetRect.width / 2 - width / 2
-  const endY = targetRect.top + targetRect.height / 2 - height / 2
-  const flyer = document.createElement('div')
+  const size = 72
+  // Thêm bằng máy quét / gõ mã thì không có thẻ sản phẩm để xuất phát: bay từ giữa màn hình.
+  const origin = originRect || { left: window.innerWidth / 2, top: window.innerHeight / 3, width: 0, height: 0 }
+  const startX = origin.left + origin.width / 2 - size / 2
+  const startY = origin.top + origin.height / 2 - size / 2
+  const dx = targetRect.left + targetRect.width / 2 - size / 2 - startX
+  const dy = targetRect.top + targetRect.height / 2 - size / 2 - startY
 
-  flyer.className = 'pointer-events-none fixed z-[10060] flex items-center rounded-full border border-blue-200 bg-white px-3 text-xs font-bold text-blue-700 shadow-xl'
-  flyer.style.left = `${startX}px`
-  flyer.style.top = `${startY}px`
-  flyer.style.width = `${width}px`
-  flyer.style.height = `${height}px`
-  flyer.style.willChange = 'transform, opacity'
-  flyer.textContent = `＋ ${productName}`
-  flyer.title = productName
+  const flyer = document.createElement('div')
+  flyer.className = 'pointer-events-none fixed z-[10060] flex items-center justify-center overflow-hidden rounded-full border-4 border-blue-600 bg-white text-xl font-extrabold text-blue-700 shadow-2xl'
+  Object.assign(flyer.style, { left: `${startX}px`, top: `${startY}px`, width: `${size}px`, height: `${size}px`, willChange: 'transform, opacity' })
+  if (imageUrl) {
+    const image = document.createElement('img')
+    image.src = imageUrl
+    image.alt = productName
+    image.className = 'h-full w-full object-cover'
+    flyer.appendChild(image)
+  } else {
+    flyer.textContent = '+1'
+  }
+
+  if (typeof flyer.animate !== 'function') {
+    pulseCartButton()
+    return
+  }
   document.body.appendChild(flyer)
 
-  if (typeof flyer.animate === 'function') {
-    const animation = flyer.animate([
-      { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      { transform: `translate(${endX - startX}px, ${endY - startY}px) scale(0.28)`, opacity: 0.25 },
-    ], {
-      duration: 560,
-      easing: 'cubic-bezier(0.22, 0.8, 0.3, 1)',
-      fill: 'forwards',
-    })
-    animation.onfinish = () => {
-      flyer.remove()
-      pulseCartButton()
-    }
-    window.setTimeout(() => flyer.remove(), 800)
-  } else {
+  const animation = flyer.animate([
+    { transform: 'translate(0, 0) scale(0.6)', opacity: 0.6, offset: 0 },
+    { transform: 'translate(0, -16px) scale(1.25)', opacity: 1, offset: 0.2 },
+    { transform: `translate(${dx * 0.55}px, ${Math.min(dy * 0.15, -40)}px) scale(1)`, opacity: 1, offset: 0.55 },
+    { transform: `translate(${dx}px, ${dy}px) scale(0.3)`, opacity: 0.9, offset: 1 },
+  ], { duration: 900, easing: 'cubic-bezier(0.45, 0.05, 0.4, 1)', fill: 'forwards' })
+  animation.onfinish = () => {
     flyer.remove()
     pulseCartButton()
   }
+  window.setTimeout(() => flyer.remove(), 1300)
 }
 
 defineExpose({ animateProductToCart })
@@ -176,30 +180,31 @@ onBeforeUnmount(() => {
         </button>
       </template>
 
-      <!-- Đang chọn sản phẩm: một nút duy nhất gồm giỏ hàng (số lượng), tổng tiền và mũi tên tiếp tục -->
+      <!-- Đang chọn sản phẩm: giỏ hàng | tổng tiền ở giữa | tiếp tục. Chỉ sáng màu khi giỏ có hàng. -->
       <button
         v-else
         ref="cartButton"
         type="button"
-        class="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white shadow-md shadow-blue-200 transition active:scale-[0.98] hover:bg-blue-700"
-        :class="cartPulse ? 'scale-[1.03] ring-2 ring-blue-300' : ''"
+        class="grid min-w-0 flex-1 grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-lg px-3 text-xs font-bold transition active:scale-[0.98]"
+        :class="[
+          cartCount > 0 ? 'bg-blue-600 text-white shadow-md shadow-blue-200 hover:bg-blue-700' : 'bg-slate-200 text-slate-400',
+          cartPulse ? 'pos-cart-button-hit ring-4 ring-amber-300' : '',
+        ]"
         :aria-label="`Tiếp tục tới giỏ hàng, ${cartCount} sản phẩm, tổng ${formattedTotal}`"
         @click="showCart"
       >
-        <span class="flex min-w-0 items-center gap-2">
-          <span class="relative flex shrink-0 items-center">
-            <ShoppingCart class="h-5 w-5" />
-            <span
-              v-if="cartCount > 0"
-              class="absolute -right-2.5 -top-2.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-extrabold leading-none text-white shadow-sm ring-2 ring-white"
-              :class="cartNeedsAttention ? 'pos-cart-badge-pulse' : ''"
-            >
-              {{ cartCount }}
-            </span>
+        <span ref="cartIcon" class="relative flex w-fit items-center justify-self-start">
+          <ShoppingCart class="h-6 w-6" />
+          <span
+            v-if="cartCount > 0"
+            class="absolute -right-2.5 -top-2.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-extrabold leading-none text-white shadow-sm ring-2 ring-white"
+            :class="cartNeedsAttention ? 'pos-cart-badge-pulse' : ''"
+          >
+            {{ cartCount }}
           </span>
-          <span class="ml-1.5 shrink-0 rounded-md border border-white/30 bg-white/15 px-2 py-0.5 text-[12px] font-extrabold tabular-nums">{{ formattedTotal }}</span>
         </span>
-        <span class="flex shrink-0 items-center gap-1 uppercase tracking-wide">
+        <span class="whitespace-nowrap text-base font-extrabold tabular-nums">{{ formattedTotal }}</span>
+        <span class="flex items-center gap-1 justify-self-end uppercase tracking-wide">
           <span>Tiếp tục</span>
           <ArrowRight class="h-4 w-4" />
         </span>
@@ -213,6 +218,16 @@ onBeforeUnmount(() => {
 @keyframes pos-cart-badge-attention {
   0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 1px 2px rgb(15 23 42 / 0.12), 0 0 0 2px rgb(255 228 230); }
   50% { opacity: 0.78; transform: scale(1.1); box-shadow: 0 0 0 3px rgb(251 113 133 / 0.18); }
+}
+
+@keyframes pos-cart-hit {
+  0%, 100% { transform: scale(1); }
+  30% { transform: scale(1.07); }
+  60% { transform: scale(0.97); }
+}
+
+.pos-cart-button-hit {
+  animation: pos-cart-hit 0.6s ease-out;
 }
 
 .pos-cart-badge-pulse {

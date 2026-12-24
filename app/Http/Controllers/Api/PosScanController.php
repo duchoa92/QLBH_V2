@@ -29,7 +29,8 @@ class PosScanController extends Controller
                 'variant:id,product_id,sku,barcode,attributes,cost_price,sell_price,stock',
             ])
 
-            ->where('imei', $code)
+            ->where(fn ($query) => $query->where('imei', $code)
+                ->when($code !== '', fn ($match) => $match->orWhere('serial', $code)))
             ->where(function ($query) {
                 $query->whereNull('variant_id')
                     ->orWhereHas('variant', fn ($variantQuery) =>
@@ -37,6 +38,7 @@ class PosScanController extends Controller
                     );
             })
 
+            ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [ProductImei::STATUS_IN_STOCK])
             ->first();
 
 

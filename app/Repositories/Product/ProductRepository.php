@@ -104,7 +104,7 @@ class ProductRepository extends BaseRepository
 
                     // Tìm theo TỪNG TỪ (không dấu, không cần đúng thứ tự, cho phép bỏ qua từ ở giữa tên):
                     // "dien thoai note 14" khớp "Điện thoại Xiaomi Redmi Note 14 4G".
-                    // search_text đã gồm tên, SKU, danh mục, thương hiệu, mã tương thích, mô tả (có dấu + không dấu).
+                    // search_text đã gồm tên, SKU, danh mục, thương hiệu, từ khóa / dòng máy tương thích (có dấu + không dấu).
                     $q->orWhere(function ($all) use ($search) {
                         FuzzyMatcher::applyTokens($all, $search, ['search_text', 'name', 'sku', 'model']);
                     });

@@ -90,38 +90,6 @@ export function useProductSearch(emit) {
                 cacheOfflineProducts(page.props.auth?.user?.id || 'current', `${keyword.value.trim().toLowerCase()}|${categoryId.value}|${sort.value}`, response).catch(() => {})
             }
 
-            /*
-            |--------------------------------------------------------------------------
-            | Không tìm thấy sản phẩm
-            |--------------------------------------------------------------------------
-            */
-
-            if (
-                !silent &&
-                keyword.value &&
-                response.length === 0
-            ) {
-
-                try {
-
-                    const scanResult =
-                        await productService.scan(
-                            keyword.value
-                        )
-
-                    emit(
-                        'product-scanned',
-                        scanResult
-                    )
-
-                    keyword.value = ''
-
-                } catch {
-
-                    // IMEI không tồn tại
-                }
-            }
-
         } catch (error) {
             if (error?.code === 'ERR_CANCELED' || error?.name === 'CanceledError') return // bị thay bởi lần tìm mới hơn
             if (silent) return

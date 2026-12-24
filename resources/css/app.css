@@ -187,6 +187,9 @@ input[type="search"]::-webkit-search-results-decoration {
 [data-sonner-toast][data-type='warning'] [data-icon] { color: #d97706; }
 [data-sonner-toast][data-type='info'] [data-icon] { color: #2563eb; }
 
+/* Nội dung dài (tên sản phẩm, IMEI) tự xuống dòng để đọc được hết. */
+[data-sonner-toast] [data-content] { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+
 /*
 |--------------------------------------------------------------------------
 | SONNER FIX POSITION
