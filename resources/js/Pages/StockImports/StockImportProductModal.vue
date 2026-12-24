@@ -36,6 +36,7 @@ import {
 
 /* PROPS / EMITS */
 const props = defineProps({
+    editing: { type: Boolean, default: false },
     item: { type: Object, required: true },
     customerImport: { type: Boolean, default: false },
     vatRate: { type: Number, default: 10 },
@@ -1032,6 +1033,9 @@ const updateRowMoney = (row, key, event) => {
     }
 }
 
+// Đang sửa một dòng, hoặc sửa sản phẩm thường đã có trong phiếu.
+const isUpdate = computed(() => editingEntryIndex.value !== null || (props.editing && entryModal.value.mode === 'normal'))
+
 // Bấm Thêm: ghi thẳng vào danh sách bên ngoài. IMEI/biến thể giữ modal mở để nhập tiếp (đóng bằng nút X);
 // sản phẩm thường thì lưu rồi đóng.
 const handleAdd = async () => {
@@ -1041,7 +1045,7 @@ const handleAdd = async () => {
     const variantName = variantSearch.value
 
     if (modal.mode === 'normal') {
-        if (await complete()) toast.success('Đã thêm sản phẩm vào danh sách', { duration: 2000 })
+        if (await complete()) toast.success(props.editing ? 'Đã cập nhật' : 'Đã thêm sản phẩm vào danh sách', { duration: 2000 })
         return
     }
 
@@ -1193,7 +1197,6 @@ onBeforeUnmount(() => {
                             min="1"
                             label="Số lượng nhập"
                         />
-                        <p v-if="canLoose && entryModal.item.loose_quantity > 0" class="mt-0.5 text-[11px] text-slate-500">= {{ entryModal.item.quantity }} {{ boxUnitName }} + {{ entryModal.item.loose_quantity }} {{ baseUnitName }} lẻ</p>
                     </div>
 
                     <!-- IMEI / SERIAL -->
@@ -1441,13 +1444,13 @@ onBeforeUnmount(() => {
                     <button
                         type="button"
                         class="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none sm:min-w-[220px] sm:px-6"
-                        :class="editingEntryIndex !== null ? 'bg-blue-600 hover:bg-blue-700' : 'bg-emerald-600 hover:bg-emerald-700'"
+                        :class="isUpdate ? 'bg-blue-600 hover:bg-blue-700' : 'bg-emerald-600 hover:bg-emerald-700'"
                         :disabled="imeiLookupLoading"
                         @click="handleAdd"
                     >
-                        <Check v-if="editingEntryIndex !== null" class="h-4 w-4 shrink-0" />
+                        <Check v-if="isUpdate" class="h-4 w-4 shrink-0" />
                         <Plus v-else class="h-4 w-4 shrink-0" />
-                        {{ editingEntryIndex !== null ? 'Cập nhật' : 'Thêm' }}
+                        {{ isUpdate ? 'Cập nhật' : 'Thêm' }}
                     </button>
                     <button
                         v-if="editingEntryIndex !== null"
@@ -1549,7 +1552,7 @@ onBeforeUnmount(() => {
                                     <Layers class="h-4 w-4 shrink-0 text-violet-500" />
                                     <span class="break-words text-sm font-bold text-slate-900">{{ variantLabel(row.variant) }}</span>
                                 </span>
-                                <span class="text-xs font-medium text-slate-600">SL: {{ row.quantity }}<template v-if="row.is_loose">{{ ` ${baseUnitName} (lẻ)` }}</template><template v-else-if="canLoose">{{ ` ${boxUnitName}` }}</template></span>
+                                <span class="text-xs font-medium text-slate-600">SL: {{ row.quantity }}<template v-if="row.is_loose">{{ ` ${baseUnitName}` }}</template><template v-else-if="canLoose">{{ ` ${boxUnitName}` }}</template></span>
                                 <span v-if="promoBadge(row)" class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700" :title="promoBadge(row).title">
                                     <Gift class="h-3 w-3" />{{ promoBadge(row).text }}
                                 </span>

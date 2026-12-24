@@ -670,6 +670,7 @@ const productModal = ref({
 */
 
 const selectProduct = (product, { configure = true } = {}) => {
+    let isNewItem = false
     clearTimeout(searchTimeout)
     productSearchRequest++
     searchResults.value = []
@@ -803,6 +804,7 @@ const selectProduct = (product, { configure = true } = {}) => {
         selectedItems.value.push(
             target
         )
+        isNewItem = true
     }
 
     keyword.value = ''
@@ -813,6 +815,7 @@ const selectProduct = (product, { configure = true } = {}) => {
         productModal.value = {
             open: true,
             item: target,
+            editing: !isNewItem,
         }
     }
 
@@ -963,45 +966,15 @@ const itemBaseQuantity = (item) => {
     return (itemQuantity(item) - loose) * factor + loose
 }
 
-// Sửa phiếu nhập nhầm đơn vị: số đã ghi là số CÁI nhưng bị lưu thành số thùng/hộp.
-// Giữ nguyên con số và tiền hàng; giá đang lưu cho 1 thùng/hộp thực chất là giá 1 cái.
-const canReadAsBase = (item) => isEditingImport.value
-    && (item.type === 'simple' || item.type === 'variant')
-    && Boolean(item.has_unit_conversion) && Number(item.conversion_factor || 1) > 1
-    && itemQuantity(item) - itemLooseCount(item) > 0
-    // Dòng lẻ của sản phẩm thường chưa ghi được hàng tặng.
-    && !(item.type === 'simple' && Number(item.gift_quantity || 0) > 0)
-
-const readAsBase = (item) => {
-    if (!canReadAsBase(item)) return
-    const records = [item, ...(item.rows || [])]
-    // Đổi giá trước khi đổi cơ sở giá, vì importPrice() phụ thuộc cơ sở giá hiện tại.
-    records.forEach(record => {
-        for (const key of ['cost_price', 'sell_price', 'list_cost_price']) {
-            if (record[key] != null) record[key] = importPrice(item, record[key])
-        }
-    })
-    item.price_unit_basis = 'base'
-    if (item.type === 'simple') {
-        item.loose_quantity = looseQty(item) + boxQty(item)
-        item.quantity = 0
-        item.is_loose = true
-        item.qty_unit = 'base'
-    } else {
-        item.rows.forEach(row => { row.is_loose = true })
-    }
-}
-
-const readAllAsBase = () => {
-    const targets = selectedItems.value.filter(canReadAsBase)
-    if (!window.confirm(`Đổi ${targets.length} mặt hàng: số đang ghi theo thùng/hộp được hiểu là số cái (ví dụ 9 Hộp thành 9 Cái). Tiền hàng giữ nguyên. Chỉ đồng ý nếu cả ${targets.length} mặt hàng đều nhập nhầm.`)) return
-    targets.forEach(readAsBase)
-}
-
 // Đơn vị của giá đang hiển thị (chỉ cần với sản phẩm có quy đổi).
-const priceUnitName = (item) => {
-    if (!item.has_unit_conversion || Number(item.conversion_factor || 1) <= 1) return ''
-    return item.price_unit_basis === 'base' ? (item.base_unit_name || 'Cái') : itemUnit(item)
+const priceUnitName = (item) => item.has_unit_conversion && Number(item.conversion_factor || 1) > 1
+    ? (item.base_unit_name || 'Cái')
+    : ''
+
+// Đơn giá trong danh sách luôn quy về đơn vị cơ sở (cái), dù lúc nhập chọn giá theo thùng/hộp để dễ tính.
+const displayUnitPrice = (item, value) => {
+    if (!priceUnitName(item) || item.price_unit_basis === 'base') return value
+    return Math.round(Number(value || 0) / Number(item.conversion_factor))
 }
 
 const itemConversionHint = (item) => {
@@ -1771,7 +1744,6 @@ const confirm = (payment = {}) => {
                                 <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
                                     <span class="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700"><Boxes class="h-3 w-3" />{{ itemQuantityLabel(item) }}</span>
                                     <span v-if="itemConversionHint(item)" class="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-600">{{ itemConversionHint(item) }}</span>
-                                    <button v-if="canReadAsBase(item)" type="button" class="text-[11px] font-semibold text-amber-700 underline" @click.stop="readAsBase(item)">Đây là số {{ item.base_unit_name || 'Cái' }}</button>
                                     <span v-if="item.type === 'variant' || item.type === 'imei_variant'" class="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700"><Layers class="h-3 w-3" />{{ variantCount(item) }} biến thể</span>
                                     <span v-if="item.type === 'imei' || item.type === 'imei_variant'" class="inline-flex items-center gap-1 rounded-md bg-orange-50 px-2 py-0.5 text-[11px] font-medium text-orange-700"><Smartphone class="h-3 w-3" />{{ (item.imeis || []).length }} IMEI</span>
                                     <span v-if="itemPromoText(item)" class="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700" :title="itemPromoText(item)"><Gift class="h-3 w-3" />{{ itemPromoLabel(item) }}</span>
@@ -1781,7 +1753,7 @@ const confirm = (payment = {}) => {
                                 </div>
                             </div>
                             <div class="flex shrink-0 items-center gap-1">
-                                <button type="button" class="flex h-10 w-10 items-center justify-center rounded-lg text-blue-600 hover:bg-blue-50" title="Chỉnh sửa cấu hình" aria-label="Chỉnh sửa cấu hình" @click="productModal = { open: true, item }">
+                                <button type="button" class="flex h-10 w-10 items-center justify-center rounded-lg text-blue-600 hover:bg-blue-50" title="Chỉnh sửa cấu hình" aria-label="Chỉnh sửa cấu hình" @click="productModal = { open: true, item, editing: true, }">
                                     <SquarePen class="h-4 w-4" />
                                 </button>
                                 <button type="button" class="flex h-10 w-10 items-center justify-center rounded-lg text-red-500 hover:bg-red-50" title="Xóa sản phẩm" aria-label="Xóa sản phẩm" @click="removeItem(itemIndex)">
@@ -1792,11 +1764,11 @@ const confirm = (payment = {}) => {
                         <div class="mt-2.5 grid grid-cols-2 gap-3 rounded-lg bg-slate-50 px-3 py-2 text-xs">
                             <div>
                                 <div class="flex items-center gap-1 text-slate-500"><ArrowDownToLine class="h-3.5 w-3.5" />Giá nhập</div>
-                                <div class="mt-0.5 font-semibold text-slate-900">{{ itemCostPrice(item) !== null ? formatPrice(itemCostPrice(item)) : 'Nhiều giá' }}<span v-if="priceUnitName(item)" class="ml-0.5 text-[10px] font-normal text-slate-400">/{{ priceUnitName(item) }}</span></div>
+                                <div class="mt-0.5 font-semibold text-slate-900">{{ itemCostPrice(item) !== null ? formatPrice(displayUnitPrice(item, itemCostPrice(item))) : 'Nhiều giá' }}<span v-if="priceUnitName(item)" class="ml-0.5 text-[10px] font-normal text-slate-400">/{{ priceUnitName(item) }}</span></div>
                             </div>
                             <div>
                                 <div class="flex items-center gap-1 text-slate-500"><Tag class="h-3.5 w-3.5" />Giá bán</div>
-                                <div class="mt-0.5 font-semibold text-slate-900">{{ itemSellPrice(item) !== null ? formatPrice(itemSellPrice(item)) : 'Nhiều giá' }}<span v-if="priceUnitName(item)" class="ml-0.5 text-[10px] font-normal text-slate-400">/{{ priceUnitName(item) }}</span></div>
+                                <div class="mt-0.5 font-semibold text-slate-900">{{ itemSellPrice(item) !== null ? formatPrice(displayUnitPrice(item, itemSellPrice(item))) : 'Nhiều giá' }}<span v-if="priceUnitName(item)" class="ml-0.5 text-[10px] font-normal text-slate-400">/{{ priceUnitName(item) }}</span></div>
                             </div>
                         </div>
                     </article>
@@ -1926,7 +1898,6 @@ const confirm = (payment = {}) => {
                                 <td class="px-3 py-3 text-center">
                                     <div class="font-semibold text-slate-900">{{ itemQuantityLabel(item) }}</div>
                                     <div v-if="itemConversionHint(item)" class="mt-0.5 text-[11px] font-medium text-indigo-600">{{ itemConversionHint(item) }}</div>
-                                    <button v-if="canReadAsBase(item)" type="button" class="mt-1 text-[11px] font-semibold text-amber-700 underline" @click="readAsBase(item)">Đây là số {{ item.base_unit_name || 'Cái' }}</button>
                                 </td>
 
                                 <td
@@ -1942,11 +1913,7 @@ const confirm = (payment = {}) => {
                                         class="font-medium text-slate-700"
                                     >
                                         {{
-                                            formatPrice(
-                                                itemCostPrice(
-                                                    item
-                                                )
-                                            )
+                                            formatPrice(displayUnitPrice(item, itemCostPrice(item)))
                                         }}
                                     </span>
 
@@ -1972,11 +1939,7 @@ const confirm = (payment = {}) => {
                                         class="font-medium text-slate-700"
                                     >
                                         {{
-                                            formatPrice(
-                                                itemSellPrice(
-                                                    item
-                                                )
-                                            )
+                                            formatPrice(displayUnitPrice(item, itemSellPrice(item)))
                                         }}
                                     </span>
 
@@ -2001,6 +1964,7 @@ const confirm = (payment = {}) => {
                                                 productModal = {
                                                     open: true,
                                                     item,
+                                                    editing: true,
                                                 }
                                             "
                                             title="Chỉnh sửa cấu hình"
@@ -2044,7 +2008,6 @@ const confirm = (payment = {}) => {
                         <span class="font-semibold text-slate-700">Tổng tiền</span>
                         <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"><Package class="h-3 w-3" />{{ selectedItems.length }} mặt hàng</span>
                         <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700"><Boxes class="h-3 w-3" />{{ totalQuantity }} đơn vị lẻ</span>
-                        <button v-if="selectedItems.some(canReadAsBase)" type="button" class="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100" @click="readAllAsBase">Phiếu nhập nhầm: số Hộp là số Cái</button>
                     </div>
 
                     <span
@@ -2093,6 +2056,7 @@ const confirm = (payment = {}) => {
                 productModal.item
             "
             :customer-import="partyType === 'customer'"
+            :editing="Boolean(productModal.editing)"
             :vat-rate="vatRate"
             @close="
                 closeProductModal
