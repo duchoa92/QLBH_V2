@@ -480,17 +480,28 @@ const hydrateInitialImport = (stockImport) => {
         })
         const type = imeis.length ? (source.variant_id ? 'imei_variant' : 'imei') : (source.variant_id ? 'variant' : 'simple')
         const key = `${source.product_id}-${type}`
+        // Dòng nhập lẻ: sản phẩm có quy đổi thùng/hộp nhưng dòng này lưu theo đơn vị cơ sở (hệ số 1).
+        const productFactor = source.product?.has_unit_conversion ? Math.max(1, Number(source.product?.conversion_factor || 1)) : 1
+        const isLooseLine = !imeis.length && productFactor > 1 && importFactor(source) === 1
+        const boxFactor = productFactor > 1 ? productFactor : importFactor(source)
+        // Giá của dòng lẻ là giá mỗi cái; đưa về giá theo thùng/hộp để form tính lại đúng (giá thùng / quy đổi).
+        const priceScale = isLooseLine ? boxFactor : 1
+        const convUnitName = source.product?.conversion_unit?.short_name || source.product?.conversion_unit?.name
         let item = grouped.get(key)
         if (!item) {
             item = {
                 type, product_id: source.product_id, name: source.product?.name || 'Sản phẩm',
-                unit: source.unit_name || source.unit?.short_name || 'Cái', unit_id: source.unit_id,
-                unit_name: source.unit_name, has_unit_conversion: Number(source.conversion_factor || 1) > 1,
-                price_unit_basis: 'conversion', conversion_factor: Number(source.conversion_factor || 1),
+                unit: (productFactor > 1 ? convUnitName : null) || source.unit_name || source.unit?.short_name || 'Cái',
+                unit_id: productFactor > 1 ? (source.product?.conversion_unit_id ?? source.unit_id) : source.unit_id,
+                unit_name: (productFactor > 1 ? convUnitName : null) || source.unit_name, has_unit_conversion: boxFactor > 1,
+                price_unit_basis: 'conversion', conversion_factor: boxFactor,
                 base_unit_name: source.product?.unit?.short_name || 'Cái', conversion_unit: source.product?.conversion_unit || null,
                 quantity: 0,
-                cost_price: storedPrice(source.cost_price),
-                sell_price: savedSellPrice(source),
+                loose_quantity: 0,
+                is_loose: false,
+                from_box_line: !isLooseLine,
+                cost_price: storedPrice(source.cost_price) * priceScale,
+                sell_price: savedSellPrice(source) * priceScale,
                 has_vat: Boolean(source.has_vat), is_used: Boolean(source.is_used ?? source.extra_info?.is_used), extra_info: source.extra_info || {},
                 supplier_warranty_value: source.supplier_warranty_value || null,
                 supplier_warranty_unit: source.supplier_warranty_unit || 'months',
@@ -498,13 +509,27 @@ const hydrateInitialImport = (stockImport) => {
             }
             grouped.set(key, item)
         }
-        if (type === 'simple') item.quantity += Number(source.quantity || 0)
+        if (type === 'simple') {
+            if (isLooseLine) {
+                item.loose_quantity += Number(source.quantity || 0)
+                item.is_loose = true
+            } else {
+                item.quantity += Number(source.quantity || 0)
+                // Giá theo thùng/hộp lấy từ dòng thùng (chính xác hơn giá lẻ đã chia).
+                if (!item.from_box_line) {
+                    item.cost_price = storedPrice(source.cost_price)
+                    item.sell_price = savedSellPrice(source)
+                    item.from_box_line = true
+                }
+            }
+        }
         else if (type === 'variant') item.rows.push({
             variant_id: source.variant_id,
             variant: source.variant,
             quantity: Number(source.quantity || 0),
-            cost_price: storedPrice(source.cost_price, source.variant?.cost_price),
-            sell_price: savedSellPrice(source),
+            ...(isLooseLine ? { is_loose: true } : {}),
+            cost_price: storedPrice(source.cost_price, source.variant?.cost_price) * priceScale,
+            sell_price: savedSellPrice(source) * priceScale,
             // BH riêng từng dòng biến thể, nạp lại đúng như đã lưu
             supplier_warranty_value: Number(source.supplier_warranty_value || 0) > 0 ? Number(source.supplier_warranty_value) : null,
             supplier_warranty_unit: source.supplier_warranty_unit || 'months',
@@ -559,7 +584,7 @@ const printPurchaseContract = () => {
         if (item.type === 'simple') {
             const loose = looseQty(item)
             return [
-                ...(isLooseItem(item) ? [] : [{ name: item.name, variant: '', quantity: item.quantity, unit: itemUnit(item), price: item.cost_price }]),
+                ...(boxQty(item) > 0 ? [{ name: item.name, variant: '', quantity: item.quantity, unit: itemUnit(item), price: item.cost_price }] : []),
                 ...(loose ? [{ name: item.name, variant: '', quantity: loose, unit: item.base_unit_name || 'Cái', price: looseUnitPrice(item, item.cost_price) }] : []),
             ]
         }
@@ -882,8 +907,10 @@ const variantLabel = (variant) => {
 
 // Nhãn số lượng: "2 Thùng + 5 Cái" khi có nhập lẻ.
 const itemQuantityLabel = (item) => {
-    if (isLooseItem(item)) return `${looseQty(item)} ${item.base_unit_name || 'Cái'} (lẻ)`
-    return `${itemQuantity(item)} ${itemUnit(item)}`
+    const loose = looseQty(item)
+    if (!loose) return `${itemQuantity(item)} ${itemUnit(item)}`
+    const base = item.base_unit_name || 'Cái'
+    return boxQty(item) > 0 ? `${boxQty(item)} ${itemUnit(item)} + ${loose} ${base}` : `${loose} ${base}`
 }
 
 const itemConversionHint = (item) => {
@@ -1112,7 +1139,7 @@ const total = computed(() =>
                 return (
                     total +
                     Number(
-                        Math.max(0, boxQty(item) - (isLooseItem(item) ? 0 : Number(item.gift_quantity || 0)))
+                        Math.max(0, boxQty(item) - Number(item.gift_quantity || 0))
                     ) *
                     Number(
                         importPrice(item, item.cost_price)
@@ -1204,10 +1231,10 @@ const withGiftLine = (line, giftQuantity) => {
 }
 
 // Nhập lẻ: số lượng đơn vị cơ sở (cái) nhập thêm cùng với số thùng/hộp. Chỉ áp dụng cho sản phẩm thường có quy đổi.
-// Mỗi sản phẩm thường chỉ nhập theo MỘT đơn vị: thùng/hộp (quantity) hoặc lẻ (loose_quantity) tùy item.is_loose.
+// Sản phẩm thường: số thùng/hộp (quantity) và số lẻ (loose_quantity, khi bật nút "+ Lẻ") cùng được tính.
 const isLooseItem = (item) => Boolean(item.type === 'simple' && item.is_loose && item.has_unit_conversion && Number(item.conversion_factor || 1) > 1)
 const looseQty = (item) => isLooseItem(item) ? Math.max(0, Math.round(Number(item.loose_quantity || 0))) : 0
-const boxQty = (item) => isLooseItem(item) ? 0 : Math.max(0, Number(item.quantity || 0))
+const boxQty = (item) => Math.max(0, Number(item.quantity || 0))
 // Giá theo dòng: dòng biến thể nhập lẻ tính theo đơn vị cơ sở.
 const rowPrice = (item, row, value) => row?.is_loose ? looseUnitPrice(item, value) : importPrice(item, value)
 const looseUnitPrice = (item, value) => Math.round(importPrice(item, value) / Math.max(1, Number(item.conversion_factor || 1)))

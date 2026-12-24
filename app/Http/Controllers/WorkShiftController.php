@@ -26,8 +26,22 @@ class WorkShiftController extends Controller
 
         return response()->json([
             'shift' => $shift ? $this->summary($shift) : null,
+            // Lần kiểm kê cuối ca gần nhất (của cửa hàng) để gợi ý sẵn số liệu đầu ca.
+            'last_count' => $shift ? null : $this->lastCount(),
             'prompt_dismissed' => (bool) request()->session()->get('work_shift_auto_open_dismissed', false),
         ]);
+    }
+
+    private function lastCount(): ?array
+    {
+        $last = WorkShift::query()->whereNotNull('closed_at')->whereNotNull('closing_amount')->orderByDesc('closed_at')->first();
+
+        return $last ? [
+            'closing_amount' => (float) $last->closing_amount,
+            'closing_denominations' => $last->closing_denominations,
+            'closing_bank_balances' => $last->closing_bank_balances,
+            'closed_at' => $last->closed_at?->format('d/m/Y H:i'),
+        ] : null;
     }
 
     public function dismissPrompt(Request $request): JsonResponse
@@ -238,7 +252,26 @@ class WorkShiftController extends Controller
                     'created_at' => $repair->returned_at?->format('d/m/Y H:i'),
                 ];
             })->values()->all();
-        $sales = array_merge($sales, $repairPayments);
+        $mixedPayments = $this->returnedRepairs($shift)
+            ->where('payment_method', 'mixed')
+            ->where('bank_received_amount', '>', 0)
+            ->orderBy('returned_at')
+            ->get(['id', 'code', 'bank_account', 'bank_received_amount', 'returned_at'])
+            ->map(function ($repair) use ($accountKeyFor, &$byAccount): array {
+                [$account, $key] = $accountKeyFor($repair->bank_account);
+                $amount = (float) $repair->bank_received_amount;
+                $byAccount[$key] = (float) ($byAccount[$key] ?? 0) + $amount;
+
+                return [
+                    'id' => 'repair-' . $repair->id,
+                    'code' => $repair->code,
+                    'bank_account' => $repair->bank_account,
+                    'bank_name' => $account['bank_name'] ?? null,
+                    'amount' => $amount,
+                    'created_at' => $repair->returned_at?->format('d/m/Y H:i'),
+                ];
+            })->values()->all();
+        $sales = array_merge($sales, $repairPayments, $mixedPayments);
 
         return ['by_account' => $byAccount, 'sales' => $sales];
     }
@@ -299,8 +332,52 @@ class WorkShiftController extends Controller
             ->where('payment_method', 'cash')
             ->selectRaw('COALESCE(SUM(CASE WHEN paid_amount > change_amount THEN paid_amount - change_amount ELSE 0 END), 0) as total')
             ->value('total');
+        // Phiếu sửa thanh toán kết hợp tiền mặt + chuyển khoản: chỉ phần tiền mặt vào két.
+        $mixedRepairs = (float) $this->returnedRepairs($shift)
+            ->where('payment_method', 'mixed')
+            ->sum('cash_received_amount');
 
-        return $sales + $repairs;
+        return $sales + $repairs + $mixedRepairs + $this->cashMovementsFor($shift);
+    }
+
+    /** Khoảng thời gian của ca: từ lúc mở đến lúc đóng (đang mở thì đến hiện tại). */
+    private function shiftWindow(WorkShift $shift): array
+    {
+        return [$shift->opened_at ?? $shift->created_at, $shift->closed_at ?? now()];
+    }
+
+    /**
+     * Tiền mặt vào/ra két ngoài đơn bán và phiếu sửa, do chính nhân viên ca thực hiện trong thời gian ca:
+     * thu nợ khách bằng tiền mặt (+), hoàn tiền mặt cho khách khi trả/đổi hàng (-), khách bù thêm tiền mặt khi đổi hàng (+).
+     */
+    private function cashMovementsFor(WorkShift $shift): float
+    {
+        [$from, $to] = $this->shiftWindow($shift);
+        if (! $from) {
+            return 0.0;
+        }
+
+        $debtCollected = (float) \App\Models\CustomerDebt::query()
+            ->where('type', 'decrease')
+            ->where('payment_method', 'cash')
+            ->where('user_id', $shift->user_id)
+            ->whereBetween('created_at', [$from, $to])
+            ->sum('amount');
+
+        $settlements = \App\Models\TradeAdjustmentSettlement::query()
+            ->join('trade_adjustments', 'trade_adjustments.id', '=', 'trade_adjustment_settlements.trade_adjustment_id')
+            ->where('trade_adjustment_settlements.method', 'cash')
+            ->where('trade_adjustment_settlements.user_id', $shift->user_id)
+            ->whereBetween('trade_adjustment_settlements.created_at', [$from, $to])
+            ->selectRaw('trade_adjustment_settlements.amount as amount, trade_adjustments.revenue_delta as delta')
+            ->get();
+        $tradeCash = 0.0;
+        foreach ($settlements as $row) {
+            // Hồ sơ làm giảm doanh thu (hoàn tiền khách) -> chi tiền ra; ngược lại khách trả thêm -> thu vào.
+            $tradeCash += ((float) $row->delta < 0 ? -1 : 1) * (float) $row->amount;
+        }
+
+        return $debtCollected + $tradeCash;
     }
 
     private function customerDebtFor(WorkShift $shift): float

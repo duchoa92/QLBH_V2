@@ -5,6 +5,7 @@ import { router, usePage } from '@inertiajs/vue3'
 import { useBarcodeScanner } from '@/Modules/POS/Product/Composables/useBarcodeScanner'
 import { productService } from '@/Modules/POS/Product/Services/productService'
 import { toast } from 'vue-sonner'
+import { prefillOpening, estimateClosing, sumDenominations } from '@/utils/workShiftEstimate'
 import WorkShiftCountForm from '@/Components/WorkShiftCountForm.vue'
 import WorkShiftOpenModal from '@/Components/WorkShiftOpenModal.vue'
 import { formatMoney as formatConfiguredMoney } from '@/utils/format'
@@ -153,15 +154,21 @@ const countedCashTotal = computed(() => shiftCashDetail.value
 const countedCashAndBankTotal = computed(() => countedCashTotal.value + countedBankTotal.value)
 const bankBalanceRows = balances => bankAccounts.value.map(account => ({ ...account, balance: balances?.[account.shift_key] ?? 0 }))
 
+// Đầu ca: điền sẵn theo lần kiểm kê cuối ca gần nhất.
+const applyOpeningPrefill = (last) => {
+    const prefill = prefillOpening(denominationValues, bankAccounts.value.map(account => account.shift_key), last)
+    shiftDenominations.value = prefill.counts
+    shiftBankBalances.value = prefill.balances
+    shiftCashAmount.value = prefill.cashAmount
+    shiftCashDetail.value = prefill.detail
+}
+
 const loadShift = async () => {
     const { data } = await axios.get(route('pos.shifts.current'))
     shift.value = data.shift
     if (!data.shift && !data.prompt_dismissed && autoOpenShiftEnabled.value && openingCountEnabled.value) {
         shiftMode.value = 'open'
-        shiftDenominations.value = Object.fromEntries(denominationValues.map(value => [value, 0]))
-        shiftCashAmount.value = 0
-        shiftCashDetail.value = false
-        shiftBankBalances.value = Object.fromEntries(bankAccounts.value.map(account => [account.shift_key, 0]))
+        applyOpeningPrefill(data.last_count)
         shiftModal.value = true
     }
 }
@@ -190,16 +197,19 @@ onBeforeUnmount(() => window.clearInterval(shiftRefreshTimer))
 const manageShift = async () => {
     if (shift.value) await refreshShiftSummary()
     shiftMode.value = shift.value ? 'close' : 'open'
-    shiftCashDetail.value = false
-    shiftCashAmount.value = shiftMode.value === 'close' ? Number(shift.value?.expected_cash || 0) : 0
-    shiftDenominations.value = Object.fromEntries(denominationValues.map(value => [
-        value,
-        shiftMode.value === 'close' ? Number(shift.value?.opening_denominations?.[value] || 0) : 0,
-    ]))
-    shiftBankBalances.value = Object.fromEntries(bankAccounts.value.map(account => [
-        account.shift_key,
-        shiftMode.value === 'close' ? Number(shift.value?.expected_bank_balances?.[account.shift_key] ?? shift.value?.opening_bank_balances?.[account.shift_key] ?? 0) : 0,
-    ]))
+    if (shiftMode.value === 'close') {
+        // Cuối ca: ước tính số tờ từ bảng kê đầu ca + thu/chi trong ca (người dùng chỉ cần chỉnh lại theo thực tế).
+        shiftCashAmount.value = Number(shift.value?.expected_cash || 0)
+        shiftDenominations.value = estimateClosing(denominationValues, shift.value)
+        shiftCashDetail.value = sumDenominations(denominationValues, shiftDenominations.value) > 0
+        shiftBankBalances.value = Object.fromEntries(bankAccounts.value.map(account => [
+            account.shift_key,
+            Number(shift.value?.expected_bank_balances?.[account.shift_key] ?? shift.value?.opening_bank_balances?.[account.shift_key] ?? 0),
+        ]))
+    } else {
+        const { data } = await axios.get(route('pos.shifts.current'))
+        applyOpeningPrefill(data.last_count)
+    }
     shiftResult.value = null
     shiftModal.value = true
 }
@@ -608,10 +618,7 @@ const openCheckoutModal = () => {
             if (!data.shift) {
                 shiftMode.value = 'open'
                 shiftResult.value = null
-                shiftCashDetail.value = false
-                shiftCashAmount.value = 0
-                shiftDenominations.value = Object.fromEntries(denominationValues.map(value => [value, 0]))
-                shiftBankBalances.value = Object.fromEntries(bankAccounts.value.map(account => [account.shift_key, 0]))
+                applyOpeningPrefill(data.last_count)
                 shiftModal.value = true
                 toast.error('Vui lòng mở ca làm trước khi thanh toán.')
                 return

@@ -15,7 +15,8 @@ const props = defineProps({
 const emit = defineEmits(['close', 'opened'])
 const saving = ref(false)
 const cashAmount = ref(0)
-const cashDetail = ref(false)
+// Có số liệu gợi ý sẵn (từ lần kiểm kê trước) thì mở luôn chế độ nhập theo mệnh giá.
+const cashDetail = ref(props.denominations.some(value => Number(props.counts[value] || 0) > 0))
 
 const dismiss = async () => {
     try {

@@ -5,6 +5,7 @@ import axios from 'axios'
 import { toast } from 'vue-sonner'
 import WorkShiftOpenModal from '@/Components/WorkShiftOpenModal.vue'
 import { formatMoney } from '@/utils/format'
+import { prefillOpening } from '@/utils/workShiftEstimate'
 
 const page = usePage()
 const autoOpenEnabled = computed(() => page.props.settings?.work_shift_auto_open_enabled !== false
@@ -32,8 +33,9 @@ const openIfNeeded = async () => {
     try {
         const { data } = await axios.get(route('pos.shifts.current'))
         if (!data.shift && !data.prompt_dismissed) {
-            counts.value = Object.fromEntries(denominations.map(value => [value, 0]))
-            balances.value = Object.fromEntries(values.value.map(account => [account.key, 0]))
+            const prefill = prefillOpening(denominations, values.value.map(account => account.key), data.last_count)
+            counts.value = prefill.counts
+            balances.value = prefill.balances
             visible.value = true
         }
     } catch (error) {

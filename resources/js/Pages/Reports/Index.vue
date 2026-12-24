@@ -685,12 +685,13 @@ onBeforeUnmount(() => {
                     </template>
                 </ListToolbar>
 
-                <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                     <div class="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
                         <div class="text-xs font-bold uppercase tracking-wide text-slate-500">Doanh thu</div>
                         <div class="mt-2 text-2xl font-black text-slate-950">
                             {{ formatMoney(profit.summary?.revenue) }}
                         </div>
+                        <div class="mt-1 text-[11px] text-slate-500">Đã trừ giảm giá, chiết khấu, không gồm VAT</div>
                     </div>
 
                     <div class="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
@@ -698,10 +699,19 @@ onBeforeUnmount(() => {
                         <div class="mt-2 text-2xl font-black text-rose-600">
                             {{ formatMoney(profit.summary?.cost) }}
                         </div>
+                        <div class="mt-1 text-[11px] text-slate-500">Gồm giá vốn quà tặng, linh kiện sửa chữa</div>
                     </div>
 
                     <div class="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-                        <div class="text-xs font-bold uppercase tracking-wide text-slate-500">Lợi nhuận gộp</div>
+                        <div class="text-xs font-bold uppercase tracking-wide text-slate-500">Chi phí hoạt động</div>
+                        <div class="mt-2 text-2xl font-black text-rose-600">
+                            {{ formatMoney(profit.summary?.expenses ?? 0) }}
+                        </div>
+                        <div class="mt-1 text-[11px] text-slate-500">Lãi gộp: {{ formatMoney(profit.summary?.gross_profit ?? profit.summary?.profit) }}</div>
+                    </div>
+
+                    <div class="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                        <div class="text-xs font-bold uppercase tracking-wide text-slate-500">Lợi nhuận ròng</div>
                         <div
                             class="mt-2 text-2xl font-black"
                             :class="(profit.summary?.profit ?? 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'"

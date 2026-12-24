@@ -182,20 +182,30 @@ class ReportController extends Controller
             ->when($staffId > 0, fn ($query) => $query->where('technician_id', $staffId))
             ->tap(fn ($query) => $this->applyRepairConditions($query, 'customer_id', 'COALESCE(final_cost, estimated_cost, 0)'));
 
-        $salesRevenue = $includeSales ? (float) (clone $base)->sum('grand_total') : 0.0;
+        // Doanh thu bán hàng không gồm thuế VAT thu hộ (grand_total đã cộng VAT).
+        $netSale = 'grand_total - COALESCE(tax, 0)';
+        $salesRevenue = $includeSales ? (float) (clone $base)->sum(DB::raw($netSale)) : 0.0;
         $salesOrders = $includeSales ? (clone $base)->count() : 0;
         $repairRevenue = $includeRepair
             ? (float) (clone $repairBase)->selectRaw('COALESCE(SUM(COALESCE(final_cost, estimated_cost, 0)), 0) as total')->value('total')
             : 0.0;
         $repairOrders = $includeRepair ? (clone $repairBase)->count() : 0;
 
-        $totalRevenue = $salesRevenue + $repairRevenue;
+        // Phiếu trả / đổi hàng: hoàn tiền làm giảm doanh thu, phí giữ lại / khách bù thêm làm tăng (không lọc được theo nhân viên / hình thức).
+        $tradeRevenue = ($includeSales && $staffId === 0 && $paymentMethod === '')
+            ? \App\Support\TradeReturnReport::totals($from, $to)['revenue']
+            : 0.0;
+
+        $totalRevenue = $salesRevenue + $repairRevenue + $tradeRevenue;
         $totalOrders = $salesOrders + $repairOrders;
 
         $summary = [
             'total_revenue' => $totalRevenue,
             'total_orders' => $totalOrders,
-            'total_discount' => $includeSales ? (float) (clone $base)->sum('discount') : 0.0,
+            // Tổng giảm giá = giảm giá từng dòng + giảm giá cả hóa đơn (chiết khấu).
+            'total_discount' => $includeSales ? (float) (clone $base)->sum(DB::raw('COALESCE(discount, 0) + COALESCE(invoice_discount, 0)')) : 0.0,
+            'total_tax' => $includeSales ? (float) (clone $base)->sum('tax') : 0.0,
+            'trade_revenue' => $tradeRevenue,
             'avg_order_value' => $totalOrders > 0
                 ? round($totalRevenue / $totalOrders, 2)
                 : 0,
@@ -209,7 +219,7 @@ class ReportController extends Controller
         $dailyMap = [];
         if ($includeSales) {
             foreach ((clone $base)
-                ->selectRaw('DATE(created_at) as date, SUM(grand_total) as revenue, COUNT(*) as orders')
+                ->selectRaw('DATE(created_at) as date, SUM(grand_total - COALESCE(tax, 0)) as revenue, COUNT(*) as orders')
                 ->groupBy('date')->get() as $row) {
                 $dailyMap[$row->date] = [
                     'date' => $row->date,
@@ -228,6 +238,12 @@ class ReportController extends Controller
                 $dailyMap[$row->date]['orders'] += (int) $row->orders;
             }
         }
+        if ($tradeRevenue !== 0.0 || ($includeSales && $staffId === 0 && $paymentMethod === '')) {
+            foreach (\App\Support\TradeReturnReport::daily($from, $to) as $date => $t) {
+                $dailyMap[$date] ??= ['date' => $date, 'sales_revenue' => 0.0, 'repair_revenue' => 0.0, 'orders' => 0];
+                $dailyMap[$date]['sales_revenue'] += $t['revenue'];
+            }
+        }
         ksort($dailyMap);
         $daily = collect($dailyMap)->map(fn ($row) => $row + ['revenue' => $row['sales_revenue'] + $row['repair_revenue']])->values();
 
@@ -243,7 +259,7 @@ class ReportController extends Controller
                         ->orWhere('paid_amount', '>', 0)
                         ->orWhereNull('paid_amount');
                 })
-                ->selectRaw('payment_method, SUM(grand_total) as revenue, COUNT(*) as orders')
+                ->selectRaw('payment_method, SUM(grand_total - COALESCE(tax, 0)) as revenue, COUNT(*) as orders')
                 ->groupBy('payment_method')->get();
 
             foreach ($regularSales as $row) {
@@ -254,7 +270,7 @@ class ReportController extends Controller
             $debtSales = (clone $base)
                 ->where('grand_total', '>', 0)
                 ->where('paid_amount', '<=', 0)
-                ->selectRaw("'debt' as payment_method, SUM(grand_total) as revenue, COUNT(*) as orders")
+                ->selectRaw("'debt' as payment_method, SUM(grand_total - COALESCE(tax, 0)) as revenue, COUNT(*) as orders")
                 ->first();
 
             if ($debtSales && (int) $debtSales->orders > 0) {
@@ -555,7 +571,19 @@ class ReportController extends Controller
         $hasDetailFilter = trim((string) request('search', '')) !== '' || (int) request('category_id') > 0 || (int) request('brand_id') > 0 || (int) request('user_id') > 0;
         $tradeOn = $source !== 'repair' && ! $hasDetailFilter;
         $tradeTotals = $tradeOn ? \App\Support\TradeReturnReport::totals($from, $to) : ['revenue' => 0.0, 'cost' => 0.0];
-        $revenue = (float) $summaryRow->revenue + $repairRevenue + $tradeTotals['revenue'];
+        // Phụ phí thu thêm trên hóa đơn là thu nhập (VAT thu hộ thì không tính).
+        $extraFeeBase = Sale::query()
+            ->tap(fn ($query) => $this->applyStatus($query, 'status'))
+            ->whereBetween('created_at', [$from, $to])
+            ->when($source === 'repair' || $hasDetailFilter, fn ($query) => $query->whereRaw('1 = 0'));
+        $extraFee = (float) (clone $extraFeeBase)->sum('extra_fee');
+        $revenue = (float) $summaryRow->revenue + $repairRevenue + $tradeTotals['revenue'] + $extraFee;
+        // Chi phí hoạt động (điện nước, mặt bằng, lương...) đã chi trong kỳ: trừ vào lợi nhuận ròng.
+        $expenseBase = \App\Models\Expense::query()
+            ->where('status', 'paid')
+            ->whereBetween('expense_date', [$from->toDateString(), $to->toDateString()])
+            ->when($hasDetailFilter, fn ($query) => $query->whereRaw('1 = 0'));
+        $expenses = (float) (clone $expenseBase)->sum('amount');
         $giftCost = SaleItemGift::query()
             ->join('sale_items', 'sale_items.id', '=', 'sale_item_gifts.sale_item_id')
             ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
@@ -567,7 +595,8 @@ class ReportController extends Controller
             ->selectRaw('COALESCE(SUM((CASE WHEN sale_item_gifts.unit_cost IS NOT NULL THEN sale_item_gifts.unit_cost * sale_item_gifts.quantity ELSE COALESCE(sale_item_gifts.base_quantity, sale_item_gifts.quantity) * products.cost_price END)), 0) as cost')
             ->value('cost');
         $cost = (float) $summaryRow->cost + (float) $giftCost + $repairCost + $tradeTotals['cost'];
-        $profit = $revenue - $cost;
+        $grossProfit = $revenue - $cost;
+        $profit = $grossProfit - $expenses;
 
         $giftCostsByDay = SaleItemGift::query()
             ->join('sale_items', 'sale_items.id', '=', 'sale_item_gifts.sale_item_id')
@@ -628,6 +657,19 @@ class ReportController extends Controller
                     $daily->push((object) ['date' => $date, 'revenue' => $t['revenue'], 'cost' => $t['cost'], 'profit' => $t['revenue'] - $t['cost']]);
                 }
             }
+        }
+        // Phụ phí và chi phí hoạt động theo ngày.
+        $extraFeeDaily = (clone $extraFeeBase)->selectRaw('DATE(created_at) as date, SUM(extra_fee) as fee')->groupBy('date')->pluck('fee', 'date');
+        $expenseDaily = (clone $expenseBase)->selectRaw('DATE(expense_date) as date, SUM(amount) as total')->groupBy('date')->pluck('total', 'date');
+        foreach ($extraFeeDaily->keys()->merge($expenseDaily->keys())->unique() as $date) {
+            $row = $daily->firstWhere('date', $date);
+            if (! $row) {
+                $row = (object) ['date' => $date, 'revenue' => 0.0, 'cost' => 0.0, 'profit' => 0.0];
+                $daily->push($row);
+            }
+            $row->revenue += (float) ($extraFeeDaily[$date] ?? 0);
+            $row->expense = (float) ($expenseDaily[$date] ?? 0);
+            $row->profit = $row->revenue - $row->cost - $row->expense;
         }
         $daily = $daily->sortBy('date')->values();
 
@@ -700,6 +742,8 @@ class ReportController extends Controller
             'summary' => [
                 'revenue' => $revenue,
                 'cost' => $cost,
+                'gross_profit' => $grossProfit,
+                'expenses' => $expenses,
                 'profit' => $profit,
                 'qty_sold' => (int) $summaryRow->qty,
                 'margin_percent' => $revenue > 0
