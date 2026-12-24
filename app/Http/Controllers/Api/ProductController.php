@@ -63,13 +63,14 @@ class ProductController extends Controller
             }]))
             ->when($keyword !== '', function ($query) use ($keyword, $searchImei, $matchImei): void {
                 $query->where(function ($match) use ($keyword, $searchImei, $matchImei): void {
-                    if ($searchImei) {
-                        $match->orWhereHas('imeis', $matchImei);
-                    }
-                    FuzzyMatcher::applyTokens($match, $keyword, ['name', 'model', 'sku', 'search_text']);
+                    // Các từ khóa phải cùng khớp (AND) trong một nhóm riêng; mã vạch và IMEI là điều kiện HOẶC.
+                    $match->where(fn ($text) => FuzzyMatcher::applyTokens($text, $keyword, ['name', 'model', 'sku', 'search_text']));
                     $match->orWhereHas('variants', fn ($variants) => $variants
                         ->where('barcode', $keyword)
                         ->orWhere('sku', 'like', $keyword . '%'));
+                    if ($searchImei) {
+                        $match->orWhereHas('imeis', $matchImei);
+                    }
                 });
             })
             ->with([
@@ -111,15 +112,19 @@ class ProductController extends Controller
         if ($tokens === []) {
             return collect();
         }
-        $fragments = FuzzyMatcher::fragments($tokens);
 
         return Product::query()
             ->where('is_active', true)
             ->when(filled($categoryId), fn ($query) => $query->where('category_id', (int) $categoryId))
-            ->where(function ($query) use ($fragments): void {
-                foreach ($fragments as $fragment) {
-                    $like = '%' . addcslashes($fragment, '\\%_') . '%';
-                    $query->orWhere('name', 'like', $like)->orWhere('sku', 'like', $like)->orWhere('model', 'like', $like);
+            // Mỗi từ đều phải có ít nhất một mẩu khớp, để từ phổ biến ("man") không chiếm hết 150 ứng viên.
+            ->where(function ($query) use ($tokens): void {
+                foreach ($tokens as $token) {
+                    $query->where(function ($match) use ($token): void {
+                        foreach (FuzzyMatcher::fragments([$token]) as $fragment) {
+                            $like = '%' . addcslashes($fragment, '\\%_') . '%';
+                            $match->orWhere('name', 'like', $like)->orWhere('sku', 'like', $like)->orWhere('model', 'like', $like);
+                        }
+                    });
                 }
             })
             ->with([
