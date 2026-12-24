@@ -727,8 +727,8 @@ class SaleController extends Controller
                 $oldDebtPaidSql = "COALESCE((SELECT SUM(customer_debts.amount) FROM customer_debts WHERE customer_debts.source_type = ? AND customer_debts.source_id = sales.id AND customer_debts.type = ? AND customer_debts.note LIKE ?), 0)";
                 $operator = $paymentStatus === 'debt' ? '>' : '<=';
                 $query->where('sales.status', 'completed')->whereRaw(
-                    "sales.grand_total + {$oldDebtPaidSql} {$operator} sales.paid_amount + 0.009",
-                    [Sale::class, 'decrease', 'Trích tiền thừa hóa đơn%']
+                    "sales.grand_total + {$oldDebtPaidSql} - " . Sale::RETURN_CREDIT_SQL . " {$operator} sales.paid_amount + 0.009",
+                    [Sale::class, 'decrease', 'Trích tiền thừa hóa đơn%', ...Sale::returnCreditBindings()]
                 );
             })
             ->when($dateFrom !== '', fn ($query) => $query->whereDate('created_at', '>=', $dateFrom))
@@ -738,7 +738,10 @@ class SaleController extends Controller
         $stats = [
             'totalRevenue' => (float) (clone $completedQuery)->sum('grand_total'),
             'totalOrders' => (clone $query)->count(),
-            'totalDebt' => (float) ((clone $completedQuery)->selectRaw('COALESCE(SUM(CASE WHEN grand_total > paid_amount THEN grand_total - paid_amount ELSE 0 END), 0) as total_debt')->value('total_debt') ?? 0),
+            'totalDebt' => (float) ((clone $completedQuery)
+                ->whereRaw('grand_total - paid_amount - ' . Sale::RETURN_CREDIT_SQL . ' > 0', Sale::returnCreditBindings())
+                ->selectRaw('COALESCE(SUM(grand_total - paid_amount - ' . Sale::RETURN_CREDIT_SQL . '), 0) as total_debt', Sale::returnCreditBindings())
+                ->value('total_debt') ?? 0),
         ];
 
         match ($sortBy) {
@@ -756,6 +759,7 @@ class SaleController extends Controller
         };
 
         $sales = $query
+            ->withReturnCredit()
             ->withSum(['customerDebtEntries as old_debt_paid' => fn ($debtQuery) => $debtQuery
                 ->where('type', 'decrease')
                 ->where('note', 'like', 'Trích tiền thừa hóa đơn%')], 'amount')

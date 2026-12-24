@@ -1549,7 +1549,7 @@ onBeforeUnmount(() => {
                                     <Layers class="h-4 w-4 shrink-0 text-violet-500" />
                                     <span class="break-words text-sm font-bold text-slate-900">{{ variantLabel(row.variant) }}</span>
                                 </span>
-                                <span class="text-xs font-medium text-slate-600">SL: {{ row.quantity }}<template v-if="row.is_loose"> {{ baseUnitName }} (lẻ)</template><template v-else-if="canLoose"> {{ boxUnitName }}</template></span>
+                                <span class="text-xs font-medium text-slate-600">SL: {{ row.quantity }}<template v-if="row.is_loose">{{ ` ${baseUnitName} (lẻ)` }}</template><template v-else-if="canLoose">{{ ` ${boxUnitName}` }}</template></span>
                                 <span v-if="promoBadge(row)" class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700" :title="promoBadge(row).title">
                                     <Gift class="h-3 w-3" />{{ promoBadge(row).text }}
                                 </span>

@@ -162,7 +162,7 @@ class GlobalSearchController extends Controller
                         'Ngày bán' => $s->created_at?->format('d/m/Y H:i'),
                         'Tổng tiền' => $this->money($s->grand_total),
                         'Đã trả' => $this->money($s->paid_amount),
-                        'Còn nợ' => $this->money(max(0, $s->grand_total - $s->paid_amount)),
+                        'Còn nợ' => $this->money($s->dueAmount()),
                     ]),
                     items: $s->items->map(fn ($item) => ($item->product?->name ?: 'Sản phẩm') . ' × ' . (float) $item->quantity)->all()),
                 true,

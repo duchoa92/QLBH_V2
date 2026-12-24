@@ -92,6 +92,12 @@ class RecordDetailController extends Controller
                 ->sum(DB::raw('COALESCE(final_cost, estimated_cost, 0)'));
         }
 
+        // Hàng khách trả / đổi: trừ (hoặc cộng) vào chi tiêu và lợi nhuận, giống trang Báo cáo.
+        $trade = \App\Support\TradeReturnReport::forCustomer($id);
+        if ($viewer->can('sales.view')) {
+            $totalSpent += $trade['revenue'];
+        }
+
         // Dùng cùng cách tính với báo cáo lợi nhuận: giá vốn đã lưu tại thời điểm bán,
         // tính cả hàng tặng; phần sửa chữa lấy doanh thu trừ giá vốn linh kiện.
         $profit = null;
@@ -111,7 +117,7 @@ class RecordDetailController extends Controller
                 ->where('sales.status', '!=', 'cancelled')
                 ->selectRaw('COALESCE(SUM(CASE WHEN sale_item_gifts.unit_cost IS NOT NULL THEN sale_item_gifts.unit_cost * sale_item_gifts.quantity ELSE COALESCE(sale_item_gifts.base_quantity, sale_item_gifts.quantity) * products.cost_price END), 0) as cost')
                 ->value('cost');
-            $profit = (float) $salesProfit - (float) $giftCost;
+            $profit = (float) $salesProfit - (float) $giftCost + $trade['revenue'] - $trade['cost'];
         }
         if ($viewer->can('repairs.view')) {
             $repairRevenue = Repair::query()->where('customer_id', $id)->whereIn('status', ['done', 'returned'])
@@ -130,7 +136,7 @@ class RecordDetailController extends Controller
             $records = Sale::query()
                 ->where(fn ($query) => $query->where('customer_id', $id)
                     ->orWhereIn('id', \App\Models\SaleHistory::query()->where('customer_id', $id)->select('sale_id')))
-                ->latest()->limit(20)->get();
+                ->withReturnCredit()->latest()->limit(20)->get();
             $events = $history->eventsBySale($id, $records);
             $sales = $records->map(function (Sale $sale) use ($id, $events) {
                 $row = $this->saleRow($sale);
@@ -149,10 +155,25 @@ class RecordDetailController extends Controller
         if ($viewer->can('customer_debts.view')) {
             $debt = [
                 'orders' => Sale::query()->where('customer_id', $id)->where('status', 'completed')
-                    ->whereRaw('grand_total > paid_amount')->orderByDesc('created_at')->orderByDesc('id')->get($saleColumns)
+                    ->whereRaw('grand_total - paid_amount - ' . Sale::RETURN_CREDIT_SQL . ' > 0.009', Sale::returnCreditBindings())
+                    ->withReturnCredit()->orderBy('created_at')->orderBy('id')->get()
                     ->map(fn (Sale $sale) => $this->saleRow($sale))->values()->all(),
                 'history' => $history->debtTimeline($id),
             ];
+        }
+
+        if ($debt !== null) {
+            $excess = max(0, collect($debt['orders'])->sum('due') - (float) $customer->debt_balance);
+            $orders = [];
+            foreach ($debt['orders'] as $order) {
+                $cut = min($excess, $order['due']);
+                $excess -= $cut;
+                $order['due'] = round($order['due'] - $cut, 2);
+                if ($order['due'] > 0) {
+                    $orders[] = $order;
+                }
+            }
+            $debt['orders'] = array_reverse($orders);
         }
 
         return [
@@ -339,7 +360,8 @@ class RecordDetailController extends Controller
             'status' => $sale->status,
             'total' => $total,
             'paid' => $paid,
-            'due' => max(0, $total - $paid),
+            'due' => $sale->dueAmount(),
+            'returned' => max(0, $sale->returnCredit()),
             'href' => route('sales.show', $sale),
         ];
     }

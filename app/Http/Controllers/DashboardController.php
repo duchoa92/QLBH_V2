@@ -340,7 +340,7 @@ class DashboardController extends Controller
                 'timestamp' => $sale->created_at->timestamp,
                 'customer' => $sale->customer?->full_name ?: 'Khách lẻ',
                 'total' => (float) $sale->grand_total,
-                'status' => (float) $sale->paid_amount >= (float) $sale->grand_total
+                'status' => $sale->dueAmount() <= 0
                     ? 'paid'
                     : 'debt',
                 'status_label' => null,

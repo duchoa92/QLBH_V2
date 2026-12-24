@@ -44,6 +44,7 @@ class SaleController extends Controller
                 'items.variant',
                 'items.productImei',
             ])
+            ->withReturnCredit()
             ->withSum(['customerDebtEntries as old_debt_paid' => fn ($debtQuery) => $debtQuery
                 ->where('type', 'decrease')
                 ->where('note', 'like', 'Trích tiền thừa hóa đơn%')], 'amount')

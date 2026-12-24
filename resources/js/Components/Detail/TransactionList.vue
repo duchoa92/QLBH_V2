@@ -29,6 +29,7 @@ const percentPaid = row => row.total > 0 ? Math.min(100, Math.round((row.paid / 
             </div>
             <div class="text-right">
                 <div class="text-sm font-black" :class="row.status === 'cancelled' ? 'text-slate-400 line-through' : 'text-slate-900'">{{ formatMoney(row.total) }}</div>
+                <div v-if="row.returned > 0" class="text-xs font-semibold text-amber-700">Trả hàng −{{ formatMoney(row.returned) }}</div>
                 <template v-if="['cancelled', 'transferred'].includes(row.status)"></template>
                 <div v-else-if="row.due > 0" class="text-xs font-semibold text-rose-600">Còn nợ {{ formatMoney(row.due) }}</div>
                 <div v-else class="text-xs font-semibold text-emerald-600">Đã thanh toán đủ</div>

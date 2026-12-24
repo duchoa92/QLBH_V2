@@ -63,12 +63,13 @@ class DebtPaymentController extends Controller
         $partyIds = collect($rows->items())->pluck('id');
         $orders = $isCustomer
             ? Sale::query()->with('customer:id,full_name,code,phone')->whereIn('customer_id', $partyIds)->where('status', 'completed')
-                ->whereRaw('grand_total > paid_amount')->orderBy('created_at')->get()
+                ->whereRaw('grand_total - paid_amount - ' . Sale::RETURN_CREDIT_SQL . ' > 0.009', Sale::returnCreditBindings())
+                ->withReturnCredit()->orderBy('created_at')->get()
                 ->map(fn (Sale $sale) => [
                     'id' => $sale->id, 'code' => $sale->code, 'party_id' => $sale->customer_id,
                     'party_name' => $sale->customer?->full_name, 'date' => $sale->created_at?->format('d/m/Y H:i'),
                     'total' => (float) $sale->grand_total, 'paid' => (float) $sale->paid_amount,
-                    'due' => max(0, (float) $sale->grand_total - (float) $sale->paid_amount), 'href' => route('sales.index', ['open_sale' => $sale->id], false),
+                    'due' => $sale->dueAmount(), 'href' => route('sales.index', ['open_sale' => $sale->id], false),
                 ])->values()
             : StockImport::query()->with('supplier:id,name,code,phone')->whereIn('supplier_id', $partyIds)
                 ->whereRaw('grand_total > paid_amount')->orderBy('import_date')->get()
@@ -336,7 +337,7 @@ class DebtPaymentController extends Controller
                 if (! $sale) {
                     throw ValidationException::withMessages(['amount' => 'Hóa đơn không tồn tại hoặc không thuộc khách hàng này.']);
                 }
-                if ($row['amount'] + $row['discount'] > max(0, (float) $sale->grand_total - (float) $sale->paid_amount) + 0.005) {
+                if ($row['amount'] + $row['discount'] > $sale->dueAmount() + 0.005) {
                     throw ValidationException::withMessages(['amount' => "Số tiền vượt quá khoản còn nợ của hóa đơn {$sale->code}."]);
                 }
                 $sale->increment('paid_amount', $row['amount'] + $row['discount']);

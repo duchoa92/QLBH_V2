@@ -18,6 +18,19 @@ class TradeAdjustment extends Model
         'total_amount' => 'decimal:2', 'settled_amount' => 'decimal:2',
     ];
 
+    /** Phiếu trả / đổi thay đổi thì tính lại tổng chi tiêu của khách. */
+    protected static function booted(): void
+    {
+        $sync = function (TradeAdjustment $doc): void {
+            $customerId = $doc->sale_id
+                ? Sale::query()->whereKey($doc->sale_id)->value('customer_id')
+                : ($doc->party_type === 'customer' ? $doc->party_id : null);
+            \App\Services\CustomerStatsService::sync($customerId);
+        };
+        static::saved($sync);
+        static::deleted($sync);
+    }
+
     public function items(): HasMany { return $this->hasMany(TradeAdjustmentItem::class); }
     public function gifts(): HasMany { return $this->hasMany(TradeAdjustmentGift::class); }
     public function replacements(): HasMany { return $this->hasMany(TradeAdjustmentReplacement::class); }

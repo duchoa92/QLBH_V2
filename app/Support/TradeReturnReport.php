@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Models\Sale;
 use App\Models\TradeAdjustment;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -22,6 +23,21 @@ class TradeReturnReport
             ->whereNotNull('report_date')
             ->where('stage', '!=', 'rejected')
             ->whereBetween('report_date', [$from->toDateString(), $to->toDateString()]);
+    }
+
+    /** Tổng ảnh hưởng trả / đổi hàng của một khách. @return array{revenue: float, cost: float} */
+    public static function forCustomer(int $customerId): array
+    {
+        $row = TradeAdjustment::query()
+            ->whereNotNull('report_date')
+            ->where('stage', '!=', 'rejected')
+            ->where(fn ($query) => $query
+                ->whereIn('sale_id', Sale::query()->where('customer_id', $customerId)->where('status', '!=', 'cancelled')->select('id'))
+                ->orWhere(fn ($own) => $own->whereNull('sale_id')->where('party_type', 'customer')->where('party_id', $customerId)))
+            ->selectRaw('COALESCE(SUM(revenue_delta), 0) as revenue, COALESCE(SUM(cost_delta), 0) as cost')
+            ->first();
+
+        return ['revenue' => (float) $row->revenue, 'cost' => (float) $row->cost];
     }
 
     /** @return array{revenue: float, cost: float} */

@@ -111,7 +111,7 @@ const paymentLabel = (method) => ({
 }[String(method || '').toLowerCase()] || method || 'Tiền mặt')
 const invoicePaidAmount = (invoice) => Math.max(0, Number(invoice?.paid_amount || 0) - Number(invoice?.old_debt_paid || 0))
 const invoiceHasDebt = (invoice) => invoice?.status !== 'cancelled'
-    && Number(invoice?.grand_total || 0) - invoicePaidAmount(invoice) > 0.009
+    && Number(invoice?.grand_total || 0) - invoicePaidAmount(invoice) - Number(invoice?.return_credit || 0) > 0.009
 
 onMounted(() => {
     loadInvoices()

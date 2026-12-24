@@ -28,7 +28,8 @@ class CustomerStatsService
 
             Customer::withTrashed()->whereKey($customerId)->update([
                 'total_orders' => (clone $sales)->count() + (clone $repairs)->count(),
-                'total_spent' => (float) (clone $sales)->sum('grand_total') + $repairSpent,
+                // Trả / đổi hàng phải được trừ khỏi tổng chi tiêu.
+                'total_spent' => max(0, (float) (clone $sales)->sum('grand_total') + $repairSpent + \App\Support\TradeReturnReport::forCustomer($customerId)['revenue']),
                 'last_order_at' => $lastOrderAt,
             ]);
         }

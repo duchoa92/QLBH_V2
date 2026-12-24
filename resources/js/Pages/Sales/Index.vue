@@ -271,7 +271,7 @@ const saleTotal = (sale) => sale.grand_total ?? sale.total_amount ?? sale.subtot
 const salePaidAmount = (sale) => Math.max(0, Number(sale?.paid_amount || 0) - Number(sale?.old_debt_paid || 0))
 const saleDebtAmount = (sale) => sale?.status === 'cancelled'
     ? 0
-    : Math.max(0, Number(saleTotal(sale) || 0) - salePaidAmount(sale))
+    : Math.max(0, Number(saleTotal(sale) || 0) - salePaidAmount(sale) - Number(sale?.return_credit || 0))
 const saleHasDebt = (sale) => sale?.status !== 'cancelled'
     && saleDebtAmount(sale) > 0.009
 

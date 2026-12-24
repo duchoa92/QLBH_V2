@@ -410,6 +410,7 @@ const itemSellPrice = (item) => {
 const variantRowOf = (item) => ({
     id: item.id,
     quantity: Number(item.quantity || 0),
+    unitName: item.unit_name || item.unit?.short_name || '',
     costPrice: Number(firstAvailablePrice(item.cost_price, item.variant?.cost_price)),
     sellPrice: itemSellPrice(item),
     variant: item.variant || null,
@@ -447,6 +448,7 @@ const importItemDetailRows = computed(() => {
         serial: '',
         variant: row.variant,
         quantity: row.quantity,
+        unitName: row.unitName,
         costPrice: row.costPrice,
         sellPrice: row.sellPrice,
         warranty: null,
@@ -527,7 +529,7 @@ const displayImportItems = computed(() => {
             // (giá nhập, giá bán riêng) xem trong modal. Hàng đã qua sử dụng giữ riêng.
             const key = item.extra_info?.is_used
                 ? `line-${item.id}`
-                : [item.product_id, 'std', item.unit_id || 'none', item.has_vat ? 1 : 0, item.is_used ? 1 : 0, item.supplier_warranty_value || 0, item.supplier_warranty_unit || ''].join('-')
+                : [item.product_id, 'std', item.unit_id || 'none', item.conversion_factor || 1, item.has_vat ? 1 : 0, item.is_used ? 1 : 0, item.supplier_warranty_value || 0, item.supplier_warranty_unit || ''].join('-')
             const existing = grouped.get(key)
             if (!existing) {
                 grouped.set(key, {
@@ -1215,7 +1217,7 @@ watch(() => page.url, openImportFromGlobalSearch, { immediate: true })
                                 <span v-else class="text-slate-400">—</span>
                             </td>
                             <td class="px-3 py-2.5"><div class="flex flex-wrap items-center gap-1"><span class="inline-flex rounded-md bg-indigo-50 px-2 py-0.5 font-semibold text-indigo-700">{{ variantLabel(row.variant) }}</span><span v-if="row.hasVat" class="inline-flex rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">VAT</span><span v-if="row.isUsed" class="inline-flex rounded-md border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">CŨ</span></div></td>
-                            <td v-if="!itemImportImeis(importItemDetail).length" class="px-3 py-2.5 text-center font-bold text-slate-800">{{ row.quantity }}</td>
+                            <td v-if="!itemImportImeis(importItemDetail).length" class="px-3 py-2.5 text-center font-bold text-slate-800">{{ row.quantity }} {{ row.unitName }}</td>
                             <td class="px-3 py-2.5 text-right font-semibold text-slate-800">{{ money(row.costPrice) }}</td>
                             <td class="px-3 py-2.5 text-right font-semibold text-emerald-700">{{ money(row.sellPrice) }}</td>
                             <td class="px-3 py-2.5 text-slate-600">{{ row.warranty ? formatDate(row.warranty) : '—' }}</td>

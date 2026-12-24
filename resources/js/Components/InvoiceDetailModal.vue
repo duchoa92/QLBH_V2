@@ -197,10 +197,13 @@ const balanceText = computed(() => {
     const paid = customerPaymentAmount.value
     const change = Math.max(0, Number(props.invoice.change_amount || 0))
 
-    if (paid < total) {
+    // Tiền hàng khách trả đã gạch vào nợ của hóa đơn thì không còn thiếu nữa.
+    const owed = total - paid - Number(props.invoice.return_credit || 0)
+
+    if (owed > 0.009) {
         return {
             label: 'Còn thiếu',
-            value: total - paid,
+            value: owed,
             class: 'text-rose-600',
         }
     }
