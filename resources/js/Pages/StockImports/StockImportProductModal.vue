@@ -79,8 +79,6 @@ const entryModal = ref({
     customer_warranty_duration_value_input: null,
     customer_warranty_duration_unit_input: 'months',
     quantity_input: 1,
-    loose: false,
-    loose_input: 0,
     cost_price_input: 0,
     sell_price_input: 0,
     // Khuyến mại: "gift" = mua X tặng Y (hàng tặng vẫn nhập kho, giá 0đ, số lượng đã gồm hàng tặng); "discount" = giảm tiền (số tiền hoặc %).
@@ -280,7 +278,7 @@ const promoPreview = computed(() => {
     const list = isNormal ? normalCostList.value : Number(modal.cost_price_input || 0)
 
     if (promo.type === 'discount') {
-        const qty = isNormal ? Number(item.quantity || 1) : (modal.mode === 'variant' ? Number(modal.quantity_input || 1) : 1)
+        const qty = isNormal ? Number(item.quantity || 1) : (modal.mode === 'variant' ? (entryBoxQty(modal) || 1) : 1)
         return { type: 'discount', dtype: promo.dtype, value: promo.value, cost: calcPromoCost(list, promo, qty).unitCost, perImei: modal.mode === 'imei' }
     }
 
@@ -296,13 +294,15 @@ const promoPreview = computed(() => {
         return { type: 'gift', mode: 'imei', buy: promo.buy, get: promo.get, isGift: cycle >= promo.buy, cost: list, paidLeft: promo.buy - cycle }
     }
 
-    const qty = isNormal ? Number(item.quantity || 0) : Number(modal.quantity_input || 0)
+    const qty = isNormal ? Number(item.quantity || 0) : entryBoxQty(modal)
     const gifts = promoGiftCount(qty, promo.buy, promo.get)
     return { type: 'gift', mode: 'qty', buy: promo.buy, get: promo.get, qty, gifts, paid: qty - gifts, cost: list }
 })
 watch(() => entryModal.value.item?.quantity, () => {
     const item = entryModal.value.item
-    if (entryModal.value.mode === 'normal' && item && (promoDescriptor(item) || Number(item.gift_quantity) > 0)) syncNormalCost()
+    if (entryModal.value.mode !== 'normal' || !item) return
+    if (promoDescriptor(item)) syncNormalCost()
+    else if (Number(item.gift_quantity) > 0 && Number(item.quantity) > 0) item.gift_quantity = Math.min(Number(item.gift_quantity), Number(item.quantity) - 1)
 })
 const formatDate = (value) => value ? formatDateTime(value) : '-'
 const vatRate = computed(() => Math.min(100, Math.max(0, Number(props.vatRate || 0))))
@@ -323,7 +323,7 @@ const vatEstimate = computed(() => {
     }
 
     const currentEntryTotal = editingEntryIndex.value === null && entryModal.value.mode === 'variant'
-        ? Math.max(0, Number(entryModal.value.quantity_input || 0)) * Number(entryModal.value.sell_price_input || 0)
+        ? Math.max(0, qtyUnit.value === 'base' ? Number(entryModal.value.quantity_input || 0) / unitFactor.value : Number(entryModal.value.quantity_input || 0)) * Number(entryModal.value.sell_price_input || 0)
         : (editingEntryIndex.value === null && entryModal.value.mode === 'imei' ? Number(entryModal.value.sell_price_input || 0) : 0)
 
     return Math.round((variantTotal + imeiTotal + currentEntryTotal) * vatRate.value / 100)
@@ -635,23 +635,84 @@ const canLoose = computed(() => {
     return Boolean(item && item.has_unit_conversion && Number(item.conversion_factor || 1) > 1
         && !item.manage_stock_by_serial && (item.type === 'simple' || item.type === 'variant'))
 })
-// "Lẻ" là ô nhập THÊM bên cạnh số thùng/hộp (cả hai cùng được tính), bật/tắt bằng nút "+ Lẻ".
-const looseOn = computed(() => {
-    if (!canLoose.value) return false
-    const item = entryModal.value.item
-    return item.type === 'simple' ? Boolean(item.is_loose) : Boolean(entryModal.value.loose)
-})
-const setLooseMode = (value) => {
+// Một ô số lượng duy nhất, nút trong ô đổi đơn vị: 'box' (mặc định: thùng/hộp) hoặc 'base' (đơn vị cơ sở).
+// Dữ liệu vẫn lưu tách thành số thùng/hộp + số lẻ, nên tổng tiền và cách gửi lên máy chủ không đổi.
+const unitFactor = computed(() => canLoose.value ? Number(entryModal.value.item.conversion_factor) : 1)
+const boxUnitName = computed(() => entryModal.value.item?.unit_name || 'Thùng')
+const baseUnitName = computed(() => entryModal.value.item?.base_unit_name || 'Cái')
+const qtyUnit = computed(() => {
+    if (!canLoose.value) return 'box'
     const modal = entryModal.value
-    if (modal.item?.type === 'simple') {
-        modal.item.is_loose = value
-        if (!value) modal.item.loose_quantity = 0
-        else if (!Number(modal.item.loose_quantity || 0)) modal.item.loose_quantity = 1
-    } else {
-        modal.loose = value
-        modal.loose_input = value ? (Number(modal.loose_input || 0) || 1) : 0
+    if (modal.mode !== 'normal') return modal.qty_unit || 'box'
+    // Phiếu đang có số lẻ (vd 2 thùng + 5 cái) chỉ hiển thị đúng được theo đơn vị cơ sở.
+    return Number(modal.item.loose_quantity || 0) > 0 ? 'base' : (modal.item.qty_unit || 'box')
+})
+const qtyUnitOptions = computed(() => [
+    { value: 'box', label: boxUnitName.value, tone: 'blue' },
+    { value: 'base', label: baseUnitName.value, tone: 'amber' },
+])
+const toWholeQty = (value) => Math.max(0, Math.round(Number(value) || 0))
+const splitQty = (baseQty) => ({
+    boxes: Math.floor(baseQty / unitFactor.value),
+    loose: baseQty % unitFactor.value,
+})
+
+const quantityField = computed({
+    get: () => {
+        const modal = entryModal.value
+        if (modal.mode !== 'normal') return modal.quantity_input
+        const item = modal.item
+        if (qtyUnit.value === 'box') return item?.quantity ?? ''
+        const total = toWholeQty(item.quantity) * unitFactor.value + toWholeQty(item.loose_quantity)
+        return total || ''
+    },
+    set: (raw) => {
+        const modal = entryModal.value
+        const value = raw === '' || raw == null ? '' : toWholeQty(raw)
+        if (modal.mode !== 'normal') {
+            modal.quantity_input = value
+            return
+        }
+        const item = modal.item
+        const { boxes, loose } = qtyUnit.value === 'base' ? splitQty(toWholeQty(value)) : { boxes: value, loose: 0 }
+        item.qty_unit = qtyUnit.value
+        item.quantity = boxes
+        item.loose_quantity = loose
+        item.is_loose = loose > 0
+    },
+})
+
+const toggleQtyUnit = () => {
+    const modal = entryModal.value
+    const item = modal.item
+    const factor = unitFactor.value
+    const next = qtyUnit.value === 'box' ? 'base' : 'box'
+    const current = toWholeQty(quantityField.value)
+
+    if (next === 'box' && current % factor !== 0) {
+        toast.error(`${current} ${baseUnitName.value} không chẵn ${boxUnitName.value} (1 ${boxUnitName.value} = ${factor} ${baseUnitName.value}).`, { id: 'qty-unit' })
+        return
     }
+
+    if (modal.mode === 'normal') {
+        item.qty_unit = next
+        // Về thùng/hộp (đã chẵn): gộp cả phần lẻ vào số thùng, nếu không ô vẫn hiển thị đơn vị cơ sở.
+        if (next === 'box' && Number(item.loose_quantity || 0) > 0) {
+            item.quantity = current / factor
+            item.loose_quantity = 0
+            item.is_loose = false
+        }
+        return
+    }
+
+    modal.qty_unit = next
+    if (modal.quantity_input !== '') modal.quantity_input = next === 'base' ? current * factor : current / factor
 }
+
+// Số thùng/hộp đang gõ ở dòng biến thể (dùng cho VAT và khuyến mại).
+const entryBoxQty = (modal) => qtyUnit.value === 'base'
+    ? Math.floor(Number(modal.quantity_input || 0) / unitFactor.value)
+    : Number(modal.quantity_input || 0)
 
 const resetEntryInputs = (keepPrices = false, keepVariant = false) => {
     const modal = entryModal.value
@@ -664,8 +725,6 @@ const resetEntryInputs = (keepPrices = false, keepVariant = false) => {
     const selectedVariant = keepVariant ? variantSearch.value : ''
     modal.imei_input = ''
     modal.quantity_input = 1
-    modal.loose = false
-    modal.loose_input = 0
     modal.variant_input = variantId
     modal.info_text_input = ''
     modal.account_input = ''
@@ -765,8 +824,7 @@ const selectVariantEntry = (index, copy = false) => {
     entryError.value = ''
     entryModal.value.variant_input = row.variant_id
     entryModal.value.quantity_input = Number(row.quantity || 1)
-    entryModal.value.loose = false
-    entryModal.value.loose_input = 0
+    entryModal.value.qty_unit = row.is_loose ? 'base' : 'box'
     entryModal.value.warranty_duration_value_input = row.supplier_warranty_value || null
     entryModal.value.warranty_duration_unit_input = row.supplier_warranty_unit || 'months'
     entryModal.value.customer_warranty_duration_value_input = row.customer_warranty_value || null
@@ -793,9 +851,10 @@ const addEntry = async () => {
 
     if (modal.mode === 'variant') {
         const editing = editingEntryIndex.value !== null
-        const boxQtyInput = Number(modal.quantity_input || 0)
-        // Nút "+ Lẻ" đang mở: nhập thêm số lẻ (đơn vị cơ sở) song song với số thùng/hộp, tạo thành dòng riêng.
-        const looseQtyInput = (!editing && looseOn.value) ? Math.max(0, Math.round(Number(modal.loose_input || 0))) : 0
+        // Nhập theo đơn vị cơ sở: phần tròn thùng/hộp vào dòng thùng, phần dư vào dòng lẻ.
+        const { boxes: boxQtyInput, loose: looseQtyInput } = qtyUnit.value === 'base'
+            ? splitQty(toWholeQty(modal.quantity_input))
+            : { boxes: toWholeQty(modal.quantity_input), loose: 0 }
         if (!(boxQtyInput > 0) && !(looseQtyInput > 0)) return false
         const variants = item.available_variants || item.variants || []
         const variant = variants.find(v => Number(v.id) === Number(modal.variant_input))
@@ -808,18 +867,26 @@ const addEntry = async () => {
 
         if (editing) {
             const current = item.rows[editingEntryIndex.value]
-            const priced = calcPromoCost(promo.list_cost_price, current?.is_loose ? null : promoInfo, boxQtyInput)
-            item.rows[editingEntryIndex.value] = {
-                ...current,
-                variant_id: variant.id,
-                variant,
-                quantity: boxQtyInput,
-                ...promo,
-                cost_price: priced.unitCost,
-                gift_quantity: priced.giftQty,
-                sell_price: Number(modal.sell_price_input),
-                ...rowWarranty,
+            const buildRow = (quantity, isLoose) => {
+                const priced = calcPromoCost(promo.list_cost_price, isLoose ? null : promoInfo, quantity)
+                return {
+                    ...current,
+                    variant_id: variant.id,
+                    variant,
+                    quantity,
+                    is_loose: isLoose,
+                    ...promo,
+                    cost_price: priced.unitCost,
+                    gift_quantity: priced.giftQty,
+                    sell_price: Number(modal.sell_price_input),
+                    ...rowWarranty,
+                }
             }
+            const replacements = [
+                ...(boxQtyInput > 0 ? [buildRow(boxQtyInput, false)] : []),
+                ...(looseQtyInput > 0 ? [buildRow(looseQtyInput, true)] : []),
+            ]
+            item.rows.splice(editingEntryIndex.value, 1, ...replacements)
             resetEntryInputs()
             return true
         }
@@ -1104,29 +1171,29 @@ onBeforeUnmount(() => {
                     class="flex flex-wrap items-end gap-2.5 [&>*]:min-w-0 [&>*]:flex-[1_1_145px]"
                 >
 
-                    <!-- INPUT: SẢN PHẨM THƯỜNG — số thùng/hộp luôn dùng được, nút "+ Lẻ" mở thêm ô nhập lẻ -->
+                    <!-- INPUT: SỐ LƯỢNG — sản phẩm có quy đổi: nút trong ô đổi giữa thùng/hộp và đơn vị cơ sở -->
                     <div v-if="entryModal.mode === 'normal'" class="min-w-0">
-                        <div class="flex items-center gap-1.5">
-                            <FloatingInput
-                                v-model.number="entryModal.item.quantity"
-                                type="number"
-                                :min="looseOn ? 0 : 1"
-                                :label="canLoose ? `Số lượng nhập (${entryModal.item.unit_name || 'thùng/hộp'})` : 'Số lượng nhập'"
-                            />
-                            <button v-if="canLoose && !looseOn" type="button" class="h-11 shrink-0 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-700 transition hover:bg-indigo-100" :title="`Nhập thêm số lượng lẻ (${entryModal.item.base_unit_name || 'cái'}); 1 ${entryModal.item.unit_name || 'thùng/hộp'} = ${entryModal.item.conversion_factor} ${entryModal.item.base_unit_name || 'cái'}`" @click="setLooseMode(true)">+ Lẻ</button>
-                        </div>
-                    </div>
-                    <div v-if="entryModal.mode === 'normal' && looseOn" class="min-w-0">
-                        <div class="flex items-center gap-1.5">
-                            <FloatingInput
-                                v-model.number="entryModal.item.loose_quantity"
-                                type="number"
-                                min="1"
-                                :label="`Nhập lẻ thêm (${entryModal.item.base_unit_name || 'cái'})`"
-                            />
-                            <button type="button" class="h-11 shrink-0 rounded-xl border border-slate-200 px-2.5 text-xs font-bold text-slate-500 transition hover:bg-slate-100" title="Bỏ phần nhập lẻ" @click="setLooseMode(false)">✕</button>
-                        </div>
-                        <p class="mt-0.5 text-[11px] text-slate-500">1 {{ entryModal.item.unit_name || 'thùng/hộp' }} = {{ entryModal.item.conversion_factor }} {{ entryModal.item.base_unit_name || 'cái' }} · giá lẻ tự tính theo giá {{ entryModal.item.unit_name || 'thùng/hộp' }}</p>
+                        <UnitInput
+                            v-if="canLoose"
+                            v-model="quantityField"
+                            :unit="qtyUnit"
+                            :unit-options="qtyUnitOptions"
+                            toggle
+                            wide-toggle
+                            type="number"
+                            min="0"
+                            label="Số lượng nhập"
+                            :unit-title="`Đổi đơn vị: 1 ${boxUnitName} = ${unitFactor} ${baseUnitName}`"
+                            @toggle="toggleQtyUnit"
+                        />
+                        <FloatingInput
+                            v-else
+                            v-model.number="entryModal.item.quantity"
+                            type="number"
+                            min="1"
+                            label="Số lượng nhập"
+                        />
+                        <p v-if="canLoose && entryModal.item.loose_quantity > 0" class="mt-0.5 text-[11px] text-slate-500">= {{ entryModal.item.quantity }} {{ boxUnitName }} + {{ entryModal.item.loose_quantity }} {{ baseUnitName }} lẻ</p>
                     </div>
 
                     <!-- IMEI / SERIAL -->
@@ -1183,28 +1250,28 @@ onBeforeUnmount(() => {
                         </div>
                     </div>
 
-                    <!-- SỐ LƯỢNG BIẾN THỂ — nút "+ Lẻ" mở thêm ô nhập lẻ -->
+                    <!-- SỐ LƯỢNG BIẾN THỂ -->
                     <div v-if="entryModal.mode === 'variant'" class="min-w-0">
-                        <div class="flex items-center gap-1.5">
-                            <FloatingInput
-                                v-model.number="entryModal.quantity_input"
-                                type="number"
-                                :min="looseOn ? 0 : 1"
-                                :label="(entryModal.item.rows || [])[editingEntryIndex]?.is_loose ? `Số lượng lẻ (${entryModal.item.base_unit_name || 'cái'})` : (canLoose ? `Số lượng (${entryModal.item.unit_name || 'thùng/hộp'})` : 'Số lượng')"
-                            />
-                            <button v-if="canLoose && !looseOn && editingEntryIndex === null" type="button" class="h-11 shrink-0 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-700 transition hover:bg-indigo-100" :title="`Nhập thêm số lượng lẻ (${entryModal.item.base_unit_name || 'cái'})`" @click="setLooseMode(true)">+ Lẻ</button>
-                        </div>
-                    </div>
-                    <div v-if="entryModal.mode === 'variant' && looseOn" class="min-w-0">
-                        <div class="flex items-center gap-1.5">
-                            <FloatingInput
-                                v-model.number="entryModal.loose_input"
-                                type="number"
-                                min="1"
-                                :label="`Nhập lẻ thêm (${entryModal.item.base_unit_name || 'cái'})`"
-                            />
-                            <button type="button" class="h-11 shrink-0 rounded-xl border border-slate-200 px-2.5 text-xs font-bold text-slate-500 transition hover:bg-slate-100" title="Bỏ phần nhập lẻ" @click="setLooseMode(false)">✕</button>
-                        </div>
+                        <UnitInput
+                            v-if="canLoose"
+                            v-model="quantityField"
+                            :unit="qtyUnit"
+                            :unit-options="qtyUnitOptions"
+                            toggle
+                            wide-toggle
+                            type="number"
+                            min="0"
+                            label="Số lượng nhập"
+                            :unit-title="`Đổi đơn vị: 1 ${boxUnitName} = ${unitFactor} ${baseUnitName}`"
+                            @toggle="toggleQtyUnit"
+                        />
+                        <FloatingInput
+                            v-else
+                            v-model.number="entryModal.quantity_input"
+                            type="number"
+                            min="1"
+                            label="Số lượng"
+                        />
                     </div>
 
                     <!-- GIÁ NHẬP -->
@@ -1482,7 +1549,7 @@ onBeforeUnmount(() => {
                                     <Layers class="h-4 w-4 shrink-0 text-violet-500" />
                                     <span class="break-words text-sm font-bold text-slate-900">{{ variantLabel(row.variant) }}</span>
                                 </span>
-                                <span class="text-xs font-medium text-slate-600">SL: {{ row.quantity }}<template v-if="row.is_loose"> {{ entryModal.item.base_unit_name || 'cái' }} (lẻ)</template></span>
+                                <span class="text-xs font-medium text-slate-600">SL: {{ row.quantity }}<template v-if="row.is_loose"> {{ baseUnitName }} (lẻ)</template><template v-else-if="canLoose"> {{ boxUnitName }}</template></span>
                                 <span v-if="promoBadge(row)" class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700" :title="promoBadge(row).title">
                                     <Gift class="h-3 w-3" />{{ promoBadge(row).text }}
                                 </span>

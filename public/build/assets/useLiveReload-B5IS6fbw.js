@@ -1,0 +1,1 @@
+import{k as i,Z as l,p as a}from"./app-B8rONlAb.js";function r(n,t,{debounce:u=500}={}){let e=null,o=null;i(()=>{o=l(n,()=>{clearTimeout(e),e=setTimeout(()=>{document.hidden||t()},u)})}),a(()=>{o?.(),clearTimeout(e)})}export{r as u};

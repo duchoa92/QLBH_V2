@@ -118,6 +118,7 @@ class RecordDetailController extends Controller
                 ->sum(DB::raw('COALESCE(final_cost, estimated_cost, 0)'));
             $repairCost = DB::table('repair_parts')->join('repairs', 'repairs.id', '=', 'repair_parts.repair_id')
                 ->where('repairs.customer_id', $id)->whereIn('repairs.status', ['done', 'returned'])
+                ->whereNull('repairs.deleted_at')
                 ->sum(DB::raw('repair_parts.cost_price * repair_parts.quantity'));
             $profit = ($profit ?? 0.0) + (float) $repairRevenue - (float) $repairCost;
         }

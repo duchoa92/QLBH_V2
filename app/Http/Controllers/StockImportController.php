@@ -314,6 +314,8 @@ class StockImportController extends Controller
             ],
 
             'items.*.import_in_base_unit' => ['nullable', 'boolean'],
+            // Chỉ có tác dụng khi sửa phiếu và khớp quy đổi đã lưu trên phiếu đó.
+            'items.*.conversion_factor' => ['nullable', 'integer', 'min:1'],
 
             'items.*.quantity' => [
                 'required',

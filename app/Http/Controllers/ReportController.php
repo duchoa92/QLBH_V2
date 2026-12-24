@@ -554,17 +554,24 @@ class ReportController extends Controller
             // leftJoin: linh kiện ngoài kho (product_id null) vẫn phải vào giá vốn (= giá thu) để không sinh lãi.
             ->leftJoin('products', 'products.id', '=', 'repair_parts.product_id')
             ->whereIn('repairs.status', ['done', 'returned'])
+            // Phiếu đã xóa vẫn còn dòng linh kiện/quà tặng: không được tính vốn của chúng.
+            ->whereNull('repairs.deleted_at')
             ->whereRaw("COALESCE(repairs.returned_at, repairs.completed_at, repairs.updated_at) BETWEEN ? AND ?", [$from, $to])
             ->when($source === 'sales', fn ($query) => $query->whereRaw('1 = 0'))
             ->when((int) request('user_id') > 0, fn ($query) => $query->where('repairs.technician_id', (int) request('user_id')))
             ->tap(fn ($query) => $this->applyRepairConditions($query, 'repairs.customer_id', 'COALESCE(repairs.final_cost, repairs.estimated_cost, 0)'))
             ->when(trim((string) request('search', '')) !== '', fn ($query) => $query->where('products.name', 'like', '%' . trim((string) request('search')) . '%'))
-            ->when((int) request('category_id') > 0, fn ($query) => $query->where('products.category_id', (int) request('category_id')));
+            ->when((int) request('category_id') > 0, fn ($query) => $query->where('products.category_id', (int) request('category_id')))
+            ->when((int) request('brand_id') > 0, fn ($query) => $query->where('products.brand_id', (int) request('brand_id')));
+        // Doanh thu từng dòng linh kiện = thành tiền trừ phần giảm giá / được bảo hành của phiếu, chia theo tỉ lệ.
+        $repairGross = 'COALESCE(repairs.parts_total, 0) + COALESCE(repairs.labor_cost, 0) + COALESCE(repairs.surcharge, 0)';
+        $partRevenue = "repair_parts.subtotal * (CASE WHEN COALESCE(repairs.final_cost, 0) < ({$repairGross}) THEN COALESCE(repairs.final_cost, 0) * 1.0 / ({$repairGross}) ELSE 1 END)";
+        $filtersParts = trim((string) request('search', '')) !== '' || (int) request('category_id') > 0 || (int) request('brand_id') > 0;
         $repairCost = (float) (clone $repairPartBase)->sum(DB::raw('repair_parts.cost_price * repair_parts.quantity'));
         $repairRevenue = (float) $repairRevenue;
         // When filtering by product/category, attribute only the matching part revenue.
-        if (trim((string) request('search', '')) !== '' || (int) request('category_id') > 0) {
-            $repairRevenue = (float) (clone $repairPartBase)->sum('repair_parts.subtotal');
+        if ($filtersParts) {
+            $repairRevenue = (float) (clone $repairPartBase)->sum(DB::raw($partRevenue));
         }
 
         // Phiếu trả / đổi hàng khách chỉ cộng vào báo cáo tổng (không lọc theo sản phẩm / danh mục / nhân viên vì không gán được).
@@ -633,8 +640,8 @@ class ReportController extends Controller
         $repairCostDaily = (clone $repairPartBase)
             ->selectRaw("DATE(COALESCE(repairs.returned_at, repairs.completed_at, repairs.updated_at)) as date, SUM(repair_parts.cost_price * repair_parts.quantity) as cost")
             ->groupBy('date')->get()->keyBy('date');
-        if (trim((string) request('search', '')) !== '' || (int) request('category_id') > 0) {
-            $repairDaily = (clone $repairPartBase)->selectRaw("DATE(COALESCE(repairs.returned_at, repairs.completed_at, repairs.updated_at)) as date, SUM(repair_parts.subtotal) as revenue")->groupBy('date')->get()->keyBy('date');
+        if ($filtersParts) {
+            $repairDaily = (clone $repairPartBase)->selectRaw("DATE(COALESCE(repairs.returned_at, repairs.completed_at, repairs.updated_at)) as date, SUM({$partRevenue}) as revenue")->groupBy('date')->get()->keyBy('date');
         }
         foreach ($repairDaily as $date => $repairRow) {
             $row = $daily->firstWhere('date', $date);
@@ -683,7 +690,7 @@ class ReportController extends Controller
             ')
             ->groupBy('products.id', 'products.name')
             ->orderByDesc('revenue')
-            ->limit(15)
+            // Không cắt top 15 ở đây: phải gộp đủ linh kiện sửa và quà tặng rồi mới cắt.
             ->get()
             ->keyBy('id');
 
@@ -693,6 +700,7 @@ class ReportController extends Controller
             ->join('products', 'products.id', '=', 'sale_item_gifts.product_id')
             ->tap(fn ($query) => $this->applyStatus($query, 'sales.status'))
             ->whereBetween('sales.created_at', [$from, $to])
+            ->when($source === 'repair', fn ($query) => $query->whereRaw('1 = 0'))
             ->tap(fn ($query) => $this->applyProfitFilters($query))
             ->selectRaw('products.id, products.name, SUM(sale_item_gifts.quantity) as qty_sold, SUM((CASE WHEN sale_item_gifts.unit_cost IS NOT NULL THEN sale_item_gifts.unit_cost * sale_item_gifts.quantity ELSE COALESCE(sale_item_gifts.base_quantity, sale_item_gifts.quantity) * products.cost_price END)) as cost')
             ->groupBy('products.id', 'products.name')
@@ -700,7 +708,7 @@ class ReportController extends Controller
 
         $repairPartsByProduct = (clone $repairPartBase)
             ->whereNotNull('repair_parts.product_id')
-            ->selectRaw('products.id, products.name, SUM(repair_parts.quantity) as qty_sold, SUM(repair_parts.subtotal) as revenue, SUM(repair_parts.cost_price * repair_parts.quantity) as cost')
+            ->selectRaw('products.id, products.name, SUM(repair_parts.quantity) as qty_sold, SUM(' . $partRevenue . ') as revenue, SUM(repair_parts.cost_price * repair_parts.quantity) as cost')
             ->groupBy('products.id', 'products.name')->get();
 
         foreach ($repairPartsByProduct as $repairRow) {

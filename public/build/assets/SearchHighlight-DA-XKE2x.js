@@ -1,0 +1,1 @@
+import{_ as e}from"./HighlightText-DK6yHcy3.js";import{o as r,c as o}from"./app-B8rONlAb.js";const m={__name:"SearchHighlight",props:{text:{type:[String,Number],default:""},keyword:{type:String,default:""}},setup(t){return(a,c)=>(r(),o(e,{text:t.text,keyword:t.keyword},null,8,["text","keyword"]))}};export{m as _};

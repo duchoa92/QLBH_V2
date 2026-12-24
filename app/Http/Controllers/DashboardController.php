@@ -237,6 +237,7 @@ class DashboardController extends Controller
         $repairCostsByDay = \Illuminate\Support\Facades\DB::table('repair_parts')
             ->join('repairs', 'repairs.id', '=', 'repair_parts.repair_id')
             ->whereIn('repairs.status', self::REPAIR_REVENUE_STATUSES)
+            ->whereNull('repairs.deleted_at')
             ->whereRaw('COALESCE(repairs.returned_at, repairs.completed_at, repairs.updated_at) BETWEEN ? AND ?', [$from, $to])
             ->selectRaw('DATE(COALESCE(repairs.returned_at, repairs.completed_at, repairs.updated_at)) as date, SUM(repair_parts.cost_price * repair_parts.quantity) as cost')
             ->groupBy('date')->pluck('cost', 'date');

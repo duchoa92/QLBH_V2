@@ -451,8 +451,25 @@ const hydrateInitialImport = (stockImport) => {
         return storedPrice(batchPrice, currentPrice)
     }
 
-    const grouped = new Map()
+    // Hệ số quy đổi ĐÃ LƯU trên phiếu (sản phẩm có thể đã đổi quy đổi sau khi nhập).
+    const savedBoxFactors = new Map()
     ;(stockImport.items || []).forEach(source => {
+        if (importFactor(source) > 1) savedBoxFactors.set(source.product_id, importFactor(source))
+    })
+
+    // Phiếu không lưu cờ hàng tặng: dòng giá 0đ đi kèm dòng tính tiền cùng sản phẩm/biến thể/đơn vị là hàng tặng.
+    const lineKey = source => [source.product_id, source.variant_id || '', importFactor(source), source.is_used ? 1 : 0].join('-')
+    const paidLines = new Map()
+    ;(stockImport.items || []).forEach(source => {
+        if (Number(source.cost_price || 0) > 0 && !paidLines.has(lineKey(source))) paidLines.set(lineKey(source), source)
+    })
+    const isGiftLine = source => !(source.import_imeis || []).length
+        && Number(source.cost_price || 0) === 0 && paidLines.has(lineKey(source))
+    // Dòng tính tiền đi trước để giá của dòng gộp lấy từ đó.
+    const orderedItems = [...(stockImport.items || [])].sort((a, b) => Number(isGiftLine(a)) - Number(isGiftLine(b)))
+
+    const grouped = new Map()
+    orderedItems.forEach(source => {
         const imeis = (source.import_imeis || []).map(history => {
             // Bảo hành lưu trong extra_info của máy (ưu tiên) hoặc lịch sử nhập; chưa có thì lấy BH khách của dòng nhập.
             const savedExtra = {
@@ -482,8 +499,11 @@ const hydrateInitialImport = (stockImport) => {
         const key = `${source.product_id}-${type}`
         // Dòng nhập lẻ: sản phẩm có quy đổi thùng/hộp nhưng dòng này lưu theo đơn vị cơ sở (hệ số 1).
         const productFactor = source.product?.has_unit_conversion ? Math.max(1, Number(source.product?.conversion_factor || 1)) : 1
-        const isLooseLine = !imeis.length && productFactor > 1 && importFactor(source) === 1
-        const boxFactor = productFactor > 1 ? productFactor : importFactor(source)
+        const savedBoxFactor = savedBoxFactors.get(source.product_id)
+        const boxFactor = savedBoxFactor || (productFactor > 1 ? productFactor : importFactor(source))
+        const isLooseLine = !imeis.length && boxFactor > 1 && importFactor(source) === 1
+        // Tên/mã đơn vị thùng: ưu tiên dòng thùng đã lưu, phiếu chỉ có dòng lẻ thì theo sản phẩm hiện tại.
+        const isBoxLine = importFactor(source) > 1
         // Giá của dòng lẻ là giá mỗi cái; đưa về giá theo thùng/hộp để form tính lại đúng (giá thùng / quy đổi).
         const priceScale = isLooseLine ? boxFactor : 1
         const convUnitName = source.product?.conversion_unit?.short_name || source.product?.conversion_unit?.name
@@ -491,9 +511,9 @@ const hydrateInitialImport = (stockImport) => {
         if (!item) {
             item = {
                 type, product_id: source.product_id, name: source.product?.name || 'Sản phẩm',
-                unit: (productFactor > 1 ? convUnitName : null) || source.unit_name || source.unit?.short_name || 'Cái',
-                unit_id: productFactor > 1 ? (source.product?.conversion_unit_id ?? source.unit_id) : source.unit_id,
-                unit_name: (productFactor > 1 ? convUnitName : null) || source.unit_name, has_unit_conversion: boxFactor > 1,
+                unit: (isLooseLine ? convUnitName : null) || source.unit_name || source.unit?.short_name || 'Cái',
+                unit_id: isLooseLine ? (source.product?.conversion_unit_id ?? source.unit_id) : source.unit_id,
+                unit_name: (isLooseLine ? convUnitName : null) || source.unit_name, has_unit_conversion: boxFactor > 1,
                 price_unit_basis: 'conversion', conversion_factor: boxFactor,
                 base_unit_name: source.product?.unit?.short_name || 'Cái', conversion_unit: source.product?.conversion_unit || null,
                 quantity: 0,
@@ -509,7 +529,15 @@ const hydrateInitialImport = (stockImport) => {
             }
             grouped.set(key, item)
         }
+        // Sản phẩm vừa có dòng lẻ vừa có dòng thùng: đơn vị hiển thị lấy theo dòng thùng đã lưu.
+        if (isBoxLine) {
+            item.unit = source.unit_name || item.unit
+            item.unit_name = source.unit_name || item.unit_name
+            item.unit_id = source.unit_id ?? item.unit_id
+        }
+        const gift = isGiftLine(source)
         if (type === 'simple') {
+            if (gift) item.gift_quantity = Number(item.gift_quantity || 0) + Number(source.quantity || 0)
             if (isLooseLine) {
                 item.loose_quantity += Number(source.quantity || 0)
                 item.is_loose = true
@@ -521,6 +549,15 @@ const hydrateInitialImport = (stockImport) => {
                     item.sell_price = savedSellPrice(source)
                     item.from_box_line = true
                 }
+            }
+        }
+        else if (type === 'variant' && gift) {
+            const paid = paidLines.get(lineKey(source))
+            const target = item.rows.find(row => Number(row.variant_id) === Number(source.variant_id)
+                && Boolean(row.is_loose) === isLooseLine && row.cost_price === storedPrice(paid.cost_price) * priceScale)
+            if (target) {
+                target.quantity += Number(source.quantity || 0)
+                target.gift_quantity = Number(target.gift_quantity || 0) + Number(source.quantity || 0)
             }
         }
         else if (type === 'variant') item.rows.push({
@@ -1370,6 +1407,7 @@ const confirm = (payment = {}) => {
                 variant_id: null,
                 unit_id: item.unit_id ?? null,
                 unit_name: item.unit_name ?? itemUnit(item),
+                conversion_factor: item.has_unit_conversion ? Math.max(1, Number(item.conversion_factor || 1)) : 1,
                 quantity: Math.max(0, Math.round(boxQty(item))),
                 cost_price: importPrice(item, item.cost_price),
                 sell_price: importPrice(item, item.sell_price),
@@ -1389,6 +1427,7 @@ const confirm = (payment = {}) => {
                 quantity: loose,
                 unit_id: null,
                 unit_name: item.base_unit_name ?? null,
+                conversion_factor: 1,
                 import_in_base_unit: true,
                 cost_price: looseUnitPrice(item, item.cost_price),
                 sell_price: looseUnitPrice(item, item.sell_price),
@@ -1404,6 +1443,7 @@ const confirm = (payment = {}) => {
                     variant_id: row.variant_id ?? null,
                     unit_id: row.is_loose ? null : (item.unit_id ?? null),
                     unit_name: row.is_loose ? (item.base_unit_name ?? null) : (item.unit_name ?? itemUnit(item)),
+                    conversion_factor: row.is_loose || !item.has_unit_conversion ? 1 : Math.max(1, Number(item.conversion_factor || 1)),
                     ...(row.is_loose ? { import_in_base_unit: true } : {}),
                     quantity: Math.max(0, Math.round(Number(row.quantity || 0))),
                     cost_price: rowPrice(item, row, row.cost_price),

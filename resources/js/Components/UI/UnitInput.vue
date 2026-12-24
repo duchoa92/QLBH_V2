@@ -19,6 +19,8 @@ const props = defineProps({
     // [{ value, label, tone?: 'blue' | 'amber' | 'emerald' }]
     unitOptions: { type: Array, default: () => [] },
     toggle: { type: Boolean, default: false },
+    // Nút đổi chế độ rộng hơn cho tên đơn vị dài (Thùng, Hộp...)
+    wideToggle: { type: Boolean, default: false },
     unitLabel: { type: String, default: 'Đơn vị' },
     unitTitle: { type: String, default: '' },
     size: { type: String, default: 'md' }, // sm: thanh bên POS · md: biểu mẫu
@@ -49,7 +51,7 @@ const toggleClass = computed(() => TONES[current.value.tone] || TONES.blue)
 const small = computed(() => props.size === 'sm')
 const inputClass = computed(() => {
     const height = small.value ? '!h-9 !py-0 !text-xs' : '!h-10 !py-0 !text-sm'
-    const room = props.toggle ? (small.value ? '!pr-11' : '!pr-12') : (small.value ? '!pr-[4.75rem]' : '!pr-[6.5rem]')
+    const room = props.toggle && props.wideToggle ? '!pr-[5.25rem]' : props.toggle ? (small.value ? '!pr-11' : '!pr-12') : (small.value ? '!pr-[4.75rem]' : '!pr-[6.5rem]')
     return `!rounded-lg !border-slate-300 !pl-2.5 ${height} ${room} focus:!border-blue-500 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`
 })
 const labelClass = computed(() => small.value ? '!left-2 !px-0.5 !text-[10px]' : '')
@@ -84,8 +86,8 @@ const labelClass = computed(() => small.value ? '!left-2 !px-0.5 !text-[10px]' :
                 :disabled="disabled"
                 :title="unitTitle"
                 :aria-label="unitTitle || unitLabel"
-                class="absolute bottom-[3px] right-[3px] top-[3px] flex w-8 items-center justify-center rounded-md text-xs font-extrabold shadow-sm transition disabled:opacity-60"
-                :class="toggleClass"
+                class="absolute bottom-[3px] right-[3px] top-[3px] flex items-center justify-center truncate rounded-md text-xs font-extrabold shadow-sm transition disabled:opacity-60"
+                :class="[toggleClass, wideToggle ? 'min-w-[3rem] max-w-[4.75rem] px-2' : 'w-8']"
                 @click="emit('toggle')"
             >{{ current.label }}</button>
 

@@ -31,6 +31,13 @@ class StockImportService
             // Hoàn tác tồn/công nợ trong transaction để áp dữ liệu mới, nhưng
             // tuyệt đối không gọi cancel(): sửa phiếu không được đổi trạng thái
             // sang cancelled hay để lại ghi chú hủy.
+            // Giữ lại quy đổi đơn vị đã lưu: sửa phiếu không được tính lại tồn theo quy đổi mới của sản phẩm.
+            $data['saved_units'] = StockImportItem::query()
+                ->where('stock_import_id', $target->id)
+                ->get(['product_id', 'conversion_factor', 'unit_id', 'unit_name'])
+                ->keyBy(fn (StockImportItem $item): string => $item->product_id . ':' . max(1, (int) $item->conversion_factor))
+                ->all();
+
             $this->reverseForUpdate($target);
             $replacement = $this->import($data);
 
@@ -641,6 +648,12 @@ class StockImportService
                     && ! $product->manage_stock_by_serial
                     && filter_var($item['import_in_base_unit'] ?? false, FILTER_VALIDATE_BOOLEAN);
                 $conversionFactor = $importInBaseUnit ? 1 : $product->inventoryConversionFactor();
+                $savedUnit = empty($item['conversion_factor']) || $product->manage_stock_by_serial
+                    ? null
+                    : ($data['saved_units'][$productId . ':' . (int) $item['conversion_factor']] ?? null);
+                if ($savedUnit !== null) {
+                    $conversionFactor = max(1, (int) $item['conversion_factor']);
+                }
                 $baseQuantity = $quantity * $conversionFactor;
 
                 $costPrice = (float) $item['cost_price'];
@@ -703,13 +716,13 @@ class StockImportService
 
                     'variant_id' => $variantId,
 
-                    'unit_id' => ($product->has_unit_conversion && ! $importInBaseUnit)
+                    'unit_id' => $savedUnit?->unit_id ?? (($product->has_unit_conversion && ! $importInBaseUnit)
                         ? $product->conversion_unit_id
-                        : $product->unit_id,
+                        : $product->unit_id),
 
-                    'unit_name' => ($product->has_unit_conversion && ! $importInBaseUnit)
+                    'unit_name' => $savedUnit?->unit_name ?? (($product->has_unit_conversion && ! $importInBaseUnit)
                         ? ($product->conversionUnit?->short_name ?: $product->conversionUnit?->name)
-                        : ($product->unit?->short_name ?: $product->unit?->name),
+                        : ($product->unit?->short_name ?: $product->unit?->name)),
 
                     'quantity' => $quantity,
 
