@@ -178,6 +178,7 @@ class RecordDetailController extends Controller
 
         return [
             'id' => $customer->id,
+            'photos' => app(\App\Services\CustomerPhotoService::class)->urls($customer->load('images')),
             'code' => $customer->code,
             'name' => $customer->full_name,
             'phone' => $customer->phone,

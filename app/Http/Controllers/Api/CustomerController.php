@@ -102,12 +102,15 @@ class CustomerController extends Controller
             'ward' => ['nullable', 'string'],
             'address' => ['nullable', 'string'],
             'note' => ['nullable', 'string'],
+            ...\App\Services\CustomerPhotoService::rules(),
         ], [
             'cccd.regex' => 'CCCD phải gồm 9 hoặc 12 chữ số.',
             'cccd.unique' => 'Số CCCD này đã tồn tại trong hệ thống.',
         ]);
 
-        $customer = $this->service->create($data);
+        $photos = app(\App\Services\CustomerPhotoService::class);
+        $customer = $this->service->create(collect($data)->except($photos::inputKeys())->all());
+        $photos->sync($customer, $request);
 
         return response()->json([
             'message' => 'created',

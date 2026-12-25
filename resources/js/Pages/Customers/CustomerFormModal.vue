@@ -4,6 +4,7 @@ import { useForm, usePage } from '@inertiajs/vue3'
 import { ScanFace } from 'lucide-vue-next'
 import { openModal } from '@/Stores/modal'
 import CustomerFaceModal from './CustomerFaceModal.vue'
+import CustomerPhotosField from './CustomerPhotosField.vue'
 import BaseModal from '@/Components/UI/BaseModal.vue'
 import FloatingInput from '@/Components/UI/FloatingInput.vue'
 import FloatingSelect from '@/Components/UI/FloatingSelect.vue'
@@ -86,6 +87,13 @@ const form = useForm({
     ward: props.customer?.ward || '',
     address: props.customer?.address || '',
     note: props.customer?.note || '',
+    avatar: null,
+    avatar_source: null,
+    cccd_front: null,
+    cccd_back: null,
+    remove_avatar: false,
+    remove_cccd_front: false,
+    remove_cccd_back: false,
 })
 
 const genderOptions = [
@@ -379,7 +387,12 @@ const submitViaApi = async () => {
     form.clearErrors()
 
     try {
-        const { data } = await api.post('/api/customers', form.data())
+        const body = new FormData()
+        Object.entries(form.data()).forEach(([key, value]) => {
+            if (value === null || value === undefined) return
+            body.append(key, typeof value === 'boolean' ? Number(value) : value)
+        })
+        const { data } = await api.post('/api/customers', body, { timeout: 60000 })
 
         // Trả khách hàng vừa tạo về cho nơi gọi (ví dụ POS chọn luôn
         // khách này vào đơn), tái dùng đúng cơ chế "updated" đã có sẵn.
@@ -427,7 +440,9 @@ const submit = async () => {
     }
 
     if (props.customer?.id) {
-        form.put(route('customers.update', props.customer.id), options)
+        // PHP không đọc file từ yêu cầu PUT nên gửi POST kèm _method.
+        form.transform(data => ({ ...data, _method: 'put' }))
+            .post(route('customers.update', props.customer.id), { ...options, forceFormData: true })
         return
     }
 
@@ -441,6 +456,8 @@ const submit = async () => {
         size="xl"
         @close="emit('close')"
     >
+        <CustomerPhotosField class="mb-4" :customer-id="customer?.id" :form="form" :errors="form.errors" />
+
         <div class="grid gap-4 md:grid-cols-2">
             <div class="grid grid-cols-[3fr_2fr] gap-2">
                 <FloatingInput

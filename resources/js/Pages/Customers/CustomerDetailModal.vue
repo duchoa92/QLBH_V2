@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { Cake, CreditCard, Mail, MapPin, Phone, ShoppingBag, Smartphone, Star, StickyNote, TrendingUp, Wallet } from 'lucide-vue-next'
 import { formatMoney } from '@/utils/format'
+import { imageUrl } from '@/utils/imageUrl'
 import { useRecordDetail } from '@/Composables/useRecordDetail'
 import SearchHighlight from '@/Components/UI/SearchHighlight.vue'
 import DetailShell from '@/Components/Detail/DetailShell.vue'
@@ -25,6 +26,11 @@ const emit = defineEmits(['close'])
 
 const { data, loading, error } = useRecordDetail('customer', props.recordId)
 const tab = ref(props.initialTab)
+const showCccd = ref(false)
+const cccdPhotos = computed(() => [
+    { label: 'Mặt trước', url: data.value?.photos?.cccd_front },
+    { label: 'Mặt sau', url: data.value?.photos?.cccd_back },
+].filter(photo => photo.url))
 const viewSaleId = ref(null) // hóa đơn đang xem ngay trong modal, không chuyển trang
 
 const typeLabels = { retail: 'Khách lẻ', wholesale: 'Khách sỉ', vip: 'Khách VIP' }
@@ -55,7 +61,7 @@ const pay = (order) => {
     <DetailShell size="xl" :loading="loading" :error="error" :stats-columns="5" @close="emit('close')">
         <template #header>
             <div class="flex items-center gap-4">
-                <DetailAvatar :name="data?.name || ''" />
+                <DetailAvatar :name="data?.name || ''" :image="data?.photos?.avatar || ''" />
                 <div class="min-w-0">
                     <h2 class="truncate text-base font-black text-slate-900"><SearchHighlight :text="data?.name || 'Khách hàng'" :keyword="keyword" /></h2>
                     <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
@@ -87,6 +93,14 @@ const pay = (order) => {
                     <InfoItem :icon="CreditCard" label="CCCD" :value="data.cccd" />
                     <InfoItem :icon="Cake" label="Ngày sinh / giới tính" :value="personal" />
                     <InfoItem class="sm:col-span-2" :icon="MapPin" label="Địa chỉ" :value="data.address" />
+                </div>
+                <div v-if="cccdPhotos.length">
+                    <button type="button" class="text-xs font-bold text-blue-700 hover:underline" :aria-expanded="showCccd" @click="showCccd = !showCccd">{{ showCccd ? 'Ẩn ảnh CCCD' : 'Hiện ảnh CCCD' }}</button>
+                    <div v-if="showCccd" class="mt-2 grid gap-2.5 sm:grid-cols-2">
+                        <a v-for="photo in cccdPhotos" :key="photo.label" :href="imageUrl(photo.url)" target="_blank" rel="noopener" class="block overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                            <img :src="imageUrl(photo.url)" :alt="`CCCD ${photo.label}`" class="aspect-[1.586] w-full object-contain" />
+                        </a>
+                    </div>
                 </div>
                 <div v-if="data.note" class="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                     <StickyNote :size="18" class="mt-0.5 shrink-0" /><p class="whitespace-pre-line break-words">{{ data.note }}</p>

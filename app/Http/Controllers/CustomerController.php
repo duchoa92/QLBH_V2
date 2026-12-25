@@ -9,6 +9,9 @@ use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 use App\Services\CustomerImageService;
+use App\Services\CustomerPhotoService;
+use App\Models\CustomerImage;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -75,11 +78,16 @@ class CustomerController extends Controller
             ->when($dateFrom !== '', fn ($query) => $query->whereDate('created_at', '>=', $dateFrom))
             ->when($dateTo !== '', fn ($query) => $query->whereDate('created_at', '<=', $dateTo))
             ->withCount(['sales', 'repairs', 'debts', 'points'])
+            ->with('primaryImage')
             ->orderBy($sortBy, $sortOrder)
             ->paginate($perPage)
             ->withQueryString();
 
-        $customers->through(function (Customer $customer) {
+        $photos = app(CustomerPhotoService::class);
+        $customers->through(function (Customer $customer) use ($photos) {
+            $customer->setAttribute('avatar_url', $customer->primaryImage ? $photos->url($customer, $customer->primaryImage) : null);
+            $customer->unsetRelation('primaryImage');
+
             $customer->setAttribute('has_transactions',
                 ($customer->sales_count + $customer->repairs_count + $customer->debts_count + $customer->points_count) > 0
                 || abs((float) $customer->debt_balance) > 0
@@ -155,6 +163,8 @@ class CustomerController extends Controller
                 'max:5120',
             ],
 
+            ...CustomerPhotoService::rules(),
+
         ], [
             'cccd.regex' => 'CCCD phải gồm 9 hoặc 12 chữ số.',
             'cccd.unique' => 'Số CCCD này đã tồn tại trong hệ thống.',
@@ -167,7 +177,7 @@ class CustomerController extends Controller
         */
         $customer = Customer::create([
 
-            ...$data,
+            ...collect($data)->except(CustomerPhotoService::inputKeys())->all(),
 
             'code' => 'KH' . str_pad(
                 (string) (Customer::max('id') + 1),
@@ -200,6 +210,8 @@ class CustomerController extends Controller
             }
         }
 
+        app(CustomerPhotoService::class)->sync($customer, $request);
+
         return back()
             ->with('success', 'Tạo khách hàng thành công');
     }
@@ -228,12 +240,14 @@ class CustomerController extends Controller
             'ward' => ['nullable', 'string'],
             'address' => ['nullable', 'string'],
             'note' => ['nullable', 'string'],
+            ...CustomerPhotoService::rules(),
         ], [
             'cccd.regex' => 'CCCD phải gồm 9 hoặc 12 chữ số.',
             'cccd.unique' => 'Số CCCD này đã tồn tại trong hệ thống.',
         ]);
 
-        $customer->update($data);
+        $customer->update(collect($data)->except(CustomerPhotoService::inputKeys())->all());
+        app(CustomerPhotoService::class)->sync($customer, $request);
 
         return back()
             ->with('success', 'Cập nhật khách hàng thành công');
@@ -264,6 +278,9 @@ class CustomerController extends Controller
             $customer->delete();
         });
 
+        // Không giữ ảnh mặt / CCCD của khách đã xóa.
+        app(CustomerPhotoService::class)->deleteAll($customer);
+
         return back()->with('success', 'Đã xóa khách hàng');
     }
 
@@ -276,6 +293,24 @@ class CustomerController extends Controller
         return back()->with('success', $block ? 'Đã chặn khách hàng' : 'Đã bỏ chặn khách hàng');
     }
 
+
+    /** Đường dẫn ảnh của khách (dùng cho form sửa). */
+    public function photos(Customer $customer)
+    {
+        return response()->json(app(CustomerPhotoService::class)->urls($customer->load('images')));
+    }
+
+    public function photo(Customer $customer, CustomerImage $image)
+    {
+        abort_unless((int) $image->customer_id === (int) $customer->id, 404);
+        $disk = Storage::disk('local')->exists($image->path) ? Storage::disk('local') : Storage::disk('public');
+        abort_unless($disk->exists($image->path), 404);
+
+        return $disk->response($image->path, null, [
+            'Cache-Control' => 'private, no-cache',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
 
     // Tìm kiếm khách hàng (API)
     public function search(Request $request)

@@ -397,6 +397,8 @@ Route::middleware(['auth'])->group(function () {
     Route::redirect('/imeis/lookup', '/lookup');
     Route::get('/imeis/{imei}', [ProductImeiController::class, 'show'])->middleware('permission:products.view')->name('product-imeis.show');
 
+    Route::get('/customers/{customer}/photos', [CustomerController::class, 'photos'])->middleware('permission:customers.view|customers.edit')->name('customers.photos');
+    Route::get('/customers/{customer}/photos/{image}', [CustomerController::class, 'photo'])->middleware('permission:customers.view|customers.edit')->name('customers.photos.show');
     Route::resource('customers', CustomerController::class)->only(['index', 'store', 'update', 'destroy'])
         ->middlewareFor('index', 'permission:customers.view')
         ->middlewareFor('store', 'permission:customers.create')

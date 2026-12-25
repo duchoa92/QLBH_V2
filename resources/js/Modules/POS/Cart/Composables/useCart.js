@@ -179,7 +179,10 @@ export function useCart() {
         item.stock_limit = batch
             ? Number(batch.remaining_quantity || 0)
             : (normalizedStockLimit(product.stock) ?? item.stock_limit)
-        item.price = Number(batch?.sell_price > 0 ? batch.sell_price : (product.price ?? product.sell_price ?? item.price ?? 0))
+        const listPrice = Number(batch?.sell_price > 0 ? batch.sell_price : (product.price ?? product.sell_price ?? item.list_price ?? item.price ?? 0))
+        item.list_price = listPrice
+        // Giữ giá người bán đã sửa tay khi quét/chọn thêm cùng sản phẩm.
+        if (!item.custom_price) item.price = listPrice
     }
 
     /*
