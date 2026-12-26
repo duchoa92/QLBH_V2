@@ -8,8 +8,8 @@ import ActionButton from '@/Components/UI/ActionButton.vue'
 import { toast } from 'vue-sonner'
 import { formatCurrency, formatDate } from '@/utils/format'
 
-const props = defineProps({ repair: { type: Object, required: true }, showSubmit: { type: Boolean, default: true }, modelValue: { type: Array, default: () => [] }, declineWarranty: { type: Boolean, default: false }, declineReason: { type: String, default: '' }, note: { type: String, default: '' } })
-const emit = defineEmits(['updated', 'update:modelValue', 'update:note'])
+const props = defineProps({ repair: { type: Object, required: true }, showSubmit: { type: Boolean, default: true }, modelValue: { type: Array, default: () => [] }, declineWarranty: { type: Boolean, default: false }, declineReason: { type: String, default: '' }, note: { type: String, default: '' }, gifts: { type: Array, default: () => [] } })
+const emit = defineEmits(['updated', 'update:modelValue', 'update:note', 'update:gifts'])
 
 const parts = computed({
     get: () => props.modelValue,
@@ -23,7 +23,10 @@ const coverageTouched = ref(false)
 const billingType = ref('service')
 const saving = ref(false)
 const discount = ref('')
-const gifts = ref([])
+const gifts = computed({
+    get: () => props.gifts,
+    set: (value) => emit('update:gifts', value),
+})
 const errors = ref({})
 
 const totalParts = computed(() => parts.value.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0), 0))

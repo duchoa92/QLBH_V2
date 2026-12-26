@@ -1485,6 +1485,51 @@ class RepairController extends Controller
         return back();
     }
 
+    /** Linh kiện/quà tặng đang chọn dở của phiếu chưa hoàn tất. */
+    public function draftParts(Repair $repair): JsonResponse
+    {
+        $draft = json_decode((string) DB::table('repairs')->where('id', $repair->id)->value('draft_parts'), true);
+
+        return response()->json([
+            'parts' => $draft['parts'] ?? [],
+            'gifts' => $draft['gifts'] ?? [],
+        ]);
+    }
+
+    /** Ghi nhớ lựa chọn để lần sau mở lại không phải chọn lại. Chưa trừ kho. */
+    public function saveDraftParts(Request $request, Repair $repair): JsonResponse
+    {
+        $rules = [];
+        foreach (['parts', 'gifts'] as $key) {
+            $rules += [
+                $key => ['present', 'array', 'max:100'],
+                "$key.*._key" => ['nullable', 'string', 'max:100'],
+                "$key.*.is_external" => ['nullable', 'boolean'],
+                "$key.*.product_id" => ['nullable', 'integer'],
+                "$key.*.variant_id" => ['nullable', 'integer'],
+                "$key.*.imei_id" => ['nullable', 'integer'],
+                "$key.*.product_name" => ['required', 'string', 'max:500'],
+                "$key.*.sku" => ['nullable', 'string', 'max:255'],
+                "$key.*.stock" => ['nullable', 'numeric'],
+                "$key.*.quantity" => ['required', 'integer', 'min:1'],
+                "$key.*.unit_price" => ['nullable', 'numeric', 'min:0'],
+                "$key.*.sell_price" => ['nullable', 'numeric'],
+                "$key.*.cost_price" => ['nullable', 'numeric'],
+            ];
+        }
+        $data = $request->validate($rules);
+
+        if (in_array($repair->status, ['pending', 'repairing'], true)) {
+            $draft = ['parts' => array_values($data['parts'] ?? []), 'gifts' => array_values($data['gifts'] ?? [])];
+            // Ghi thẳng cột nháp: không kích hoạt tính lại công nợ/điểm của phiếu.
+            DB::table('repairs')->where('id', $repair->id)->update([
+                'draft_parts' => $draft['parts'] || $draft['gifts'] ? json_encode($draft, JSON_UNESCAPED_UNICODE) : null,
+            ]);
+        }
+
+        return response()->json(['success' => true]);
+    }
+
     /** Hoàn tất sửa, ghi nhận linh kiện và trừ kho. */
     public function complete(Request $request, Repair $repair): JsonResponse
     {
@@ -1700,6 +1745,7 @@ class RepairController extends Controller
                 'status' => 'done',
                 'completed_at' => now(),
             ]);
+            DB::table('repairs')->where('id', $repair->id)->update(['draft_parts' => null]);
             RepairTimeline::query()->create([
                 'repair_id' => $repair->id,
                 'user_id' => auth()->id(),

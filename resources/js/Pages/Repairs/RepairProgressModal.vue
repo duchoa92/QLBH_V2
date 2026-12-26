@@ -8,6 +8,7 @@ import FloatingInput from '@/Components/UI/FloatingInput.vue'
 import ActionButton from '@/Components/UI/ActionButton.vue'
 import RepairCompletionModal from './RepairCompletionModal.vue'
 import RepairPartsPicker from './RepairPartsPicker.vue'
+import { useRepairDraftParts } from './useRepairDraftParts'
 import PatternLock from '@/Components/PatternLock.vue'
 import { imageUrl } from '@/utils/imageUrl'
 import { toast } from 'vue-sonner'
@@ -28,7 +29,7 @@ const hasRepairProgress = ref(['repairing', 'done'].includes(props.repair.status
 const waitingMode = ref('repair_now')
 const isWaiting = computed(() => waitingMode.value !== 'repair_now')
 const completionModalRef = ref(null)
-const selectedParts = ref([])
+const { selectedParts, selectedGifts } = useRepairDraftParts(props.repair)
 const payImmediately = ref(true)
 const progressImagePreviews = ref([])
 const progressImageInput = ref(null)
@@ -458,6 +459,7 @@ defineExpose({ footerActionLabel, footerActionShort, footerBusy, footerShowCance
                 ref="completionModalRef"
                 :repair="repair"
                 v-model="selectedParts"
+                v-model:gifts="selectedGifts"
                 :decline-warranty="declineWarranty"
                 :decline-reason="declineReason"
                 :show-submit="false"

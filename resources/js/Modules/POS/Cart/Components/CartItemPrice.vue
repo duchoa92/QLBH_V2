@@ -22,8 +22,8 @@ const vatLocked = computed(() => Boolean(props.item.is_used) && !page.props.sett
 const editing = ref(false)
 const draftPrice = ref('')
 const priceInput = ref(null)
-const isCustom = computed(() => Boolean(props.item.custom_price))
 const listPrice = computed(() => Number(props.item.list_price ?? props.item.price ?? 0))
+const priceChanged = computed(() => Math.round(listPrice.value) !== Math.round(Number(props.item.price || 0)))
 
 const clampDiscount = () => {
     if (props.item.discount_type !== 'amount') return
@@ -131,9 +131,9 @@ const hasDiscount = computed(() =>
             </span>
         </div>
 
-        <!-- Dòng dưới chỉ để xem giá niêm yết. -->
-        <div class="flex items-center justify-end gap-1 text-[11px] leading-tight text-slate-500">
-            <span>Niêm yết {{ $money(listPrice) }}</span>
+        <!-- Chỉ hiện khi giá thay đổi (sửa giá hoặc giảm giá): giá cũ gạch ngang. -->
+        <div v-if="priceChanged || hasDiscount" class="flex items-center justify-end gap-1 text-[11px] leading-tight">
+            <span class="text-slate-400 line-through">{{ $money(listPrice * Number(item.quantity)) }}</span>
             <button v-if="hasDiscount" type="button" class="font-medium text-rose-600 hover:text-rose-700" title="Hủy giảm giá" aria-label="Hủy giảm giá" @click="item.discount_value = 0">−{{ $money(discountAmount) }} ×</button>
         </div>
     </div>
