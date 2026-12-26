@@ -28,31 +28,6 @@ export const prefillOpening = (denominations, accounts, last) => {
     return { counts, balances, cashAmount: closing, detail: sumDenominations(denominations, counts) > 0 }
 }
 
-// Cuối ca: ước tính từ bảng kê đầu ca + tiền thu/chi trong ca (expected_cash). Phần chênh được cộng/trừ vào số tờ đầu ca.
-export const estimateClosing = (denominations, shift) => {
-    const expected = Math.max(0, Math.round(Number(shift?.expected_cash || 0)))
-    const opening = Object.fromEntries(denominations.map(value => [value, Number(shift?.opening_denominations?.[value] || 0)]))
-    const openingTotal = sumDenominations(denominations, opening)
-    if (openingTotal <= 0) return greedyDenominations(denominations, expected)
-
-    let delta = expected - openingTotal
-    const counts = { ...opening }
-    if (delta >= 0) {
-        const added = greedyDenominations(denominations, delta)
-        denominations.forEach(value => { counts[value] += added[value] })
-        return counts
-    }
-    // Chi ra nhiều hơn thu: bớt dần từ tờ nhỏ nhất đủ trả, rồi tờ lớn hơn.
-    let need = -delta
-    for (const value of [...denominations].sort((a, b) => a - b)) {
-        while (need > 0 && counts[value] > 0 && need >= value) {
-            counts[value] -= 1
-            need -= value
-        }
-    }
-    if (need > 0) {
-        // Còn dư lẻ nhỏ hơn mệnh giá: đổi một tờ lớn gần nhất rồi tách lại cho khớp số tiền kỳ vọng.
-        return greedyDenominations(denominations, expected)
-    }
-    return counts
-}
+// Cuối ca: chỉ điền lại bảng kê đầu ca, không tự cộng tiền thu/chi trong ca. Người dùng đếm và nhập số thực tế.
+export const prefillClosing = (denominations, shift) =>
+    Object.fromEntries(denominations.map(value => [value, Number(shift?.opening_denominations?.[value] || 0)]))

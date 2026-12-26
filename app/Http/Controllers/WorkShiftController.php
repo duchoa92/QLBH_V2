@@ -167,9 +167,8 @@ class WorkShiftController extends Controller
         $expectedCash = $shift->expected_cash === null
             ? (float) $shift->opening_amount + $cashCollected
             : (float) $shift->expected_cash;
-        $customerDebt = $shift->customer_debt_amount === null
-            ? $this->customerDebtFor($shift)
-            : (float) $shift->customer_debt_amount;
+        // Luôn tính lại: khách trả nợ sau đó thì ca không còn hiện khoản nợ đã trả.
+        $customerDebt = $this->customerDebtFor($shift);
 
         return [
             'id' => $shift->id,
@@ -380,19 +379,69 @@ class WorkShiftController extends Controller
         return $debtCollected + $tradeCash;
     }
 
+    /**
+     * Số nợ CÒN LẠI của các đơn bán/phiếu sửa trong ca.
+     * Tiền trả nợ thu theo khách chứ không theo từng đơn, nên coi như trả cho khoản nợ cũ nhất trước:
+     * dư nợ hiện tại của khách thuộc về các lần ghi nợ mới nhất.
+     */
     private function customerDebtFor(WorkShift $shift): float
     {
-        $sales = (float) $shift->sales()
-            ->where('status', '!=', 'cancelled')
-            ->whereNotNull('customer_id')
-            ->selectRaw('COALESCE(SUM(CASE WHEN grand_total > paid_amount THEN grand_total - paid_amount ELSE 0 END), 0) as total')
-            ->value('total');
-        $repairs = (float) $this->returnedRepairs($shift)
-            ->whereNotNull('customer_id')
-            ->selectRaw('COALESCE(SUM(CASE WHEN final_cost > paid_amount THEN final_cost - paid_amount ELSE 0 END), 0) as total')
-            ->value('total');
+        $mine = [];
+        $customerIds = collect();
+        foreach ([
+            \App\Models\Sale::class => $shift->sales()->where('status', '!=', 'cancelled')->whereNotNull('customer_id'),
+            \App\Models\Repair::class => $this->returnedRepairs($shift)->whereNotNull('customer_id'),
+        ] as $type => $query) {
+            foreach ($query->get(['id', 'customer_id']) as $record) {
+                $mine[$type . ':' . $record->id] = true;
+                $customerIds->push((int) $record->customer_id);
+            }
+        }
+        if ($mine === []) {
+            return 0.0;
+        }
 
-        return $sales + $repairs;
+        $balances = \App\Models\Customer::withTrashed()
+            ->whereIn('id', $customerIds->unique()->values())
+            ->where('debt_balance', '>', 0)
+            ->pluck('debt_balance', 'id');
+
+        $total = 0.0;
+        foreach ($balances as $customerId => $balance) {
+            $rows = \App\Models\CustomerDebt::query()
+                ->where('customer_id', $customerId)
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->get(['type', 'amount', 'source_type', 'source_id', 'note']);
+
+            // Khoản đã hoàn tác (hủy đơn) không tính là nợ của đơn đó nữa.
+            $reversed = [];
+            foreach ($rows as $row) {
+                if ($row->type === 'decrease' && $row->source_id && ! str_starts_with((string) $row->note, 'Trích tiền thừa')) {
+                    $key = $row->source_type . ':' . $row->source_id;
+                    $reversed[$key] = ($reversed[$key] ?? 0) + (float) $row->amount;
+                }
+            }
+
+            $remaining = (float) $balance;
+            foreach ($rows->where('type', 'increase') as $row) {
+                $key = $row->source_type . ':' . $row->source_id;
+                $offset = min((float) $row->amount, $reversed[$key] ?? 0);
+                if ($offset > 0) {
+                    $reversed[$key] -= $offset;
+                }
+                $take = min((float) $row->amount - $offset, $remaining);
+                $remaining -= $take;
+                if (isset($mine[$key])) {
+                    $total += $take;
+                }
+                if ($remaining <= 0) {
+                    break;
+                }
+            }
+        }
+
+        return round($total, 2);
     }
 }
 

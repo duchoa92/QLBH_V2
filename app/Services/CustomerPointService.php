@@ -82,11 +82,23 @@ class CustomerPointService
         }
 
         $isCompleted = in_array($repair->status, ['done', 'returned'], true) && ! $repair->trashed();
+
+        // Phiếu còn nợ (hoặc từng ghi nợ) áp dụng cùng cài đặt "Tích điểm cho đơn còn nợ" như hóa đơn bán hàng.
+        $finalCost = max(0, (float) $repair->final_cost);
+        $recognizedPaid = min($finalCost, max(0, (float) $repair->paid_amount - (float) $repair->change_amount));
+        $hasDebt = $recognizedPaid + 0.009 < $finalCost
+            || \App\Models\CustomerDebt::query()
+                ->where('source_type', Repair::class)
+                ->where('source_id', $repair->id)
+                ->where('type', 'increase')
+                ->where('amount', '>', 0)
+                ->exists();
+        $debtMultiplier = $hasDebt ? $this->debtMultiplier() : 1;
         $targetCustomerId = $isEnabled && $isCompleted ? $repair->customer_id : null;
         $promoMultiplier = $targetCustomerId
             ? \App\Services\Portal\PromotionService::earnMultiplier($repair->updated_at ?? now(), $recalculateHistoricalPromotions)
             : 1.0;
-        $targetPoints = $targetCustomerId ? (int) floor(($eligibleAmount / $threshold) * $promoMultiplier) : 0;
+        $targetPoints = $targetCustomerId ? (int) floor((($eligibleAmount * $debtMultiplier) / $threshold) * $promoMultiplier) : 0;
 
         $entries = CustomerPoint::query()
             ->where('source_type', Repair::class)
@@ -112,6 +124,8 @@ class CustomerPointService
                 $why = 'phiếu sửa được chuyển sang khách hàng khác';
             } elseif (! $targetCustomerId && $why === null) {
                 $why = $isEnabled ? 'phiếu sửa không còn hiệu lực' : 'tắt tích điểm đơn sửa';
+            } elseif ($delta < 0 && $why === null && $debtMultiplier < 1) {
+                $why = 'phiếu sửa còn nợ';
             }
 
             $customer->increment('point_balance', $delta);
@@ -128,6 +142,21 @@ class CustomerPointService
         }
     }
 
+    /** Hệ số điểm áp dụng cho đơn còn nợ theo cài đặt. */
+    private function debtMultiplier(): float
+    {
+        if (! filter_var(setting('customer_points_debt_enabled', true), FILTER_VALIDATE_BOOLEAN)) {
+            return 0.0;
+        }
+
+        return match (setting('customer_points_debt_mode', 'same')) {
+            'none' => 0.0,
+            'half' => 0.5,
+            'custom' => min(100, max(1, (int) setting('customer_points_debt_percent', 50))) / 100,
+            default => 1.0,
+        };
+    }
+
     /**
      * @param string|null $reason Lý do điều chỉnh, ghi vào lịch sử điểm của khách.
      */
@@ -137,22 +166,10 @@ class CustomerPointService
         $threshold = max(1, (int) setting('customer_points_amount_per_point', 10000));
         $isEnabled = filter_var(setting('customer_points_enabled', true), FILTER_VALIDATE_BOOLEAN);
         $basis = setting('customer_points_basis', 'revenue');
-        $debtPointsEnabled = filter_var(setting('customer_points_debt_enabled', true), FILTER_VALIDATE_BOOLEAN);
-        $debtMode = setting('customer_points_debt_mode', 'same');
-        $debtPercent = min(100, max(1, (int) setting('customer_points_debt_percent', 50)));
         $recognizedPaid = min(max(0, (float) $sale->grand_total), max(0, (float) $sale->paid_amount - (float) $sale->change_amount));
         $hasDebt = $recognizedPaid + 0.009 < (float) $sale->grand_total
             || $sale->customerDebtEntries()->where('type', 'increase')->where('amount', '>', 0)->exists();
-        $debtMultiplier = $hasDebt && !$debtPointsEnabled
-            ? 0
-            : ($hasDebt
-            ? match ($debtMode) {
-                'none' => 0,
-                'half' => 0.5,
-                'custom' => $debtPercent / 100,
-                default => 1,
-            }
-            : 1);
+        $debtMultiplier = $hasDebt ? $this->debtMultiplier() : 1;
         $eligibleAmount = max(0, (float) $sale->grand_total);
         if ($basis === 'profit') {
             $costTotal = $sale->items()

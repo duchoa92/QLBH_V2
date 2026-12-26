@@ -5,7 +5,7 @@ import { router, usePage } from '@inertiajs/vue3'
 import { useBarcodeScanner } from '@/Modules/POS/Product/Composables/useBarcodeScanner'
 import { productService } from '@/Modules/POS/Product/Services/productService'
 import { toast } from 'vue-sonner'
-import { prefillOpening, estimateClosing, sumDenominations } from '@/utils/workShiftEstimate'
+import { prefillOpening, prefillClosing, sumDenominations } from '@/utils/workShiftEstimate'
 import WorkShiftCountForm from '@/Components/WorkShiftCountForm.vue'
 import WorkShiftOpenModal from '@/Components/WorkShiftOpenModal.vue'
 import { formatMoney as formatConfiguredMoney } from '@/utils/format'
@@ -198,13 +198,13 @@ const manageShift = async () => {
     if (shift.value) await refreshShiftSummary()
     shiftMode.value = shift.value ? 'close' : 'open'
     if (shiftMode.value === 'close') {
-        // Cuối ca: ước tính số tờ từ bảng kê đầu ca + thu/chi trong ca (người dùng chỉ cần chỉnh lại theo thực tế).
-        shiftCashAmount.value = Number(shift.value?.expected_cash || 0)
-        shiftDenominations.value = estimateClosing(denominationValues, shift.value)
+        // Cuối ca: điền sẵn đúng số đầu ca, không tự cộng tiền thu trong ca.
+        shiftCashAmount.value = Number(shift.value?.opening_amount || 0)
+        shiftDenominations.value = prefillClosing(denominationValues, shift.value)
         shiftCashDetail.value = sumDenominations(denominationValues, shiftDenominations.value) > 0
         shiftBankBalances.value = Object.fromEntries(bankAccounts.value.map(account => [
             account.shift_key,
-            Number(shift.value?.expected_bank_balances?.[account.shift_key] ?? shift.value?.opening_bank_balances?.[account.shift_key] ?? 0),
+            Number(shift.value?.opening_bank_balances?.[account.shift_key] ?? 0),
         ]))
     } else {
         const { data } = await axios.get(route('pos.shifts.current'))
@@ -772,7 +772,7 @@ useBarcodeScanner(
                                     <tr><td class="px-2 py-2 text-left sm:px-3">Tiền tài khoản</td><td class="whitespace-nowrap px-1 py-2 text-right font-bold tabular-nums sm:px-3">{{ formatMoney(openingBankTotal) }}</td><td class="whitespace-nowrap px-2 py-2 text-right font-bold tabular-nums sm:px-3">{{ formatMoney(countedBankTotal) }}</td></tr>
                                     <tr class="text-slate-600"><td class="px-2 py-2 text-left sm:px-3">Tiền mặt bán hàng thu</td><td class="px-1 py-2 text-right">—</td><td class="whitespace-nowrap px-2 py-2 text-right tabular-nums sm:px-3">{{ formatMoney(shift.cash_collected) }}</td></tr>
                                     <tr class="text-slate-600"><td class="px-2 py-2 text-left sm:px-3">Tiền chuyển khoản thu</td><td class="px-1 py-2 text-right">—</td><td class="whitespace-nowrap px-2 py-2 text-right tabular-nums sm:px-3">{{ formatMoney(bankTransferTotal) }}</td></tr>
-                                    <tr class="text-slate-600"><td class="px-2 py-2 text-left sm:px-3">Nợ khách phát sinh</td><td class="px-1 py-2 text-right">—</td><td class="whitespace-nowrap px-2 py-2 text-right tabular-nums sm:px-3">{{ formatMoney(shift.customer_debt_amount) }}</td></tr>
+                                    <tr class="text-slate-600"><td class="px-2 py-2 text-left sm:px-3">Khách còn nợ</td><td class="px-1 py-2 text-right">—</td><td class="whitespace-nowrap px-2 py-2 text-right tabular-nums sm:px-3">{{ formatMoney(shift.customer_debt_amount) }}</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -796,7 +796,7 @@ useBarcodeScanner(
                     <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                         <div class="rounded-xl bg-slate-50 px-3 py-2"><span class="text-xs text-slate-500">Tiền đầu ca</span><strong class="mt-0.5 block">{{ shiftResult.opening_denominations === null ? 'Không kiểm kê' : formatMoney(shiftResult.opening_amount) }}</strong></div>
                         <div class="rounded-xl bg-emerald-50 px-3 py-2"><span class="text-xs text-emerald-700">Tiền mặt bán hàng thu</span><strong class="mt-0.5 block text-emerald-800">{{ formatMoney(shiftResult.cash_collected) }}</strong></div>
-                        <div class="rounded-xl bg-amber-50 px-3 py-2"><span class="text-xs text-amber-700">Nợ khách trong ca</span><strong class="mt-0.5 block text-amber-800">{{ formatMoney(shiftResult.customer_debt_amount) }}</strong></div>
+                        <div class="rounded-xl bg-amber-50 px-3 py-2"><span class="text-xs text-amber-700">Khách còn nợ</span><strong class="mt-0.5 block text-amber-800">{{ formatMoney(shiftResult.customer_debt_amount) }}</strong></div>
                         <div class="rounded-xl bg-blue-50 px-3 py-2"><span class="text-xs text-blue-700">Tiền mặt cuối ca dự kiến</span><strong class="mt-0.5 block text-blue-800">{{ formatMoney(shiftResult.expected_cash) }}</strong></div>
                         <div class="rounded-xl bg-blue-50 px-3 py-2"><span class="text-xs text-blue-700">Tiền chuyển khoản trong ca</span><strong class="mt-0.5 block text-blue-800">{{ formatMoney(resultBankTransferTotal) }}</strong></div>
                         <div class="rounded-xl bg-cyan-50 px-3 py-2"><span class="text-xs text-cyan-700">Tài khoản cuối ca</span><strong class="mt-0.5 block text-cyan-800">{{ formatMoney(closingBankTotal) }}</strong></div>
@@ -851,7 +851,7 @@ useBarcodeScanner(
                             <p><span class="block text-xs text-slate-500">Tiền mặt cuối ca dự kiến</span><strong>{{ formatMoney(item.expected_cash) }}</strong></p>
                             <p><span class="block text-xs text-slate-500">Tiền thực tế kiểm đếm</span><strong>{{ item.closing_amount === null ? 'Không kiểm kê' : formatMoney(item.closing_amount) }}</strong></p>
                             <p><span class="block text-xs text-slate-500">Tiền mặt bán hàng thu</span><strong>{{ formatMoney(item.cash_collected) }}</strong></p>
-                            <p><span class="block text-xs text-slate-500">Nợ khách phát sinh</span><strong>{{ formatMoney(item.customer_debt_amount) }}</strong></p>
+                            <p><span class="block text-xs text-slate-500">Khách còn nợ</span><strong>{{ formatMoney(item.customer_debt_amount) }}</strong></p>
                             <p v-if="item.difference !== null"><span class="block text-xs text-slate-500">Chênh lệch</span><strong :class="item.difference < 0 ? 'text-rose-600' : 'text-emerald-700'">{{ formatMoney(item.difference) }}</strong></p>
                             <p><span class="block text-xs text-slate-500">Hóa đơn trong ca</span><strong>{{ item.sale_count }}</strong></p>
                         </div>
