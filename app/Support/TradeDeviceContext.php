@@ -248,7 +248,9 @@ final class TradeDeviceContext
             'type' => 'imei', 'id' => $i->id, 'product_id' => $i->product_id,
             'name' => trim(($i->product?->name ?? 'Thiết bị').($i->variant?->attributes ? ' · '.collect($i->variant->attributes)->filter(fn ($v) => is_scalar($v) && $v !== '')->implode(' · ') : '')),
             'code' => $i->imei ?: $i->serial, 'serial' => $i->serial,
-            'sell_price' => (float) $i->sell_price, 'cost_price' => (float) $i->cost_price, 'supplier_id' => $i->supplier_id,
+            // Máy chưa đặt giá riêng (0) thì lấy giá biến thể, rồi giá sản phẩm.
+            'sell_price' => (float) ($i->sell_price > 0 ? $i->sell_price : ($i->variant?->sell_price > 0 ? $i->variant->sell_price : $i->product?->sell_price)),
+            'cost_price' => (float) $i->cost_price, 'supplier_id' => $i->supplier_id,
         ];
         $productOption = fn (Product $p): array => [
             'type' => 'product', 'product_id' => $p->id, 'name' => $p->name, 'sku' => $p->sku, 'stock' => (int) $p->stock,
@@ -260,7 +262,7 @@ final class TradeDeviceContext
             ])->values(),
             'sell_price' => (float) $p->sell_price, 'cost_price' => (float) $p->cost_price,
         ];
-        $inStockImeis = fn ($query) => $query->with(['product:id,name,sku', 'variant:id,product_id,attributes'])
+        $inStockImeis = fn ($query) => $query->with(['product:id,name,sku,sell_price', 'variant:id,product_id,attributes,sell_price'])
             ->where('status', ProductImei::STATUS_IN_STOCK)->orderBy('imei');
 
         // 1) Quét IMEI / Serial: ra đúng máy đó.
@@ -277,12 +279,15 @@ final class TradeDeviceContext
         $isUsable = fn (Product $p): bool => $p->is_active && ($withImeiProducts || $stockOnly || ! ($p->manage_stock_by_serial || $p->product_type === 'imei'));
         $exactProducts = $exactIds->isEmpty() ? collect() : Product::query()->whereIn('id', $exactIds)->get()->filter($isUsable);
         if ($exactProducts->isNotEmpty()) {
-            return $exactProducts->flatMap(function (Product $p) use ($stockOnly, $imeiOption, $productOption, $inStockImeis) {
+            return $exactProducts->flatMap(function (Product $p) use ($term, $stockOnly, $imeiOption, $productOption, $inStockImeis) {
                 if ($stockOnly && ($p->manage_stock_by_serial || $p->product_type === 'imei')) {
                     return $inStockImeis(ProductImei::query())->where('product_id', $p->id)->limit(30)->get()->map($imeiOption);
                 }
 
-                return [$productOption($p)];
+                // Quét đúng mã vạch của biến thể: báo lại để giao diện chọn sẵn.
+                $variantId = ProductVariant::query()->where('product_id', $p->id)->where('barcode', $term)->value('id');
+
+                return [$productOption($p) + ['matched_variant_id' => $variantId]];
             })->values();
         }
 

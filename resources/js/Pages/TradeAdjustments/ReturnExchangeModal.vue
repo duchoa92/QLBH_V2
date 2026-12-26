@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { router } from '@inertiajs/vue3'
 import axios from 'axios'
 import { Loader2, Search, X } from 'lucide-vue-next'
@@ -37,21 +37,50 @@ const replacements = ref([])
 const picker = ref(null)
 const pay = reactive({ now: true, method: 'cash', amount: null })
 
+let searchTimer = null
+let searchSeq = 0
+onBeforeUnmount(() => clearTimeout(searchTimer))
+
 async function onScanned(code) {
     query.value = String(code || '').trim()
+    sale.value = null
     await search()
 }
 
-async function search() {
+// Gõ tới đâu tìm tới đó. Đang xem một đơn mà gõ từ khóa khác thì quay lại danh sách kết quả.
+function onTyping() {
+    clearTimeout(searchTimer)
+    searchSeq++
+    sale.value = null
+    searched.value = false
+    if (query.value.trim().length < 2) {
+        sales.value = []
+        searching.value = false
+        return
+    }
+    searchTimer = setTimeout(() => search({ typing: true }), 250)
+}
+
+// typing: không tự mở đơn khi đang gõ dở, trừ khi gõ / quét đúng mã đơn hoặc IMEI.
+async function search({ typing = false } = {}) {
+    clearTimeout(searchTimer)
     const q = query.value.trim()
-    if (q.length < 2) return toast.error('Nhập hoặc quét: mã đơn, SĐT / tên khách, IMEI, mã vạch, tên hàng.')
+    if (q.length < 2) return
+    const current = ++searchSeq
     searching.value = true
     try {
         const { data } = await axios.get(route('trade-adjustments.sales'), { params: { q } })
+        if (current !== searchSeq) return
         sales.value = data
         searched.value = true
-        if (data.length === 1) pickSale(data[0], q)
-    } catch { toast.error('Không tìm được đơn hàng') } finally { searching.value = false }
+        const key = q.toLowerCase()
+        const exact = data.length === 1 && (String(data[0].code).toLowerCase() === key || data[0].items.some(i => String(i.imei || '').toLowerCase() === key))
+        if (data.length === 1 && (!typing || exact)) pickSale(data[0], q)
+    } catch {
+        if (current === searchSeq) toast.error('Không tìm được đơn hàng')
+    } finally {
+        if (current === searchSeq) searching.value = false
+    }
 }
 
 function pickSale(s, scanned = '') {
@@ -99,11 +128,15 @@ function addReplacement(option) {
         replacements.value.push({ key: `i${option.id}`, product_id: option.product_id, product_imei_id: option.id, variant_id: null, name: option.name, code: option.code, quantity: 1, unit_price: option.sell_price, imei: true })
     } else {
         const variants = option.variants || []
-        replacements.value.push({ key: `p${option.product_id}-${Date.now()}`, product_id: option.product_id, product_imei_id: null, variant_id: variants.length ? '' : null, variants, name: option.name, code: option.sku, quantity: 1, unit_price: option.sell_price, stock: option.stock, imei: false })
+        replacements.value.push({ key: `p${option.product_id}-${Date.now()}`, product_id: option.product_id, product_imei_id: null, variant_id: variants.length ? '' : null, variants, name: option.name, code: option.sku, quantity: 1, unit_price: option.sell_price, list_price: option.sell_price, stock: option.stock, imei: false })
+        // Chỉ có một biến thể, hoặc vừa quét đúng mã biến thể: chọn sẵn.
+        const added = replacements.value[replacements.value.length - 1]
+        const only = variants.length === 1 ? variants[0] : variants.find(v => v.id === option.matched_variant_id)
+        if (only) { added.variant_id = only.id; pickVariant(added) }
     }
     picker.value = null
 }
-const pickVariant = (r) => { const v = r.variants.find(x => x.id === Number(r.variant_id)); if (v) { r.unit_price = v.sell_price; r.stock = v.stock } }
+const pickVariant = (r) => { const v = r.variants.find(x => x.id === Number(r.variant_id)); if (v) { r.unit_price = v.sell_price > 0 ? v.sell_price : r.list_price; r.stock = v.stock } }
 
 function submit() {
     if (!chosen.value.length) return toast.error('Chọn ít nhất một dòng hàng cần trả.')
@@ -142,15 +175,15 @@ function submit() {
                 <!-- 1. Tìm đơn -->
                 <div>
                     <div class="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">1. Tìm đơn đã bán</div>
-                    <form class="flex gap-2" @submit.prevent="search">
+                    <form class="flex gap-2" @submit.prevent="search()">
                         <div class="relative flex-1">
                             <Search class="absolute left-3 top-3 h-4 w-4 text-slate-400" />
-                            <input ref="searchInput" v-model="query" autofocus autocomplete="off" inputmode="search" enterkeyhint="search" class="w-full rounded-lg border-slate-300 py-2.5 pl-9 text-sm" placeholder="Quét hoặc nhập IMEI / mã vạch / mã đơn / SĐT / tên khách / tên hàng…">
+                            <input ref="searchInput" v-model="query" autofocus autocomplete="off" inputmode="search" enterkeyhint="search" class="w-full rounded-lg border-slate-300 py-2.5 pl-9 pr-9 text-sm" @input="onTyping" placeholder="Quét hoặc nhập IMEI / mã vạch / mã đơn / SĐT / tên khách / tên hàng…">
+                            <Loader2 v-if="searching" class="absolute right-3 top-3 h-4 w-4 animate-spin text-slate-400" />
                         </div>
                         <BarcodeCameraButton @scanned="onScanned" />
-                        <button class="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white"><Loader2 v-if="searching" class="h-4 w-4 animate-spin" />Tìm</button>
                     </form>
-                    <p v-if="!sale" class="mt-1 text-xs text-slate-400">Mẹo: dùng súng quét mã vạch / IMEI rồi Enter, hoặc bấm biểu tượng camera để quét bằng điện thoại.</p>
+                    <p v-if="!sale" class="mt-1 text-xs text-slate-400">Gõ từ 2 ký tự là có kết quả. Cũng có thể dùng súng quét hoặc bấm biểu tượng camera.</p>
                     <div v-if="searched && !sales.length" class="mt-2 text-sm text-slate-500">Không tìm thấy đơn phù hợp.</div>
                     <div v-if="!sale && sales.length" class="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
                         <button v-for="s in sales" :key="s.id" class="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-indigo-50" @click="pickSale(s)">

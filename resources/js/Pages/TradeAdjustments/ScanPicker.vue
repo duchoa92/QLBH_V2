@@ -54,13 +54,12 @@ async function run(fromEnter) {
 }
 
 async function choose(option) {
-    if (option.type === 'product' && option.has_variants && props.scope === 'stock') return
     // Sản phẩm quản lý theo IMEI (giao đổi): phải chọn đúng máy.
     if (option.type === 'product' && option.manage_stock_by_serial && props.scope === 'stock') {
         loading.value = true
         try {
             const { data } = await axios.get(route('trade-adjustments.product-imeis', option.product_id))
-            results.value = data.map(i => ({ type: 'imei', id: i.id, product_id: option.product_id, name: option.name, code: i.imei || i.serial, serial: i.serial, sell_price: Number(i.sell_price || 0), cost_price: 0 }))
+            results.value = data.map(i => ({ type: 'imei', id: i.id, product_id: option.product_id, name: option.name, code: i.imei || i.serial, serial: i.serial, sell_price: Number(i.sell_price || option.sell_price || 0), cost_price: 0 }))
         } finally { loading.value = false }
         return
     }
@@ -97,12 +96,12 @@ defineExpose({ focus: () => input.value?.focus() })
         </label>
         <ul v-if="results.length" class="absolute z-20 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
             <li v-for="(r, i) in results" :key="`${r.type}-${r.id || r.product_id}-${i}`">
-                <button type="button" :disabled="r.type === 'product' && r.has_variants && scope === 'stock'" class="flex w-full items-start justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50" @click="choose(r)">
+                <button type="button" class="flex w-full items-start justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-indigo-50" @click="choose(r)">
                     <span class="min-w-0">
                         <span class="block truncate font-medium text-slate-900"><HighlightText :text="r.name" :keyword="query" /></span>
                         <span class="block truncate text-xs text-slate-500">
                             <template v-if="r.type === 'imei'"><span class="font-mono"><HighlightText :text="r.code" :keyword="query" /></span> · còn trong kho</template>
-                            <template v-else><HighlightText :text="r.sku" :keyword="query" /> · {{ r.manage_stock_by_serial ? 'theo IMEI — bấm để chọn máy' : `tồn ${r.stock}` }}<template v-if="r.has_variants && scope === 'stock'"> · có biến thể, xử lý qua đơn bán hàng</template></template>
+                            <template v-else><HighlightText :text="r.sku" :keyword="query" /> · {{ r.manage_stock_by_serial ? 'theo IMEI — bấm để chọn máy' : `tồn ${r.stock}` }}<template v-if="r.has_variants && scope === 'stock'"> · có biến thể — chọn ở bước sau</template></template>
                         </span>
                     </span>
                     <span v-if="r.sell_price" class="shrink-0 text-xs font-semibold text-slate-600">{{ formatMoney(r.sell_price) }}</span>

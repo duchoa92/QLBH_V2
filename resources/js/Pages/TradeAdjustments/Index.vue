@@ -79,6 +79,8 @@ const partyPhone = (doc) => (doc.party_type === 'customer' ? props.customers.fin
 
 /* ------------------------------------------------------------------ Xử lý hồ sơ */
 const dialog = reactive({ open: false, doc: null, action: '', note: '', supplier_id: '', busy: false, replacement: null, replacement_quantity: 1, to_supplier: false, new_imei: '', new_serial: '', new_cost_price: '', replacement_variant_id: '', replacement_unit_price: '', amount: ''})
+// Đổi sang sản phẩm khác thì bỏ biến thể đã chọn trước đó.
+watch(() => dialog.replacement, () => { dialog.replacement_variant_id = '' })
 const actionMeta = {
     reject: { title: 'Từ chối bảo hành', hint: 'Nêu rõ lý do (hết hạn, lỗi do người dùng, hư hỏng nước...). Máy được trả lại cho khách.', needNote: true, button: 'Từ chối bảo hành', tone: 'rose' },
     send_supplier: { title: 'Gửi nhà cung cấp bảo hành', hint: 'Hệ thống tạo phiếu gửi nhà cung cấp, máy chuyển sang "Đang ở nhà cung cấp" và theo dõi đến khi nhận về.', needSupplier: true, button: 'Tạo phiếu gửi NCC', tone: 'indigo' },
