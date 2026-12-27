@@ -1,14 +1,15 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Link, router, usePage } from '@inertiajs/vue3'
 import axios from 'axios'
 import {
-    AlertTriangle, ArrowLeft, ArrowDownLeft, ArrowUpRight, Boxes, Check, CircleDollarSign, ClipboardList, ExternalLink, Handshake,
+    AlertTriangle, ArrowLeft, ArrowDownLeft, ArrowUpRight, Boxes, Check, ChevronDown, CircleDollarSign, ClipboardList, ExternalLink, Handshake,
     Loader2, PackageCheck, Plus, ReceiptText, Search, ShieldAlert, ShieldCheck, ShieldX, Smartphone, Truck, Undo2, UserRound, Wrench, X,
 } from 'lucide-vue-next'
 import AdminLayout from '@/Layouts/AdminLayout.vue'
 import { formatMoney } from '@/utils/format'
 import ScanPicker from './ScanPicker.vue'
+import BarcodeCameraButton from '@/Components/BarcodeCameraButton.vue'
 import ReturnExchangeModal from './ReturnExchangeModal.vue'
 import { toast } from 'vue-sonner'
 import HighlightText from '@/Components/UI/HighlightText.vue'
@@ -44,7 +45,6 @@ const kindsFor = (tabId) => tabs.find(t => t.id === tabId)?.kinds || []
 const activeTab = ref(props.filters?.tab || 'customer')
 const stage = ref(props.filters?.stage || 'open')
 const search = ref(props.filters?.search || '')
-const quick = ref('')
 
 const fmtDate = (v) => (v ? new Date(v).toLocaleDateString('vi-VN') : '—')
 const fmtDateTime = (v) => (v ? new Date(v).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : '—')
@@ -76,6 +76,42 @@ const deviceOf = (doc) => doc.items?.find(i => i.serial_number) || null
 const defaultSupplierOf = (doc) => doc.items?.find(i => i.default_supplier_id)?.default_supplier_id || deviceOf(doc)?.imei?.supplier_id || ''
 const partyName = (doc) => doc.party_name || (doc.party_type === 'customer' ? props.customers.find(c => c.id === doc.party_id)?.full_name : props.suppliers.find(s => s.id === doc.party_id)?.name) || '—'
 const partyPhone = (doc) => (doc.party_type === 'customer' ? props.customers.find(c => c.id === doc.party_id)?.phone : props.suppliers.find(s => s.id === doc.party_id)?.phone) || ''
+
+/* ------------------------------------------------------------------ Điều hướng thao tác */
+const startActions = computed(() => ({
+    customer: [
+        { id: 'warranty', title: 'Nhận bảo hành', desc: 'Khách mang máy lỗi đến', steps: 'Tìm máy → Nhận máy → Xử lý → Trả khách', icon: ShieldCheck, scan: true, run: () => openWizard('customer') },
+        { id: 'return', title: 'Trả / đổi hàng', desc: 'Khách trả lại hoặc đổi món đã mua', steps: 'Tìm đơn → Chọn hàng → Hoàn tiền hoặc đổi', icon: Undo2, run: () => { showReturn.value = true } },
+    ],
+    supplier: [{ id: 'supplier', title: 'Gửi bảo hành / trả hàng NCC', desc: 'Máy hoặc hàng lỗi gửi về nhà cung cấp', steps: 'Tìm máy → Gửi đi → Nhận về hoặc hoàn tiền', icon: Truck, scan: true, run: () => openWizard('supplier') }],
+    interstore: [{ id: 'interstore', title: 'Tạo phiếu mượn / cho mượn', desc: 'Giao nhận hàng với cửa hàng khác', steps: 'Chọn hàng → Theo dõi → Quyết toán', icon: Handshake, run: () => openWizard('interstore') }],
+}[activeTab.value] || []))
+
+const expanded = ref({})
+const hasDetails = (doc) => !!(doc.resolution_note || doc.note || Number(doc.returned_amount) > 0 || doc.settlements?.length)
+const isOpenDoc = (doc) => ['received', 'processing'].includes(doc.stage)
+const nextStepText = (doc) => {
+    if (doc.stage === 'completed') return 'Hồ sơ đã hoàn tất'
+    if (doc.stage === 'rejected') return 'Đã từ chối bảo hành'
+    if (doc.kind === 'customer_warranty') {
+        if (!doc.resolution) return 'Kiểm tra máy và chọn cách xử lý'
+        if (doc.resolution === 'repair') return doc.repair ? 'Sửa xong thì trả máy cho khách' : 'Tạo phiếu sửa chữa'
+        if (doc.resolution === 'send_supplier') return 'Chờ nhà cung cấp, rồi trả máy cho khách'
+        if (doc.resolution === 'refund') return 'Hoàn tiền cho khách'
+        return 'Hoàn tất hồ sơ'
+    }
+    if (doc.kind === 'supplier_warranty') return doc.resolution === 'supplier_refund' ? 'Nhận tiền nhà cung cấp hoàn' : 'Ghi nhận kết quả từ nhà cung cấp'
+    return 'Quyết toán phần còn lại'
+}
+const warrantyOptions = [
+    { action: 'repair', title: 'Sửa bảo hành', desc: 'Mở phiếu sửa chữa', icon: Wrench },
+    { action: 'exchange_now', title: 'Đổi ngay', desc: 'Giao máy khác trong kho', icon: ArrowDownLeft },
+    { action: 'send_supplier', title: 'Gửi NCC', desc: 'Chờ nhà cung cấp xử lý', icon: Truck },
+    { action: 'refund', title: 'Hoàn tiền', desc: 'Nhận lại máy, trả tiền', icon: Undo2 },
+    { action: 'reject', title: 'Từ chối', desc: 'Không đủ điều kiện', icon: ShieldX },
+    { action: 'complete', title: 'Máy không lỗi', desc: 'Trả lại cho khách', icon: PackageCheck },
+]
+const runOption = (doc, action) => (action === 'repair' ? startRepair(doc) : openDialog(doc, action))
 
 /* ------------------------------------------------------------------ Xử lý hồ sơ */
 const dialog = reactive({ open: false, doc: null, action: '', note: '', supplier_id: '', busy: false, replacement: null, replacement_quantity: 1, to_supplier: false, new_imei: '', new_serial: '', new_cost_price: '', replacement_variant_id: '', replacement_unit_price: '', amount: ''})
@@ -134,10 +170,19 @@ function startRepair(doc) {
 /* Quyết toán tiền / hàng */
 const settlement = ref({})
 const imeiOptions = ref({})
-function settlementFor(id) { if (!settlement.value[id]) settlement.value[id] = { method: 'cash', amount: '' }; return settlement.value[id] }
+// Điền sẵn đúng số còn lại, chỉ cần sửa khi trả một phần.
+function settlementFor(doc) { if (!settlement.value[doc.id]) settlement.value[doc.id] = { method: 'cash', amount: balanceOf(doc) || '' }; return settlement.value[doc.id] }
+const isIncoming = (doc) => ['supplier_return', 'supplier_warranty', 'lend'].includes(doc.kind)
+function pickSettleProduct(doc, option) {
+    settlementFor(doc).product_id = option?.product_id || ''
+    settlementFor(doc).picked = option || null
+    settlementFor(doc).quantity = 1
+    if (option) onSettleProduct(doc)
+    else imeiOptions.value[doc.id] = []
+}
 const productById = (id) => props.products.find(p => p.id == id)
 async function onSettleProduct(doc) {
-    const s = settlementFor(doc.id)
+    const s = settlementFor(doc)
     const product = productById(s.product_id)
     s.product_imei_id = ''
     if (product?.manage_stock_by_serial) {
@@ -147,9 +192,11 @@ async function onSettleProduct(doc) {
     } else imeiOptions.value[doc.id] = []
 }
 function settle(doc) {
-    router.post(route('trade-adjustments.settle', doc.id), settlement.value[doc.id], {
+    const { picked, ...payload } = settlement.value[doc.id]
+    if (payload.method === 'product' && !payload.product_id) return toast.error('Chọn sản phẩm giao / nhận.')
+    router.post(route('trade-adjustments.settle', doc.id), payload, {
         preserveScroll: true,
-        onSuccess: () => { toast.success('Đã ghi nhận quyết toán'); settlement.value[doc.id] = { method: 'cash', amount: '' } },
+        onSuccess: () => { toast.success('Đã ghi nhận quyết toán'); delete settlement.value[doc.id] },
         onError: (e) => toast.error(Object.values(e)[0] || 'Không thể quyết toán'),
     })
 }
@@ -171,6 +218,7 @@ function openWizard(tab = activeTab.value, query = '') {
 watch(() => wizard.query, () => { clearTimeout(deviceTimer); deviceTimer = setTimeout(searchDevices, 200) })
 const cleanScan = (v) => String(v || '').replace(/[\u0000-\u001F\u007F]+/g, '').trim()
 function searchNow() { clearTimeout(deviceTimer); searchDevices() }
+async function onWizardScanned(code) { wizard.query = cleanScan(code); await nextTick(); searchNow() }
 async function searchDevices() {
     const q = cleanScan(wizard.query)
     if (q.length < 2) { wizard.results = []; wizard.searched = false; return }
@@ -290,176 +338,172 @@ const stepIndex = (doc) => {
 <template>
 <div class="min-h-full bg-slate-50 text-slate-800">
     <!-- Header + tabs -->
-    <div class="sticky top-0 z-20 border-b border-slate-200 bg-white shadow-sm">
-        <div class="mx-auto max-w-7xl px-4 sm:px-6">
-            <div class="flex h-16 items-center justify-between gap-3">
-                <div class="flex min-w-0 items-center gap-3">
-                    <div class="rounded-xl bg-indigo-600 p-2.5 text-white shadow-sm"><Boxes class="h-5 w-5" /></div>
-                    <div class="min-w-0">
-                        <h1 class="truncate text-base font-bold text-slate-900 sm:text-lg">Bảo hành &amp; đổi trả</h1>
-                        <p class="hidden text-xs text-slate-500 sm:block">Mỗi hồ sơ gắn với thiết bị (IMEI), hóa đơn và phiếu sửa chữa</p>
-                    </div>
-                </div>
-                <button v-if="canCreate" @click="openWizard(activeTab)" class="inline-flex shrink-0 items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-indigo-700"><Plus class="h-4 w-4" /><span>{{ activeTab === 'interstore' ? 'Tạo phiếu' : 'Tiếp nhận thiết bị' }}</span></button>
+    <div class="sticky top-0 z-20 border-b border-slate-200 bg-white">
+        <div class="mx-auto max-w-6xl px-4 sm:px-6">
+            <div class="flex items-center gap-3 py-3">
+                <div class="rounded-xl bg-indigo-600 p-2 text-white"><Boxes class="h-5 w-5" /></div>
+                <h1 class="truncate text-base font-bold text-slate-900 sm:text-lg">Bảo hành &amp; đổi trả</h1>
             </div>
-            <nav class="-mb-px flex gap-1 overflow-x-auto" aria-label="Phân hệ">
-                <button v-for="tab in tabs" :key="tab.id" @click="switchTab(tab.id)" class="inline-flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-sm font-medium transition sm:px-4" :class="activeTab === tab.id ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'">
-                    <component :is="tab.icon" class="h-4 w-4" />{{ tab.title }}<span class="hidden text-xs font-normal text-slate-400 sm:inline">· {{ tab.sub }}</span>
-                    <span v-if="tabCounts?.[tab.id]" class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700" title="Hồ sơ đang xử lý">{{ tabCounts[tab.id] }}</span>
+            <nav class="-mb-px grid grid-cols-3 sm:flex sm:gap-1" aria-label="Phân hệ">
+                <button v-for="tab in tabs" :key="tab.id" type="button" @click="switchTab(tab.id)" class="inline-flex items-center justify-center gap-1.5 border-b-2 px-2 py-2.5 text-sm font-semibold transition sm:px-4" :class="activeTab === tab.id ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'">
+                    <component :is="tab.icon" class="hidden h-4 w-4 sm:block" />{{ tab.title }}
+                    <span v-if="tabCounts?.[tab.id]" class="rounded-full bg-amber-100 px-1.5 text-xs font-bold text-amber-700" title="Hồ sơ đang xử lý">{{ tabCounts[tab.id] }}</span>
                 </button>
             </nav>
         </div>
     </div>
 
-    <main class="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-6">
-        <!-- Tìm nhanh thiết bị để mở hồ sơ -->
-        <section v-if="canCreate && activeTab !== 'interstore'" class="rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50 to-white p-4">
-            <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <div class="flex-1">
-                    <div class="text-sm font-bold text-slate-900">{{ activeTab === 'customer' ? 'Khách mang máy đến bảo hành? (Trả / đổi hàng: dùng nút bên cạnh)' : 'Gửi máy về nhà cung cấp?' }}</div>
-                    <div class="text-xs text-slate-500">Nhập hoặc quét IMEI / Serial, mã hóa đơn, tên hoặc SĐT khách — hệ thống tự lấy hóa đơn, giá bán và hạn bảo hành.</div>
-                </div>
-                <button v-if="activeTab === 'customer'" type="button" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50" @click="showReturn = true"><Undo2 class="h-4 w-4" />Trả / đổi hàng theo đơn</button>
-                <form class="relative sm:w-96" @submit.prevent="openWizard(activeTab, quick)">
-                    <Search class="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                    <input v-model="quick" class="w-full rounded-lg border-slate-300 py-2 pl-9 pr-24 text-sm focus:border-indigo-500 focus:ring-indigo-500" placeholder="IMEI / Serial / mã HĐ / khách…">
-                    <button class="absolute right-1 top-1 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">Tìm máy</button>
-                </form>
+    <main class="mx-auto max-w-6xl space-y-4 px-4 py-4 sm:px-6">
+        <!-- Bắt đầu việc mới -->
+        <section v-if="canCreate" class="grid gap-3" :class="startActions.length > 1 ? 'sm:grid-cols-2' : ''" aria-label="Tạo hồ sơ mới">
+            <div v-for="a in startActions" :key="a.id" class="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm transition hover:border-indigo-400">
+                <button type="button" class="flex min-w-0 flex-1 items-center gap-3 text-left" @click="a.run()">
+                    <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"><component :is="a.icon" class="h-5 w-5" /></span>
+                    <span class="min-w-0">
+                        <span class="block text-sm font-bold text-slate-900">{{ a.title }}</span>
+                        <span class="block text-xs text-slate-500">{{ a.desc }}</span>
+                        <span class="mt-0.5 block text-[11px] font-medium text-indigo-600">{{ a.steps }}</span>
+                    </span>
+                </button>
+                <BarcodeCameraButton v-if="a.scan" @scanned="(code) => openWizard(activeTab, code)" />
             </div>
         </section>
 
-        <!-- Bộ lọc -->
-        <section class="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm lg:flex-row lg:items-center lg:justify-between">
-            <div class="flex flex-wrap gap-1.5">
-                <button v-for="s in stageFilters" :key="s.id" @click="setStage(s.id)" class="rounded-full px-3 py-1.5 text-xs font-semibold transition" :class="stage === s.id ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'">{{ s.label }}</button>
+        <!-- Danh sách: lọc + tìm -->
+        <section class="space-y-2">
+            <div class="flex items-center gap-1">
+                <label class="relative block min-w-0 flex-1"><Search class="absolute left-3 top-2.5 h-4 w-4 text-slate-400" /><input v-model="search" type="search" autocomplete="off" class="w-full rounded-lg border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:ring-indigo-500" placeholder="Tìm hồ sơ: mã phiếu, IMEI, khách, sản phẩm, mã hóa đơn…"></label>
+                <BarcodeCameraButton @scanned="(code) => (search = code)" />
             </div>
-            <label class="relative block lg:w-80"><Search class="absolute left-3 top-2.5 h-4 w-4 text-slate-400" /><input v-model="search" class="w-full rounded-lg border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:ring-indigo-500" placeholder="Mã phiếu, IMEI, khách, sản phẩm, mã HĐ…"></label>
+            <div class="flex gap-1.5 overflow-x-auto pb-1">
+                <button v-for="s in stageFilters" :key="s.id" type="button" @click="setStage(s.id)" class="whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold transition" :class="stage === s.id ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'">{{ s.label }}</button>
+            </div>
+            <p class="px-1 text-xs text-slate-500">{{ summary.count }} hồ sơ<template v-if="summary.balance > 0"> · còn phải thu / chi <b class="text-rose-700">{{ formatMoney(summary.balance) }}</b> (trang này)</template></p>
         </section>
 
-        <div class="flex items-center justify-between px-1 text-xs text-slate-500">
-            <span>{{ summary.count }} hồ sơ · còn phải đối soát <b class="text-rose-700">{{ formatMoney(summary.balance) }}</b> (trang này)</span>
-            <span v-if="activeTab === 'interstore'" class="hidden items-center gap-1 sm:flex"><ArrowDownLeft class="h-4 w-4 text-amber-600" /> Mượn vào <ArrowUpRight class="ml-2 h-4 w-4 text-sky-600" /> Cho mượn</span>
-        </div>
-
-        <!-- Danh sách hồ sơ -->
         <div class="space-y-3">
             <article v-for="doc in rows" :key="doc.id" class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <span class="font-mono text-sm font-bold text-indigo-700"><HighlightText :text="doc.code" :keyword="search" /></span>
-                        <span class="rounded-md bg-white px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200">{{ labels[doc.kind] }}</span>
-                        <span class="rounded-full px-2.5 py-0.5 text-xs font-bold ring-1 ring-inset" :class="stageMeta[doc.stage]?.class">{{ stageMeta[doc.stage]?.label || doc.stage }}</span>
-                        <span v-if="doc.resolution" class="text-xs text-slate-500">→ {{ resolutionLabel[doc.resolution] }}</span>
-                    </div>
-                    <div class="text-xs text-slate-400">{{ fmtDateTime(doc.created_at) }}<span v-if="doc.user"> · {{ doc.user.name }}</span><span v-if="doc.due_date"> · hạn {{ fmtDate(doc.due_date) }}</span></div>
+                <div class="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2.5">
+                    <span class="rounded-full px-2.5 py-0.5 text-xs font-bold ring-1 ring-inset" :class="stageMeta[doc.stage]?.class">{{ stageMeta[doc.stage]?.label || doc.stage }}</span>
+                    <span class="text-sm font-bold text-slate-900">{{ labels[doc.kind] }}</span>
+                    <span class="font-mono text-xs font-semibold text-indigo-700"><HighlightText :text="doc.code" :keyword="search" /></span>
+                    <span class="ml-auto text-xs text-slate-400">{{ fmtDateTime(doc.created_at) }}<span v-if="doc.user"> · {{ doc.user.name }}</span><span v-if="doc.due_date" class="font-semibold text-amber-700"> · hạn {{ fmtDate(doc.due_date) }}</span></span>
                 </div>
 
-                <div class="grid gap-4 p-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
-                    <!-- Thiết bị + liên kết -->
-                    <div class="min-w-0 space-y-2">
+                <div class="grid lg:grid-cols-[minmax(0,1fr)_380px]">
+                    <!-- Thông tin -->
+                    <div class="min-w-0 space-y-3 p-4">
                         <div v-for="item in doc.items" :key="item.id" class="flex items-start gap-3">
-                            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"><Smartphone class="h-5 w-5" /></div>
+                            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><Smartphone class="h-5 w-5" /></div>
                             <div class="min-w-0">
-                                <div class="truncate text-sm font-semibold text-slate-900"><HighlightText :text="item.product?.name || ''" :keyword="search" /><span v-if="item.quantity > 1" class="font-normal text-slate-400"> × {{ item.quantity }}</span></div>
-                                <Link v-if="item.serial_number" :href="route('product-imeis.lookup', { q: item.serial_number })" class="mt-0.5 inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700" title="Mở lịch sử thiết bị trong Tra cứu"><HighlightText :text="item.serial_number" :keyword="search" /><ExternalLink class="h-3 w-3" /></Link>
+                                <div class="text-sm font-semibold text-slate-900"><HighlightText :text="item.product?.name || ''" :keyword="search" /><span v-if="item.quantity > 1" class="font-normal text-slate-400"> × {{ item.quantity }}</span></div>
+                                <Link v-if="item.serial_number" :href="route('product-imeis.lookup', { q: item.serial_number })" class="inline-flex items-center gap-1 font-mono text-xs text-slate-600 hover:text-indigo-700" title="Mở lịch sử thiết bị trong Tra cứu"><HighlightText :text="item.serial_number" :keyword="search" /><ExternalLink class="h-3 w-3" /></Link>
                                 <span v-if="item.imei?.status" class="ml-1.5 text-[11px] text-slate-400">{{ deviceStatusLabel[item.imei.status] || item.imei.status }}</span>
-                                <div v-if="item.replacement_serial || item.replacement_product_id" class="mt-1 inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700"><ArrowDownLeft class="h-3 w-3" />{{ doc.kind === 'supplier_warranty' ? 'NCC đổi' : 'Đã đổi sang' }}: <span v-if="item.replacement_serial" class="font-mono">{{ item.replacement_serial }}</span><span v-else>{{ productById(item.replacement_product_id)?.name }} × {{ item.replacement_quantity }}</span></div>
+                                <div v-if="item.replacement_serial || item.replacement_product_id" class="mt-1 text-xs font-medium text-emerald-700">{{ doc.kind === 'supplier_warranty' ? 'NCC đổi' : 'Đã đổi sang' }}: <span v-if="item.replacement_serial" class="font-mono">{{ item.replacement_serial }}</span><span v-else>{{ productById(item.replacement_product_id)?.name }} × {{ item.replacement_quantity }}</span></div>
                             </div>
                         </div>
-                        <div class="flex flex-wrap gap-1.5 pl-12 text-xs">
-                            <Link v-if="doc.sale" :href="route('sales.index', { open_sale: doc.sale.id })" class="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-1 font-medium text-blue-700 hover:bg-blue-100"><ReceiptText class="h-3.5 w-3.5" />HĐ {{ doc.sale.code }}</Link>
-                            <Link v-if="doc.repair" :href="route('repairs.index', { open_repair: doc.repair.id })" class="inline-flex items-center gap-1 rounded-md bg-violet-50 px-2 py-1 font-medium text-violet-700 hover:bg-violet-100"><Wrench class="h-3.5 w-3.5" />Phiếu sửa {{ doc.repair.code }}</Link>
-                            <span v-if="doc.linked_adjustment" class="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 font-medium text-slate-600">Liên quan {{ doc.linked_adjustment.code }}</span>
+
+                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                            <span class="inline-flex items-center gap-1.5 font-medium text-slate-800"><UserRound class="h-4 w-4 text-slate-400" /><HighlightText :text="partyName(doc)" :keyword="search" /></span>
+                            <a v-if="partyPhone(doc)" :href="`tel:${partyPhone(doc)}`" class="text-xs text-indigo-600">{{ partyPhone(doc) }}</a>
+                            <span v-if="doc.warranty_state" class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset" :class="warrantyClass[doc.warranty_state]">
+                                <component :is="doc.warranty_state === 'active' ? ShieldCheck : doc.warranty_state === 'expired' || doc.warranty_state === 'voided' ? ShieldX : ShieldAlert" class="h-3.5 w-3.5" />
+                                {{ doc.warranty_state === 'active' ? 'Còn BH lúc nhận' : doc.warranty_state === 'expired' ? 'Hết BH lúc nhận' : doc.warranty_state === 'voided' ? 'BH đã hủy' : 'Không có BH' }}<span v-if="doc.warranty_expires_at"> · {{ fmtDate(doc.warranty_expires_at) }}</span>
+                            </span>
                         </div>
-                        <p v-if="doc.reason" class="pl-12 text-xs text-slate-600"><b class="text-slate-500">Lý do / tình trạng:</b> {{ doc.reason }}</p>
-                        <p v-if="doc.resolution_note" class="pl-12 text-xs text-slate-600"><b class="text-slate-500">Kết luận:</b> {{ doc.resolution_note }}</p>
-                        <p v-if="doc.note" class="pl-12 text-xs italic text-slate-400">{{ doc.note }}</p>
+
+                        <p v-if="doc.reason" class="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700"><b class="text-slate-500">Lý do / tình trạng:</b> {{ doc.reason }}</p>
+
+                        <div class="flex flex-wrap items-center gap-2 text-xs">
+                            <Link v-if="doc.sale" :href="route('sales.index', { open_sale: doc.sale.id })" class="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 font-medium text-slate-700 hover:border-indigo-400"><ReceiptText class="h-3.5 w-3.5" />HĐ {{ doc.sale.code }}</Link>
+                            <Link v-if="doc.repair" :href="route('repairs.index', { open_repair: doc.repair.id })" class="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 font-medium text-slate-700 hover:border-indigo-400"><Wrench class="h-3.5 w-3.5" />Phiếu sửa {{ doc.repair.code }}</Link>
+                            <span v-if="doc.linked_adjustment" class="rounded-md bg-slate-100 px-2 py-1 font-medium text-slate-600">Liên quan {{ doc.linked_adjustment.code }}</span>
+                            <button v-if="hasDetails(doc)" type="button" class="ml-auto inline-flex items-center gap-1 font-semibold text-indigo-600" :aria-expanded="!!expanded[doc.id]" @click="expanded[doc.id] = !expanded[doc.id]">{{ expanded[doc.id] ? 'Thu gọn' : 'Xem chi tiết' }}<ChevronDown class="h-3.5 w-3.5 transition" :class="expanded[doc.id] ? 'rotate-180' : ''" /></button>
+                        </div>
+
+                        <div v-if="expanded[doc.id]" class="space-y-1 rounded-lg border border-slate-100 p-3 text-xs text-slate-600">
+                            <p v-if="doc.resolution"><b>Hướng xử lý:</b> {{ resolutionLabel[doc.resolution] }}</p>
+                            <p v-if="doc.resolution_note" class="whitespace-pre-line"><b>Kết luận:</b> {{ doc.resolution_note }}</p>
+                            <p v-if="doc.note"><b>Ghi chú:</b> {{ doc.note }}</p>
+                            <template v-if="Number(doc.returned_amount) > 0">
+                                <div class="flex justify-between"><span>Giá trị hàng trả</span><b>{{ formatMoney(doc.returned_amount) }}</b></div>
+                                <div v-if="Number(doc.fee_amount) > 0" class="flex justify-between text-rose-700"><span>Phí trừ<template v-if="doc.fee_reason"> ({{ doc.fee_reason }})</template></span><b>- {{ formatMoney(doc.fee_amount) }}</b></div>
+                                <div v-if="Number(doc.gift_deduction) > 0" class="flex justify-between text-rose-700"><span>Quà hỏng / mất</span><b>- {{ formatMoney(doc.gift_deduction) }}</b></div>
+                                <div v-if="doc.gifts?.length">Quà: {{ doc.gifts.map(g => `${g.product?.name || 'Quà'} (${g.state === 'returned' ? 'đã trả' : 'hỏng/mất'})`).join(', ') }}</div>
+                                <div v-for="r in doc.replacements || []" :key="r.id" class="flex justify-between text-indigo-700"><span>Đổi: {{ r.product?.name }}<template v-if="r.serial"> · {{ r.serial }}</template> × {{ r.quantity }}</span><b>{{ formatMoney(r.unit_price * r.quantity) }}</b></div>
+                            </template>
+                            <div v-for="s in doc.settlements || []" :key="s.id" class="flex justify-between"><span>Đã quyết toán · {{ s.method === 'product' ? `${s.product?.name || 'Sản phẩm'} × ${s.quantity}` : ({ cash: 'Tiền mặt', bank: 'Chuyển khoản', debt: doc.direction === 'pay_party' ? 'Gạch nợ' : 'Ghi nợ' })[s.method] }}</span><b>{{ formatMoney(s.amount) }}</b></div>
+                        </div>
                     </div>
 
-                    <!-- Đối tượng + bảo hành + tiến trình -->
-                    <div class="min-w-0 space-y-2.5">
-                        <div><div class="text-sm font-medium text-slate-800"><HighlightText :text="partyName(doc)" :keyword="search" /></div><div class="text-xs text-slate-500">{{ doc.party_type === 'customer' ? 'Khách hàng' : doc.party_type === 'supplier' ? 'Nhà cung cấp' : 'Cửa hàng đối tác' }}<span v-if="partyPhone(doc)"> · {{ partyPhone(doc) }}</span></div></div>
-                        <span v-if="doc.warranty_state" class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset" :class="warrantyClass[doc.warranty_state]">
-                            <component :is="doc.warranty_state === 'active' ? ShieldCheck : doc.warranty_state === 'expired' || doc.warranty_state === 'voided' ? ShieldX : ShieldAlert" class="h-3.5 w-3.5" />
-                            {{ doc.warranty_state === 'active' ? 'Còn BH lúc tiếp nhận' : doc.warranty_state === 'expired' ? 'Hết BH lúc tiếp nhận' : doc.warranty_state === 'voided' ? 'BH đã hủy' : 'Không có BH' }}<span v-if="doc.warranty_expires_at"> · {{ fmtDate(doc.warranty_expires_at) }}</span>
-                        </span>
+                    <!-- Tiến trình + bước tiếp theo -->
+                    <div class="min-w-0 space-y-3 border-t border-slate-100 bg-slate-50/70 p-4 lg:border-l lg:border-t-0">
                         <ol class="flex items-center gap-1.5 text-[11px]">
                             <template v-for="(label, i) in flowSteps(doc)" :key="label">
-                                <li class="flex items-center gap-1" :class="i < stepIndex(doc) ? 'text-emerald-600' : i === stepIndex(doc) ? 'font-bold text-indigo-700' : 'text-slate-400'">
+                                <li class="flex items-center gap-1 whitespace-nowrap" :class="i < stepIndex(doc) ? 'text-emerald-600' : i === stepIndex(doc) ? 'font-bold text-indigo-700' : 'text-slate-400'">
                                     <span class="flex h-4 w-4 items-center justify-center rounded-full text-[9px]" :class="i < stepIndex(doc) ? 'bg-emerald-500 text-white' : i === stepIndex(doc) ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-500'"><Check v-if="i < stepIndex(doc)" class="h-3 w-3" /><template v-else>{{ i + 1 }}</template></span>{{ label }}
                                 </li>
-                                <li v-if="i < flowSteps(doc).length - 1" class="h-px w-4 bg-slate-200" aria-hidden="true"></li>
+                                <li v-if="i < flowSteps(doc).length - 1" class="h-px min-w-3 flex-1 bg-slate-200" aria-hidden="true"></li>
                             </template>
                         </ol>
-                    </div>
 
-                    <!-- Tiền + thao tác -->
-                    <div class="min-w-0 space-y-3">
-                        <div v-if="Number(doc.returned_amount) > 0" class="space-y-0.5 rounded-lg border border-slate-100 px-3 py-2 text-xs text-slate-600">
-                            <div class="flex justify-between"><span>Hàng trả</span><b>{{ formatMoney(doc.returned_amount) }}</b></div>
-                            <div v-if="Number(doc.fee_amount) > 0" class="flex justify-between text-rose-700"><span>Phí trừ<template v-if="doc.fee_reason"> ({{ doc.fee_reason }})</template></span><b>- {{ formatMoney(doc.fee_amount) }}</b></div>
-                            <div v-if="Number(doc.gift_deduction) > 0" class="flex justify-between text-rose-700"><span>Quà hỏng / mất</span><b>- {{ formatMoney(doc.gift_deduction) }}</b></div>
-                            <div v-if="doc.gifts?.length" class="text-slate-400">Quà: {{ doc.gifts.map(g => `${g.product?.name || 'Quà'} (${g.state === 'returned' ? 'đã trả' : 'hỏng/mất'})`).join(', ') }}</div>
-                            <div v-for="r in doc.replacements || []" :key="r.id" class="flex justify-between text-indigo-700"><span>Đổi: {{ r.product?.name }}<template v-if="r.serial"> · {{ r.serial }}</template> × {{ r.quantity }}</span><b>{{ formatMoney(r.unit_price * r.quantity) }}</b></div>
+                        <div>
+                            <div v-if="isOpenDoc(doc)" class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Bước tiếp theo</div>
+                            <div class="text-sm font-bold" :class="doc.stage === 'completed' ? 'text-emerald-700' : doc.stage === 'rejected' ? 'text-rose-700' : 'text-slate-900'">{{ nextStepText(doc) }}<span v-if="!isOpenDoc(doc) && doc.closed_at" class="font-normal text-slate-400"> · {{ fmtDate(doc.closed_at) }}</span></div>
                         </div>
-                        <div v-if="Number(doc.total_amount) > 0" class="flex items-baseline justify-between rounded-lg bg-slate-50 px-3 py-2 text-sm">
-                            <div><div class="text-[11px] text-slate-400">{{ doc.direction === 'receive_party' ? (doc.party_type === 'supplier' ? 'NCC phải trả cửa hàng' : 'Khách phải bù thêm') : (doc.party_type === 'customer' ? 'Cửa hàng hoàn lại khách' : 'Giá trị phiếu') }}</div><div class="font-semibold text-slate-800">{{ formatMoney(doc.total_amount) }}</div></div>
-                            <div class="text-right"><div class="text-[11px] text-slate-400">Còn lại</div><div class="font-bold" :class="balanceOf(doc) > 0 ? 'text-rose-700' : 'text-emerald-700'">{{ formatMoney(balanceOf(doc)) }}</div></div>
-                        </div>
-                        <div v-if="doc.settlements?.length" class="space-y-0.5 text-xs text-slate-500"><div v-for="s in doc.settlements" :key="s.id">{{ s.method === 'product' ? `${s.product?.name || 'Sản phẩm'} × ${s.quantity}` : ({ cash: 'Tiền mặt', bank: 'Chuyển khoản', debt: doc.direction === 'pay_party' ? 'Gạch nợ' : 'Ghi nợ' })[s.method] }} · {{ formatMoney(s.amount) }}</div></div>
 
-                        <template v-if="canCreate && ['received', 'processing'].includes(doc.stage)">
-                            <!-- Bảo hành khách: chọn hướng xử lý -->
-                            <div v-if="doc.kind === 'customer_warranty'" class="space-y-1.5">
-                                <template v-if="!doc.resolution">
-                                    <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Hướng xử lý</div>
-                                    <div class="grid grid-cols-2 gap-1.5">
-                                        <button @click="startRepair(doc)" class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-2 py-2 text-xs font-semibold text-white hover:bg-violet-700"><Wrench class="h-3.5 w-3.5" />Sửa bảo hành</button>
-                                        <button @click="openDialog(doc, 'send_supplier')" class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-2 py-2 text-xs font-semibold text-white hover:bg-indigo-700"><Truck class="h-3.5 w-3.5" />Gửi NCC</button>
-                                        <button @click="openDialog(doc, 'exchange_now')" class="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-2 py-2 text-xs font-semibold text-white hover:bg-emerald-700"><ArrowDownLeft class="h-3.5 w-3.5" />Đổi ngay cho khách (lấy máy trong kho)</button>
-                                        <button @click="openDialog(doc, 'refund')" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100"><Undo2 class="h-3.5 w-3.5" />Hoàn tiền</button>
-                                        <button @click="openDialog(doc, 'reject')" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-2 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"><ShieldX class="h-3.5 w-3.5" />Từ chối BH</button>
-                                    </div>
-                                    <button @click="openDialog(doc, 'complete')" class="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50">Máy không lỗi — trả lại khách</button>
-                                </template>
+                        <div v-if="Number(doc.total_amount) > 0" class="flex items-end justify-between rounded-lg border border-slate-200 bg-white px-3 py-2">
+                            <div><div class="text-[11px] text-slate-500">{{ doc.direction === 'receive_party' ? (doc.party_type === 'supplier' ? 'NCC phải trả cửa hàng' : 'Khách phải bù thêm') : (doc.party_type === 'customer' ? 'Cửa hàng hoàn lại khách' : 'Giá trị phiếu') }}</div><div class="text-sm font-semibold text-slate-700">{{ formatMoney(doc.total_amount) }}</div></div>
+                            <div class="text-right"><div class="text-[11px] text-slate-500">Còn lại</div><div class="text-lg font-bold" :class="balanceOf(doc) > 0 ? 'text-rose-700' : 'text-emerald-700'">{{ formatMoney(balanceOf(doc)) }}</div></div>
+                        </div>
+
+                        <template v-if="canCreate && isOpenDoc(doc)">
+                            <template v-if="doc.kind === 'customer_warranty'">
+                                <div v-if="!doc.resolution" class="grid grid-cols-2 gap-1.5">
+                                    <button v-for="o in warrantyOptions" :key="o.action" type="button" class="flex items-start gap-2 rounded-lg border bg-white px-2.5 py-2 text-left transition" :class="o.action === 'reject' ? 'border-rose-200 hover:border-rose-400' : 'border-slate-200 hover:border-indigo-500 hover:bg-indigo-50'" @click="runOption(doc, o.action)">
+                                        <component :is="o.icon" class="mt-0.5 h-4 w-4 shrink-0" :class="o.action === 'reject' ? 'text-rose-600' : 'text-indigo-600'" />
+                                        <span class="min-w-0"><span class="block text-xs font-bold text-slate-900">{{ o.title }}</span><span class="block text-[11px] leading-tight text-slate-500">{{ o.desc }}</span></span>
+                                    </button>
+                                </div>
                                 <template v-else>
-                                    <button v-if="doc.resolution === 'repair' && !doc.repair" @click="startRepair(doc)" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-2 py-2 text-xs font-semibold text-white hover:bg-violet-700"><Wrench class="h-3.5 w-3.5" />Tạo phiếu sửa bảo hành</button>
-                                    <p v-if="doc.resolution === 'repair' && doc.repair" class="rounded-lg bg-violet-50 px-2.5 py-1.5 text-xs text-violet-800">Đang sửa ở phiếu {{ doc.repair.code }} — xong sửa chữa, bấm hoàn tất để trả máy.</p>
-                                    <p v-if="doc.resolution === 'send_supplier'" class="rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs text-indigo-800">Máy đang ở nhà cung cấp — nhận về (hoặc nhập máy NCC đổi mới) ở phiếu gửi NCC, tab Nhà cung cấp.</p>
-                                    <p v-if="doc.resolution_note && doc.resolution === 'send_supplier'" class="whitespace-pre-line rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-800">{{ doc.resolution_note }}</p>
-                                    <button v-if="doc.resolution === 'send_supplier'" @click="openDialog(doc, 'exchange_now')" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-2 py-2 text-xs font-semibold text-white hover:bg-emerald-700"><ArrowDownLeft class="h-3.5 w-3.5" />Giao máy đổi cho khách</button>
-                                    <p v-if="doc.resolution === 'refund' && balanceOf(doc) > 0" class="rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">Đã nhận máy về kho — ghi nhận khoản hoàn bên dưới.</p>
-                                    <button v-if="doc.resolution !== 'refund'" @click="openDialog(doc, 'complete')" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-2 py-2 text-xs font-semibold text-white hover:bg-emerald-700"><PackageCheck class="h-3.5 w-3.5" />Hoàn tất &amp; trả máy khách</button>
-                                    <button v-if="doc.resolution !== 'refund'" @click="openDialog(doc, 'reject')" class="w-full rounded-lg border border-rose-200 px-2 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50">Từ chối bảo hành</button>
+                                    <button v-if="doc.resolution === 'repair' && !doc.repair" type="button" @click="startRepair(doc)" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"><Wrench class="h-4 w-4" />Tạo phiếu sửa bảo hành</button>
+                                    <p v-if="doc.resolution === 'send_supplier'" class="text-xs text-slate-600">Khi máy về, ghi nhận ở tab <b>Nhà cung cấp</b>.</p>
+                                    <button v-if="doc.resolution === 'send_supplier'" type="button" @click="openDialog(doc, 'exchange_now')" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-indigo-400"><ArrowDownLeft class="h-4 w-4" />Giao máy đổi cho khách</button>
+                                    <button v-if="doc.resolution !== 'refund' && !(doc.resolution === 'repair' && !doc.repair)" type="button" @click="openDialog(doc, 'complete')" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"><PackageCheck class="h-4 w-4" />Trả máy &amp; hoàn tất</button>
+                                    <button v-if="doc.resolution !== 'refund'" type="button" @click="openDialog(doc, 'reject')" class="w-full text-xs font-semibold text-rose-600 hover:text-rose-700">Từ chối bảo hành</button>
                                 </template>
-                            </div>
+                            </template>
                             <div v-else-if="doc.kind === 'supplier_warranty'" class="space-y-1.5">
-                                <button @click="openDialog(doc, 'supplier_exchange')" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-2 py-2 text-xs font-semibold text-white hover:bg-indigo-700"><ArrowDownLeft class="h-3.5 w-3.5" />NCC đổi máy mới (nhập IMEI mới vào kho)</button>
-                                <button v-if="!doc.resolution" @click="openDialog(doc, 'supplier_refund')" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100"><CircleDollarSign class="h-3.5 w-3.5" />NCC hoàn tiền / ghi giảm công nợ</button>
-                                <button v-if="doc.resolution !== 'supplier_refund'" @click="openDialog(doc, 'complete')" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-2 py-2 text-xs font-semibold text-white hover:bg-emerald-700"><PackageCheck class="h-3.5 w-3.5" />Đã nhận lại máy cũ (đã sửa) từ NCC</button>
+                                <button v-if="doc.resolution !== 'supplier_refund'" type="button" @click="openDialog(doc, 'complete')" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"><PackageCheck class="h-4 w-4" />Đã nhận lại máy (đã sửa)</button>
+                                <button type="button" @click="openDialog(doc, 'supplier_exchange')" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-indigo-400"><ArrowDownLeft class="h-4 w-4" />NCC đổi máy mới</button>
+                                <button v-if="!doc.resolution" type="button" @click="openDialog(doc, 'supplier_refund')" class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-indigo-400"><CircleDollarSign class="h-4 w-4" />NCC hoàn tiền / giảm công nợ</button>
                             </div>
 
                             <!-- Quyết toán tiền / hàng -->
-                            <form v-if="doc.status !== 'settled'" @submit.prevent="settle(doc)" class="space-y-2 rounded-lg bg-slate-50 p-2.5">
-                                <div class="flex gap-2"><select v-model="settlementFor(doc.id).method" class="min-w-0 flex-1 rounded-md border-slate-300 py-1.5 text-xs"><option value="cash">Tiền mặt</option><option value="bank">Chuyển khoản</option><option value="product">Sản phẩm</option></select><input v-model="settlementFor(doc.id).amount" type="number" min="0.01" step="0.01" required class="w-28 rounded-md border-slate-300 py-1.5 text-xs" placeholder="Giá trị"></div>
-                                <div v-if="settlementFor(doc.id).method === 'product'" class="space-y-2">
-                                    <div class="flex gap-2"><select v-model="settlementFor(doc.id).product_id" required @change="onSettleProduct(doc)" class="min-w-0 flex-1 rounded-md border-slate-300 py-1.5 text-xs"><option value="">Chọn sản phẩm</option><option v-for="product in products" :key="product.id" :value="product.id">{{ product.name }} · tồn {{ product.stock }}</option></select><input v-model="settlementFor(doc.id).quantity" type="number" min="1" required class="w-16 rounded-md border-slate-300 py-1.5 text-xs" placeholder="SL"></div>
-                                    <select v-if="imeiOptions[doc.id]?.length || productById(settlementFor(doc.id).product_id)?.manage_stock_by_serial" v-model="settlementFor(doc.id).product_imei_id" required class="w-full rounded-md border-slate-300 py-1.5 text-xs"><option value="">Chọn IMEI giao cho khách</option><option v-for="i in imeiOptions[doc.id]" :key="i.id" :value="i.id">{{ i.imei || i.serial }}</option></select>
+                            <form v-if="doc.status !== 'settled'" @submit.prevent="settle(doc)" class="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
+                                <div class="text-xs font-bold text-slate-700">Ghi nhận thanh toán</div>
+                                <div class="grid grid-cols-3 gap-1">
+                                    <button v-for="m in [{ id: 'cash', label: 'Tiền mặt' }, { id: 'bank', label: 'Chuyển khoản' }, { id: 'product', label: 'Bằng hàng' }]" :key="m.id" type="button" class="rounded-md border px-1 py-1.5 text-xs font-semibold" :class="settlementFor(doc).method === m.id ? 'border-indigo-600 bg-indigo-50 text-indigo-700' : 'border-slate-200 text-slate-600'" @click="settlementFor(doc).method = m.id">{{ m.label }}</button>
                                 </div>
-                                <button class="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"><CircleDollarSign class="h-3.5 w-3.5" />Ghi quyết toán</button>
+                                <div v-if="settlementFor(doc).method === 'product'" class="space-y-2">
+                                    <ScanPicker :model-value="settlementFor(doc).picked || null" scope="product" :with-imei-products="!isIncoming(doc)" placeholder="Quét mã hoặc gõ tên sản phẩm…" @select="o => pickSettleProduct(doc, o)" />
+                                    <label v-if="settlementFor(doc).picked" class="flex items-center gap-2 text-xs text-slate-600">Số lượng<input v-model="settlementFor(doc).quantity" type="number" min="1" required class="w-20 rounded-md border-slate-300 py-1 text-xs"></label>
+                                    <select v-if="imeiOptions[doc.id]?.length || productById(settlementFor(doc).product_id)?.manage_stock_by_serial" v-model="settlementFor(doc).product_imei_id" required class="w-full rounded-md border-slate-300 py-1.5 text-xs"><option value="">Chọn IMEI giao cho khách</option><option v-for="i in imeiOptions[doc.id]" :key="i.id" :value="i.id">{{ i.imei || i.serial }}</option></select>
+                                </div>
+                                <div class="flex gap-2">
+                                    <label class="flex min-w-0 flex-1 items-center gap-2 text-xs text-slate-500">Giá trị<input v-model="settlementFor(doc).amount" type="number" min="0.01" step="0.01" required class="min-w-0 flex-1 rounded-md border-slate-300 py-1.5 text-right text-sm font-semibold text-slate-900"></label>
+                                    <button class="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"><Check class="h-3.5 w-3.5" />Xác nhận</button>
+                                </div>
                             </form>
                         </template>
-                        <span v-else-if="doc.stage === 'completed'" class="inline-flex items-center gap-1 text-xs text-emerald-700"><Check class="h-4 w-4" />Hoàn tất {{ fmtDate(doc.closed_at) }}</span>
-                        <span v-else-if="doc.stage === 'rejected'" class="inline-flex items-center gap-1 text-xs text-rose-700"><ShieldX class="h-4 w-4" />Đã từ chối bảo hành {{ fmtDate(doc.closed_at) }}</span>
                     </div>
                 </div>
             </article>
 
-            <div v-if="!rows.length" class="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
+            <div v-if="!rows.length" class="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
                 <div class="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-400"><ClipboardList class="h-5 w-5" /></div>
                 <p class="mt-3 font-medium text-slate-700">Chưa có hồ sơ phù hợp</p>
-                <p class="mt-1 text-sm text-slate-500">Tìm thiết bị theo IMEI để tiếp nhận bảo hành / đổi trả, hoặc đổi bộ lọc trạng thái.</p>
-                <button v-if="canCreate" @click="openWizard(activeTab)" class="mt-4 text-sm font-semibold text-indigo-600 hover:text-indigo-700">+ {{ activeTab === 'interstore' ? 'Tạo phiếu' : 'Tiếp nhận thiết bị' }}</button>
+                <p class="mt-1 text-sm text-slate-500">Đổi bộ lọc, hoặc chọn việc cần làm ở phía trên để tạo hồ sơ mới.</p>
             </div>
         </div>
 
@@ -506,12 +550,8 @@ const stepIndex = (doc) => {
                 <!-- NCC đổi máy mới: IMEI / Serial mới (hoặc số lượng với hàng không IMEI) -->
                 <template v-if="dialog.action === 'supplier_exchange'">
                     <template v-if="dialog.doc.items?.[0]?.product_imei_id">
-                        <label class="block text-sm font-medium text-slate-700">IMEI máy mới <span class="text-rose-500">*</span>
-                            <input v-model="dialog.new_imei" autofocus class="mt-1 w-full rounded-lg border-slate-300 font-mono font-normal" placeholder="Quét hoặc nhập IMEI máy NCC đổi" @keydown.enter.prevent>
-                        </label>
-                        <label class="block text-sm font-medium text-slate-700">Serial máy mới (nếu có)
-                            <input v-model="dialog.new_serial" class="mt-1 w-full rounded-lg border-slate-300 font-mono font-normal" @keydown.enter.prevent>
-                        </label>
+                        <div class="text-sm font-medium text-slate-700">IMEI máy mới <span class="text-rose-500">*</span><div class="mt-1 flex items-center gap-1"><input v-model="dialog.new_imei" autofocus class="min-w-0 flex-1 rounded-lg border-slate-300 font-mono font-normal" placeholder="Quét hoặc nhập IMEI máy NCC đổi" @keydown.enter.prevent><BarcodeCameraButton @scanned="(code) => (dialog.new_imei = code)" /></div></div>
+                        <div class="text-sm font-medium text-slate-700">Serial máy mới (nếu có)<div class="mt-1 flex items-center gap-1"><input v-model="dialog.new_serial" class="min-w-0 flex-1 rounded-lg border-slate-300 font-mono font-normal" @keydown.enter.prevent><BarcodeCameraButton @scanned="(code) => (dialog.new_serial = code)" /></div></div>
                     </template>
                     <label v-else class="block text-sm font-medium text-slate-700">Số lượng NCC đổi về
                         <input v-model.number="dialog.replacement_quantity" type="number" min="1" class="mt-1 w-28 rounded-lg border-slate-300 font-normal">
@@ -534,18 +574,24 @@ const stepIndex = (doc) => {
         <section class="my-4 w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
             <header class="flex items-start justify-between border-b border-slate-200 px-5 py-4">
                 <div>
-                    <h2 class="text-lg font-bold text-slate-900">{{ isInterstore ? 'Tạo phiếu vay / cho vay' : wizard.step === 1 ? 'Chọn thiết bị' : 'Chọn nghiệp vụ & xác nhận' }}</h2>
-                    <p v-if="!isInterstore" class="mt-1 text-sm text-slate-500">Bước {{ wizard.step }}/2 · {{ wizard.step === 1 ? 'Tìm theo IMEI, Serial, mã hóa đơn, tên/SĐT khách hoặc tên máy' : 'Hệ thống đã lấy sẵn khách, hóa đơn, giá bán và hạn bảo hành' }}</p>
+                    <h2 class="text-lg font-bold text-slate-900">{{ isInterstore ? 'Tạo phiếu vay / cho vay' : wizard.tab === 'supplier' ? 'Gửi nhà cung cấp' : 'Tiếp nhận từ khách' }}</h2>
+                    <p v-if="!isInterstore" class="mt-1 text-sm text-slate-500">{{ wizard.step === 1 ? 'Tìm theo IMEI, Serial, mã hóa đơn, tên/SĐT khách hoặc tên máy' : 'Hệ thống đã lấy sẵn khách, hóa đơn, giá bán và hạn bảo hành' }}</p>
                 </div>
                 <button @click="wizard.open = false" class="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X class="h-5 w-5" /></button>
             </header>
+
+            <ol v-if="!isInterstore" class="flex items-center gap-2 border-b border-slate-100 px-5 py-2.5 text-xs">
+                <li v-for="(label, i) in ['Tìm máy', 'Chọn nghiệp vụ & xác nhận']" :key="label" class="flex items-center gap-1.5" :class="wizard.step === i + 1 ? 'font-bold text-indigo-700' : wizard.step > i + 1 ? 'text-emerald-600' : 'text-slate-400'">
+                    <span class="flex h-5 w-5 items-center justify-center rounded-full text-[11px]" :class="wizard.step === i + 1 ? 'bg-indigo-600 text-white' : wizard.step > i + 1 ? 'bg-emerald-500 text-white' : 'bg-slate-200'"><Check v-if="wizard.step > i + 1" class="h-3 w-3" /><template v-else>{{ i + 1 }}</template></span>{{ label }}
+                </li>
+            </ol>
 
             <!-- Bước 1: tìm thiết bị -->
             <div v-if="wizard.step === 1 && !isInterstore" class="space-y-3 p-5">
                 <div class="inline-flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
                     <button v-for="t in tabs.slice(0, 2)" :key="t.id" type="button" @click="wizard.tab = t.id" class="rounded-md px-3 py-1.5" :class="wizard.tab === t.id ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'">{{ t.title }}</button>
                 </div>
-                <label class="relative block"><Search class="absolute left-3.5 top-3 h-4 w-4 text-slate-400" /><input v-model="wizard.query" autofocus autocomplete="off" @keydown.enter.prevent="searchNow" class="w-full rounded-lg border-slate-300 py-2.5 pl-10 pr-10 text-sm focus:border-indigo-500 focus:ring-indigo-500" placeholder="Nhập hoặc quét IMEI / Serial, mã hóa đơn, tên / SĐT khách…"><Loader2 v-if="wizard.searching" class="absolute right-3 top-3 h-4 w-4 animate-spin text-slate-400" /></label>
+                <div class="flex items-center gap-1"><label class="relative block min-w-0 flex-1"><Search class="absolute left-3.5 top-3 h-4 w-4 text-slate-400" /><input v-model="wizard.query" autofocus autocomplete="off" @keydown.enter.prevent="searchNow" class="w-full rounded-lg border-slate-300 py-2.5 pl-10 pr-10 text-sm focus:border-indigo-500 focus:ring-indigo-500" placeholder="Nhập hoặc quét IMEI / Serial, mã hóa đơn, tên / SĐT khách…"><Loader2 v-if="wizard.searching" class="absolute right-3 top-3 h-4 w-4 animate-spin text-slate-400" /></label><BarcodeCameraButton @scanned="onWizardScanned" /></div>
 
                 <ul v-if="wizard.results.length" class="max-h-96 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
                     <li v-for="d in wizard.results" :key="d.id">
@@ -665,8 +711,8 @@ const stepIndex = (doc) => {
                             <input v-model.number="item.quantity" type="number" min="1" required class="rounded-lg border-slate-300 text-sm" placeholder="SL">
                             <input v-model.number="item.unit_amount" type="number" min="0" class="rounded-lg border-slate-300 text-sm" :placeholder="needsNewImei(item) ? 'Giá vốn' : 'Đơn giá'">
                             <div v-if="needsNewImei(item)" class="grid gap-2 sm:col-span-3 sm:grid-cols-2">
-                                <input v-model="item.imei" autocomplete="off" class="rounded-lg border-slate-300 font-mono text-sm" placeholder="Quét / nhập IMEI máy cần gửi *" @keydown.enter.prevent>
-                                <input v-model="item.serial" autocomplete="off" class="rounded-lg border-slate-300 font-mono text-sm" placeholder="Serial (nếu có)" @keydown.enter.prevent>
+                                <div class="flex items-center gap-1"><input v-model="item.imei" autocomplete="off" class="min-w-0 flex-1 rounded-lg border-slate-300 font-mono text-sm" placeholder="Quét / nhập IMEI máy cần gửi *" @keydown.enter.prevent><BarcodeCameraButton @scanned="(code) => (item.imei = code)" /></div>
+                                <div class="flex items-center gap-1"><input v-model="item.serial" autocomplete="off" class="min-w-0 flex-1 rounded-lg border-slate-300 font-mono text-sm" placeholder="Serial (nếu có)" @keydown.enter.prevent><BarcodeCameraButton @scanned="(code) => (item.serial = code)" /></div>
                                 <p class="text-xs text-indigo-600 sm:col-span-2">Thiết bị mới sẽ được thêm vào dữ liệu và gửi NCC; không cần nhập kho trước.</p>
                             </div>
                         </div>

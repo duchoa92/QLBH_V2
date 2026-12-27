@@ -138,6 +138,15 @@ function addReplacement(option) {
 }
 const pickVariant = (r) => { const v = r.variants.find(x => x.id === Number(r.variant_id)); if (v) { r.unit_price = v.sell_price > 0 ? v.sell_price : r.list_price; r.stock = v.stock } }
 
+const steps = ['Tìm đơn', 'Chọn hàng trả', 'Hoàn tiền / đổi', 'Xác nhận']
+const currentStep = computed(() => {
+    if (!sale.value) return 1
+    if (!chosen.value.length) return 2
+    if (mode.value === 'exchange' && (!replacements.value.length || replacements.value.some(r => r.variants?.length && !r.variant_id))) return 3
+    return 4
+})
+const stepHint = computed(() => ['Tìm và chọn đơn khách đã mua', 'Đánh dấu món khách trả', 'Chọn hàng khách nhận đổi', 'Kiểm tra số tiền rồi xác nhận'][currentStep.value - 1])
+
 function submit() {
     if (!chosen.value.length) return toast.error('Chọn ít nhất một dòng hàng cần trả.')
     if (mode.value === 'exchange') {
@@ -164,14 +173,25 @@ function submit() {
 </script>
 
 <template>
-    <div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-3 sm:p-6" @click.self="emit('close')">
-        <section class="w-full max-w-4xl overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <header class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                <div><h2 class="font-bold text-slate-900">Khách trả / đổi hàng</h2><p class="text-xs text-slate-500">Quét hoặc nhập mã để tìm đơn → chọn hàng trả → chọn hoàn tiền hoặc đổi hàng. Công nợ được gạch tự động.</p></div>
-                <button class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100" @click="emit('close')"><X class="h-5 w-5" /></button>
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-2 sm:p-6" @click.self="emit('close')">
+        <section class="flex max-h-[calc(100dvh-1rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:max-h-[calc(100dvh-3rem)]">
+            <header class="border-b border-slate-200">
+                <div class="flex items-center justify-between px-4 py-3 sm:px-5">
+                    <h2 class="font-bold text-slate-900">Khách trả / đổi hàng</h2>
+                    <button type="button" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100" aria-label="Đóng" @click="emit('close')"><X class="h-5 w-5" /></button>
+                </div>
+                <ol class="flex items-center gap-1.5 px-4 pb-3 text-xs sm:px-5">
+                    <template v-for="(label, i) in steps" :key="label">
+                        <li class="flex items-center gap-1.5 whitespace-nowrap" :class="currentStep === i + 1 ? 'font-bold text-indigo-700' : currentStep > i + 1 ? 'text-emerald-600' : 'text-slate-400'">
+                            <span class="flex h-5 w-5 items-center justify-center rounded-full text-[11px]" :class="currentStep === i + 1 ? 'bg-indigo-600 text-white' : currentStep > i + 1 ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-500'">{{ i + 1 }}</span>
+                            <span :class="currentStep === i + 1 ? '' : 'hidden sm:inline'">{{ label }}</span>
+                        </li>
+                        <li v-if="i < steps.length - 1" class="h-px min-w-3 flex-1 bg-slate-200" aria-hidden="true"></li>
+                    </template>
+                </ol>
             </header>
 
-            <div class="space-y-5 p-5">
+            <div class="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
                 <!-- 1. Tìm đơn -->
                 <div>
                     <div class="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">1. Tìm đơn đã bán</div>
@@ -183,7 +203,7 @@ function submit() {
                         </div>
                         <BarcodeCameraButton @scanned="onScanned" />
                     </form>
-                    <p v-if="!sale" class="mt-1 text-xs text-slate-400">Gõ từ 2 ký tự là có kết quả. Cũng có thể dùng súng quét hoặc bấm biểu tượng camera.</p>
+                    <p v-if="!sale" class="mt-1 text-xs text-slate-400">Gõ từ 2 ký tự là có kết quả, hoặc bấm biểu tượng camera để quét.</p>
                     <div v-if="searched && !sales.length" class="mt-2 text-sm text-slate-500">Không tìm thấy đơn phù hợp.</div>
                     <div v-if="!sale && sales.length" class="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
                         <button v-for="s in sales" :key="s.id" class="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-indigo-50" @click="pickSale(s)">
@@ -229,7 +249,7 @@ function submit() {
 
                     <!-- 3. Quà tặng -->
                     <div v-if="pendingGifts.length">
-                        <div class="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">3. Quà tặng kèm</div>
+                        <div class="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Quà tặng kèm theo món trả</div>
                         <div class="divide-y divide-slate-100 rounded-lg border border-amber-200 bg-amber-50/40">
                             <div v-for="g in pendingGifts" :key="g.id" class="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
                                 <div class="min-w-0 flex-1">{{ g.name }} × {{ g.quantity }}<span v-if="g.imei" class="ml-1 font-mono text-xs text-slate-500">{{ g.imei }}</span><span class="ml-1 text-xs text-slate-400">(kèm {{ g.itemName }})</span></div>
@@ -241,7 +261,7 @@ function submit() {
 
                     <!-- 4. Hoàn tiền / đổi -->
                     <div>
-                        <div class="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">4. Hướng xử lý</div>
+                        <div class="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">3. Hoàn tiền hay đổi hàng?</div>
                         <div class="grid grid-cols-2 gap-2">
                             <label class="cursor-pointer rounded-lg border px-3 py-2 text-sm" :class="mode === 'refund' ? 'border-indigo-500 bg-indigo-50 font-semibold' : 'border-slate-200'"><input v-model="mode" type="radio" value="refund" class="mr-2">Trả hàng, hoàn tiền</label>
                             <label class="cursor-pointer rounded-lg border px-3 py-2 text-sm" :class="mode === 'exchange' ? 'border-indigo-500 bg-indigo-50 font-semibold' : 'border-slate-200'"><input v-model="mode" type="radio" value="exchange" class="mr-2">Đổi sang hàng khác (bù trừ tiền)</label>
@@ -272,7 +292,8 @@ function submit() {
                         </div>
                     </div>
 
-                    <!-- 5. Tổng kết -->
+                    <!-- 4. Tổng kết -->
+                    <div class="text-xs font-bold uppercase tracking-wide text-slate-500">4. Tổng kết &amp; thanh toán</div>
                     <div class="space-y-1 rounded-xl bg-slate-50 p-4 text-sm">
                         <div class="flex justify-between"><span>Giá trị hàng trả</span><b>{{ formatMoney(returned) }}</b></div>
                         <div v-if="feeValue" class="flex justify-between text-rose-700"><span>Trừ phí</span><b>- {{ formatMoney(feeValue) }}</b></div>
@@ -294,7 +315,14 @@ function submit() {
                 </template>
             </div>
 
-            <footer class="flex justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">
+            <footer class="flex items-center gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
+                <div class="mr-auto min-w-0">
+                    <template v-if="sale && chosen.length">
+                        <div class="text-[11px] text-slate-500">{{ net >= 0 ? (offsetAmount > 0 ? 'Hoàn lại (đã trừ nợ)' : 'Hoàn lại khách') : 'Khách bù thêm' }}</div>
+                        <div class="text-lg font-bold leading-tight" :class="net >= 0 ? 'text-emerald-700' : 'text-rose-700'">{{ formatMoney(net >= 0 ? cashBack : topUp) }}</div>
+                    </template>
+                    <div v-else class="text-xs text-slate-500">{{ stepHint }}</div>
+                </div>
                 <button class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium" @click="emit('close')">Đóng</button>
                 <button :disabled="busy || !sale || !chosen.length" class="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" @click="submit"><Loader2 v-if="busy" class="h-4 w-4 animate-spin" />Xác nhận trả / đổi</button>
             </footer>

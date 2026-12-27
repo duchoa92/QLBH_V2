@@ -1,9 +1,10 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import { Loader2, Search, X } from 'lucide-vue-next'
 import { formatMoney } from '@/utils/format'
 import HighlightText from '@/Components/UI/HighlightText.vue'
+import BarcodeCameraButton from '@/Components/BarcodeCameraButton.vue'
 
 /**
  * Ô tìm kiếm quét mã: gõ hoặc quét IMEI / Serial / mã vạch / SKU / tên.
@@ -53,6 +54,13 @@ async function run(fromEnter) {
     } catch { if (current === seq) results.value = [] } finally { if (current === seq) loading.value = false }
 }
 
+// Quét bằng camera: tìm ngay như khi dùng đầu đọc mã (chờ watch chạy xong để không bị lượt gõ đè lên).
+async function onScanned(code) {
+    query.value = clean(code)
+    await nextTick()
+    run(true)
+}
+
 async function choose(option) {
     // Sản phẩm quản lý theo IMEI (giao đổi): phải chọn đúng máy.
     if (option.type === 'product' && option.manage_stock_by_serial && props.scope === 'stock') {
@@ -87,13 +95,16 @@ defineExpose({ focus: () => input.value?.focus() })
     </div>
 
     <template v-else>
-        <label class="relative block">
+        <div class="flex items-center gap-1">
+        <label class="relative block min-w-0 flex-1">
             <Search class="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input ref="input" v-model="query" type="text" inputmode="search" autocomplete="off" :placeholder="placeholder"
                 class="w-full rounded-lg border-slate-300 py-2 pl-9 pr-9 text-sm focus:border-indigo-500 focus:ring-indigo-500"
                 @keydown.enter.prevent="run(true)">
             <Loader2 v-if="loading" class="absolute right-3 top-2.5 h-4 w-4 animate-spin text-slate-400" />
         </label>
+        <BarcodeCameraButton @scanned="onScanned" />
+        </div>
         <ul v-if="results.length" class="absolute z-20 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
             <li v-for="(r, i) in results" :key="`${r.type}-${r.id || r.product_id}-${i}`">
                 <button type="button" class="flex w-full items-start justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-indigo-50" @click="choose(r)">
