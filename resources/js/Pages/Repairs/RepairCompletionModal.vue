@@ -15,14 +15,17 @@ const parts = computed({
     get: () => props.modelValue,
     set: (value) => emit('update:modelValue', value),
 })
-const laborCost = ref('')
-const surcharge = ref('')
+// Phiếu được mở lại thì giữ chi phí đã nhập lần trước.
+const reopened = (props.repair.timelines || []).some((item) => item.title === 'Mở lại để sửa')
+const previous = (value) => (reopened && Number(value) > 0 ? Number(value) : '')
+const laborCost = ref(previous(props.repair.labor_cost))
+const surcharge = ref(previous(props.repair.surcharge))
 const warrantyCoveredAmount = ref(Number(props.repair.warranty_covered_amount || 0))
-const repairWarrantyDays = ref(30)
-const coverageTouched = ref(false)
-const billingType = ref('service')
+const repairWarrantyDays = ref(reopened ? Number(props.repair.repair_warranty_days || 0) : 30)
+const coverageTouched = ref(reopened && Number(props.repair.warranty_covered_amount) > 0)
+const billingType = ref(reopened && props.repair.warranty_status === 'accepted' ? 'warranty' : 'service')
 const saving = ref(false)
-const discount = ref('')
+const discount = ref(previous(props.repair.discount_amount))
 const gifts = computed({
     get: () => props.gifts,
     set: (value) => emit('update:gifts', value),

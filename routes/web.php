@@ -378,6 +378,8 @@ Route::middleware(['auth'])->group(function () {
     Route::patch('/repairs/{repair}/warranty/decline', [RepairController::class, 'declineWarranty'])->middleware('permission:repairs.edit')->name('repairs.warranty-decline');
     Route::get('/repairs/{repair}/draft-parts', [RepairController::class, 'draftParts'])->middleware('permission:repairs.edit|repairs.complete')->name('repairs.draft-parts');
     Route::put('/repairs/{repair}/draft-parts', [RepairController::class, 'saveDraftParts'])->middleware('permission:repairs.edit|repairs.complete')->name('repairs.draft-parts.save');
+    Route::post('/repairs/{repair}/reopen', [RepairController::class, 'reopen'])->middleware('permission:repairs.edit')->name('repairs.reopen');
+    Route::patch('/repairs/{repair}/timelines/{timeline}', [RepairController::class, 'updateTimeline'])->middleware('permission:repairs.edit')->name('repairs.timelines.update');
     Route::post('/repairs/{repair}/complete', [RepairController::class, 'complete'])->middleware('permission:repairs.complete')->name('repairs.complete');
     Route::post('/repairs/{repair}/return', [RepairController::class, 'returnToCustomer'])->middleware('permission:repairs.return')->name('repairs.return');
     Route::post('/repairs/{repair}/cancel-completed', [RepairController::class, 'cancelCompleted'])->middleware('permission:repairs.edit')->name('repairs.cancel-completed');

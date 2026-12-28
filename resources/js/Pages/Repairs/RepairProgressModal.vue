@@ -15,7 +15,7 @@ import { toast } from 'vue-sonner'
 import { Zap, PackageSearch, PauseCircle, Camera, ImagePlus, Trash2 } from 'lucide-vue-next'
 
 const props = defineProps({ repair: { type: Object, required: true }, embedded: { type: Boolean, default: false } })
-const emit = defineEmits(['close', 'updated', 'completed', 'pay', 'stage-change'])
+const emit = defineEmits(['close', 'updated', 'completed', 'pay', 'stage-change', 'reopened', 'history-edited'])
 
 // Quy trình hiện tại và lịch sử sửa chữa.
 const activeTab = ref('log')
@@ -295,7 +295,7 @@ const footerLabel = (short) => {
         if (waitingMode.value === 'parts') return short ? 'Chờ linh kiện' : 'Lưu chờ linh kiện'
         return short ? 'Tạm chờ sửa' : 'Lưu tạm chờ sửa'
     }
-    return 'Hoàn tất và thanh toán'
+    return short ? 'Tiếp' : 'Tiếp: hoàn tất sửa'
 }
 const footerActionLabel = computed(() => footerLabel(false))
 const footerActionShort = computed(() => footerLabel(true))
@@ -371,6 +371,83 @@ const openProgressStep = () => {
     emit('stage-change', 'progress')
 }
 const openHistory = () => { historyModalOpen.value = true }
+
+// Phiếu đã hoàn tất nhưng chưa trả khách: mở lại để chỉnh linh kiện, công việc, chi phí.
+const reopening = ref(false)
+const reopenRepair = async () => {
+    if (reopening.value || !window.confirm('Mở lại phiếu để sửa quá trình? Linh kiện đã xuất sẽ được hoàn kho và giữ sẵn để bạn chỉnh, sau đó hoàn tất lại.')) return
+    reopening.value = true
+    try {
+        const { data } = await axios.post(route('repairs.reopen', props.repair.id))
+        toast.success('Đã mở lại phiếu. Bạn có thể chỉnh rồi hoàn tất lại.')
+        emit('reopened', {
+            ...props.repair,
+            status: 'repairing',
+            completed_at: null,
+            parts: [],
+            parts_total: 0,
+            final_cost: 0,
+            waiting_for_parts: false,
+            waiting_mode: 'repair_now',
+            parts_needed: null,
+            expected_days: null,
+            timelines: [data.timeline, ...(props.repair.timelines || [])],
+        })
+    } catch (error) {
+        toast.error(Object.values(error.response?.data?.errors || {}).flat()[0] || 'Không thể mở lại phiếu.')
+    } finally {
+        reopening.value = false
+    }
+}
+
+// Sửa lại nội dung đã ghi trong lịch sử.
+const timelineDraft = ref(null)
+const timelineSaving = ref(false)
+const canEditTimeline = (timeline) => !['returned', 'cancelled'].includes(props.repair.status)
+    && ['pending', 'repairing'].includes(timeline.status)
+const editTimeline = (timeline) => {
+    timelineDraft.value = {
+        id: timeline.id,
+        description: timeline.description || '',
+        issue: (timeline.issue || []).join(', '),
+        parts_needed: timeline.parts_needed || '',
+        expected_days: timeline.expected_days ?? '',
+    }
+}
+const saveTimeline = async () => {
+    const draft = timelineDraft.value
+    if (!draft || timelineSaving.value) return
+    const changes = {
+        description: draft.description.trim() || null,
+        issue: draft.issue.split(',').map((item) => item.trim()).filter(Boolean),
+        parts_needed: draft.parts_needed.trim() || null,
+        expected_days: draft.expected_days === '' ? null : Number(draft.expected_days),
+    }
+    timelineSaving.value = true
+    try {
+        const { data } = await axios.patch(route('repairs.timelines.update', { repair: props.repair.id, timeline: draft.id }), changes)
+        const timelines = (props.repair.timelines || []).map((item) => item.id !== draft.id ? item : {
+            ...item,
+            description: changes.description,
+            issue: changes.issue,
+            ...(item.waiting_for_parts ? { parts_needed: changes.parts_needed, expected_days: changes.expected_days } : {}),
+        })
+        const latest = timelines[0]
+        emit('history-edited', {
+            ...props.repair,
+            issue: data.issue,
+            timelines,
+            parts_needed: latest?.parts_needed ?? null,
+            expected_days: latest?.expected_days ?? null,
+        })
+        timelineDraft.value = null
+        toast.success('Đã sửa lịch sử.')
+    } catch (error) {
+        toast.error(Object.values(error.response?.data?.errors || {}).flat()[0] || 'Không thể sửa lịch sử.')
+    } finally {
+        timelineSaving.value = false
+    }
+}
 const closeProgress = () => emit('close')
 
 defineExpose({ footerActionLabel, footerActionShort, footerBusy, footerShowCancel, footerShowSave, footerShowBack: computed(() => completionStep.value), credentialsModalOpen: computed(() => credentialsModalOpen.value), historyModalOpen: computed(() => historyModalOpen.value), imageViewerOpen: computed(() => Boolean(imageViewer.value)), cameraOpen: computed(() => progressCameraOpen.value), canDeclineWarranty, declineWarranty: computed(() => declineWarranty.value), toggleDeclineWarranty, hasUnsavedChanges: computed(() => note.value !== (props.repair.note || '') || form.isDirty || Boolean(issueText.value.trim()) || Boolean(declineReason.value.trim()) || declineWarranty.value || continueAsService.value || form.images.length > 0), cancelRepair, saveProgress, returnToProgress, openCompletionStep, openProgressStep, openHistory, openCredentials, closeProgress })
@@ -479,6 +556,7 @@ defineExpose({ footerActionLabel, footerActionShort, footerBusy, footerShowCance
             <h3 class="text-base font-bold text-emerald-900">Máy đã hoàn tất sửa chữa!</h3>
             <p class="mt-1 text-xs text-emerald-700">Tổng chi phí: <strong class="text-sm text-emerald-900">{{ $money(repair.final_cost) }}</strong></p>
             <ActionButton class="mt-3 w-full justify-center" @click="startPayment">Thanh toán & Trả máy cho khách</ActionButton>
+            <ActionButton variant="secondary" class="mt-2 w-full justify-center" :disabled="reopening" @click="reopenRepair">{{ reopening ? 'Đang mở lại...' : 'Sửa lại quá trình sửa' }}</ActionButton>
         </div>
 
         <BaseModal v-if="historyModalOpen" :title="`Lịch sử sửa · ${repair.code}`" size="lg" @close="historyModalOpen = false">
@@ -489,8 +567,23 @@ defineExpose({ footerActionLabel, footerActionShort, footerBusy, footerShowCance
                     <span class="absolute -left-[15px] top-4 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500 ring-1 ring-emerald-200" />
                     <div class="flex flex-wrap items-start justify-between gap-2">
                         <h4 class="text-sm font-bold text-slate-800">{{ timeline.title }}</h4>
-                        <span class="text-[11px] text-slate-400">{{ timeline.created_at }} · {{ timeline.user || 'Hệ thống' }}</span>
+                        <span class="flex items-center gap-2 text-[11px] text-slate-400">{{ timeline.created_at }} · {{ timeline.user || 'Hệ thống' }}
+                            <button v-if="canEditTimeline(timeline) && timelineDraft?.id !== timeline.id" type="button" class="rounded-md border border-blue-200 px-2 py-0.5 font-bold text-blue-700 hover:bg-blue-50" @click="editTimeline(timeline)">Sửa</button>
+                        </span>
                     </div>
+                    <form v-if="timelineDraft?.id === timeline.id" class="mt-2 space-y-2" @submit.prevent="saveTimeline">
+                        <FloatingInput v-model="timelineDraft.description" label="Công việc đã làm / ghi chú" :id="`timeline_description_${timeline.id}`" maxlength="1000" />
+                        <FloatingInput v-model="timelineDraft.issue" label="Lỗi phát sinh (cách nhau bằng dấu phẩy)" :id="`timeline_issue_${timeline.id}`" />
+                        <div v-if="timeline.waiting_for_parts" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <FloatingInput v-model="timelineDraft.parts_needed" label="Linh kiện cần chờ" :id="`timeline_parts_${timeline.id}`" />
+                            <FloatingInput v-model="timelineDraft.expected_days" type="number" min="0" max="365" label="Dự kiến chờ (ngày)" :id="`timeline_days_${timeline.id}`" />
+                        </div>
+                        <div class="flex justify-end gap-2">
+                            <ActionButton type="button" variant="secondary" :disabled="timelineSaving" @click="timelineDraft = null">Bỏ</ActionButton>
+                            <ActionButton type="submit" :disabled="timelineSaving">{{ timelineSaving ? 'Đang lưu...' : 'Lưu' }}</ActionButton>
+                        </div>
+                    </form>
+                    <template v-else>
                     <p v-if="timeline.description" class="mt-1 whitespace-pre-line text-xs text-slate-600">{{ timeline.description }}</p>
                     <p v-if="timeline.issue?.length" class="mt-2 rounded-lg bg-rose-50 px-2.5 py-2 text-xs text-rose-700"><strong>Lỗi phát sinh:</strong> {{ timeline.issue.join(', ') }}</p>
                     <p v-if="timeline.waiting_for_parts" class="mt-2 rounded-lg bg-amber-50 px-2.5 py-2 text-xs text-amber-800">
@@ -501,6 +594,7 @@ defineExpose({ footerActionLabel, footerActionShort, footerBusy, footerShowCance
                             <img :src="imageUrl(image.image_path || image.url)" alt="Ảnh tiến trình sửa chữa" class="h-full w-full object-cover" />
                         </button>
                     </div>
+                    </template>
                 </article>
             </div>
             <div v-else class="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">Chưa có lịch sử cập nhật.</div>

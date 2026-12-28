@@ -1530,6 +1530,137 @@ class RepairController extends Controller
         return response()->json(['success' => true]);
     }
 
+    /**
+     * Mở lại phiếu đã hoàn tất nhưng CHƯA trả khách để sửa lại quá trình sửa.
+     * Hoàn kho linh kiện đã xuất và giữ chúng làm lựa chọn sẵn; lúc này chưa thu tiền nên không có công nợ để đảo.
+     */
+    public function reopen(Repair $repair): JsonResponse
+    {
+        $timeline = DB::transaction(function () use ($repair): RepairTimeline {
+            $locked = Repair::query()->lockForUpdate()->findOrFail($repair->id);
+            if ($locked->status !== 'done') {
+                throw ValidationException::withMessages(['status' => 'Chỉ phiếu đã hoàn tất và chưa trả khách mới sửa lại được.']);
+            }
+
+            $draft = ['parts' => [], 'gifts' => []];
+            foreach ($locked->parts()->get() as $part) {
+                $isGift = str_starts_with((string) $part->product_name, 'Quà tặng: ');
+                $isExternal = ! $part->product_id;
+                $stock = null;
+
+                if ($this->releaseImeiPart($part)) {
+                    $stock = 1;
+                } else {
+                    app(StockBatchAllocator::class)->restore($part);
+                    if ($part->variant_id) {
+                        $variant = ProductVariant::query()->lockForUpdate()->find($part->variant_id);
+                        $variant?->increment('stock', (int) $part->quantity);
+                        $stock = $variant?->stock;
+                    }
+                    if ($part->product_id) {
+                        $product = Product::withTrashed()->lockForUpdate()->find($part->product_id);
+                        $product?->increment('stock', (int) $part->quantity);
+                        $stock ??= $product?->stock;
+                    }
+                }
+
+                $price = (float) $part->unit_price;
+                $line = [
+                    'product_id' => $part->product_id,
+                    'variant_id' => $part->variant_id,
+                    'imei_id' => $part->imei_id,
+                    'product_name' => preg_replace('/^(Quà tặng|Linh kiện ngoài kho): /u', '', (string) $part->product_name),
+                    'sku' => $part->sku,
+                    'stock' => $stock,
+                    'quantity' => (int) $part->quantity,
+                    'unit_price' => $price,
+                    'sell_price' => $price,
+                    'cost_price' => (float) $part->cost_price,
+                ];
+                if ($isExternal) {
+                    $line['is_external'] = true;
+                    $line['_key'] = 'external-' . $part->id;
+                }
+                $draft[$isGift ? 'gifts' : 'parts'][] = $line;
+            }
+
+            $locked->parts()->delete();
+            $locked->update([
+                'status' => 'repairing',
+                'completed_at' => null,
+                'parts_total' => 0,
+                'final_cost' => 0,
+            ]);
+            DB::table('repairs')->where('id', $locked->id)->update([
+                'draft_parts' => $draft['parts'] || $draft['gifts'] ? json_encode($draft, JSON_UNESCAPED_UNICODE) : null,
+            ]);
+
+            return RepairTimeline::query()->create([
+                'repair_id' => $locked->id,
+                'user_id' => auth()->id(),
+                'status' => 'repairing',
+                'title' => 'Mở lại để sửa',
+                'description' => 'Mở lại phiếu đã hoàn tất, linh kiện đã xuất được hoàn kho.',
+                'waiting_for_parts' => false,
+                'waiting_mode' => 'repair_now',
+            ]);
+        });
+
+        $repair->refresh();
+        $this->notifyRepairEvent($repair, 'Mở lại phiếu sửa ' . $repair->code, 'Phiếu ' . $repair->code . ' được mở lại để sửa.');
+
+        return response()->json(['success' => true, 'timeline' => [
+            'id' => $timeline->id,
+            'title' => $timeline->title,
+            'description' => $timeline->description,
+            'status' => $timeline->status,
+            'issue' => [],
+            'parts_needed' => null,
+            'waiting_for_parts' => false,
+            'waiting_mode' => 'repair_now',
+            'expected_days' => null,
+            'images' => [],
+            'created_at' => $timeline->created_at?->format('d/m/Y H:i'),
+            'user' => auth()->user()?->name,
+        ]]);
+    }
+
+    /** Chỉnh lại nội dung một mốc trong lịch sử sửa (phiếu chưa trả khách, chưa hủy). */
+    public function updateTimeline(Request $request, Repair $repair, RepairTimeline $timeline): JsonResponse
+    {
+        abort_unless((int) $timeline->repair_id === (int) $repair->id, 404);
+        $data = $request->validate([
+            'description' => ['nullable', 'string', 'max:1000'],
+            'issue' => ['present', 'array'],
+            'issue.*' => ['string', 'max:255'],
+            'parts_needed' => ['nullable', 'string', 'max:1000'],
+            'expected_days' => ['nullable', 'integer', 'min:0', 'max:365'],
+        ]);
+        if (in_array($repair->status, ['returned', 'cancelled'], true) || ! in_array($timeline->status, ['pending', 'repairing'], true)) {
+            throw ValidationException::withMessages(['status' => 'Mốc này không còn sửa được.']);
+        }
+
+        DB::transaction(function () use ($repair, $timeline, $data): void {
+            $issues = array_values(array_filter($data['issue'] ?? []));
+            $removed = array_diff($timeline->issue ?? [], $issues);
+            $elsewhere = RepairTimeline::query()->where('repair_id', $repair->id)->where('id', '!=', $timeline->id)->get()
+                ->flatMap(fn (RepairTimeline $item) => $item->issue ?? [])->all();
+
+            $changes = ['description' => $data['description'] ?? null, 'issue' => $issues];
+            if ($timeline->waiting_for_parts) {
+                $changes['parts_needed'] = $data['parts_needed'] ?? null;
+                $changes['expected_days'] = $data['expected_days'] ?? null;
+            }
+            $timeline->update($changes);
+
+            // Lỗi phát sinh trên phiếu đi theo nội dung vừa sửa.
+            $merged = array_merge(array_diff($repair->issue ?? [], array_diff($removed, $elsewhere)), $issues);
+            $repair->update(['issue' => array_values(array_unique($merged))]);
+        });
+
+        return response()->json(['success' => true, 'issue' => $repair->issue]);
+    }
+
     /** Hoàn tất sửa, ghi nhận linh kiện và trừ kho. */
     public function complete(Request $request, Repair $repair): JsonResponse
     {

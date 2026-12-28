@@ -1,5 +1,4 @@
 <script setup>
-import { showRepairPaymentResult } from '@/utils/paymentResult';
 import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import PaginationBar from '@/Components/UI/PaginationBar.vue';
@@ -13,12 +12,10 @@ import BaseModal from '@/Components/UI/BaseModal.vue';
 import { openModal } from '@/Stores/modal';
 import RepairFormModal from './RepairFormModal.vue';
 import RepairDetailModal from './RepairDetailModal.vue';
-import RepairAccessoriesNotice from './RepairAccessoriesNotice.vue';
 import { useRepairAccess, fetchRepairCredentials } from '@/Composables/useRepairAccess';
 import axios from 'axios';
 import { toast } from 'vue-sonner';
 import api from '@/Services/api';
-import CheckoutModal from '@/Modules/POS/Payment/Components/CheckoutModal.vue';
 import PrintPreviewModal from '@/Components/PrintPreviewModal.vue';
 import { AlertTriangle, ClipboardList, FileText, Plus, UserRound, Smartphone, Wrench, RotateCcw, Play, XCircle } from 'lucide-vue-next';
 import { REPAIR_STATUS_CLASSES, REPAIR_STATUS_LABELS } from '@/utils/repairStatus';
@@ -49,14 +46,6 @@ const sortOrder = ref(props.filters?.sort_order ?? 'desc');
 const detailRepair = ref(null);
 const detailCredentials = ref(null);
 const printPreviewUrl = ref('');
-const paymentRepair = ref(null);
-const paymentLoading = ref(false);
-const returnConfirmRepair = ref(null);
-const returnSubmitting = ref(false);
-// Phiếu truyền vào từ quy trình sửa có thể không kèm phụ kiện, nên lấy thêm từ danh sách đang hiển thị.
-const accessoriesOf = (repair) => repair?.accessories
-    ?? repairsData.value?.data?.find((item) => Number(item.id) === Number(repair?.id))?.accessories
-    ?? [];
 const cancelRepairModalOpen = ref(false);
 const repairToCancel = ref(null);
 const cancelReason = ref('');
@@ -193,8 +182,6 @@ const openRepairWorkflow = (repair = null, startAt = 'repair', prefill = {}) => 
             startAt,
             prefillImei: prefill.imei || '',
             tradeAdjustmentId: prefill.trade || null,
-            onCompleted: onRepairCompleted,
-            onPay: onProgressPayment,
         },
         onUpdated: reload,
     });
@@ -315,42 +302,6 @@ onMounted(() => {
 });
 watch(() => page.url, () => { openCreateFromQuery(); openRepairFromQuery(); });
 watch(repairsData, openRepairFromQuery);
-
-const onRepairCompleted = (repair) => {
-    // Prepare the checkout modal before refreshing the list so the completion
-    // flow remains open and the newly completed ticket is immediately payable.
-    onProgressPayment(repair);
-};
-
-const onProgressPayment = async (repair) => {
-    if (Number(repair.final_cost || 0) <= 0) {
-        // Không phát sinh thanh toán vẫn phải cho nhân viên đối chiếu phụ kiện trước khi giao máy.
-        returnConfirmRepair.value = repair;
-        return;
-    }
-    paymentRepair.value = repair;
-    requestRepairs(currentPage.value);
-};
-
-const confirmZeroReturn = async () => {
-    const repair = returnConfirmRepair.value;
-    if (!repair || returnSubmitting.value) return;
-    returnSubmitting.value = true;
-    try {
-        await axios.post(route('repairs.return', repair.id), {
-            payment_method: 'cash',
-            paid_amount: 0,
-            note: repair.warranty_covered_amount > 0 ? 'Toàn bộ chi phí được bảo hành' : 'Không phát sinh thanh toán',
-        });
-        showRepairPaymentResult(repair, { paid_amount: 0 });
-        returnConfirmRepair.value = null;
-        requestRepairs(currentPage.value);
-    } catch (error) {
-        toast.error(Object.values(error.response?.data?.errors || {}).flat()[0] || 'Không thể xác nhận trả máy');
-    } finally {
-        returnSubmitting.value = false;
-    }
-};
 
 const removeRepair = (repair) => removeRepairWithConfirm(repair, () => {
     closeRepairDetail();
@@ -517,20 +468,6 @@ const repairStatusClass = (repair) => {
     return statusClasses[repair?.status];
 };
 
-const confirmPayment = async (payment) => {
-    paymentLoading.value = true;
-    try {
-        await axios.post(route('repairs.return', paymentRepair.value.id), payment);
-        showRepairPaymentResult(paymentRepair.value, payment);
-        paymentRepair.value = null;
-        requestRepairs(currentPage.value);
-    } catch (error) {
-        const message = Object.values(error.response?.data?.errors || {}).flat()[0];
-        toast.error(message || 'Không thể xác nhận thanh toán');
-    } finally {
-        paymentLoading.value = false;
-    }
-};
 </script>
 
 <template>
@@ -631,31 +568,7 @@ const confirmPayment = async (payment) => {
                 </div>
             </div>
         </BaseModal>
-        <CheckoutModal
-            v-if="paymentRepair"
-            :key="paymentRepair.id"
-            :show="true"
-            :loading="paymentLoading"
-            :grand-total="Number(paymentRepair.final_cost || 0)"
-            :selected-customer="paymentRepair.customer?.id ? { id: paymentRepair.customer.id, full_name: paymentRepair.customer.name, debt_balance: paymentRepair.customer.debt_balance } : null"
-            :cart="[]"
-            @close="paymentRepair = null"
-            @confirm="confirmPayment"
-        >
-            <template #notice>
-                <RepairAccessoriesNotice :accessories="accessoriesOf(paymentRepair)" />
-            </template>
-        </CheckoutModal>
-        <BaseModal v-if="returnConfirmRepair" title="Xác nhận trả máy" size="md" @close="!returnSubmitting && (returnConfirmRepair = null)">
-            <div class="space-y-4">
-                <p class="text-sm text-slate-600">Phiếu <strong>{{ returnConfirmRepair.code }}</strong> không phát sinh thanh toán. Kiểm tra phụ kiện trước khi giao máy cho khách.</p>
-                <RepairAccessoriesNotice :accessories="accessoriesOf(returnConfirmRepair)" />
-                <div class="flex justify-end gap-2 border-t border-slate-100 pt-3">
-                    <button type="button" :disabled="returnSubmitting" class="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50" @click="returnConfirmRepair = null">Quay lại</button>
-                    <button type="button" :disabled="returnSubmitting" class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50" @click="confirmZeroReturn">{{ returnSubmitting ? 'Đang xác nhận...' : 'Xác nhận trả máy' }}</button>
-                </div>
-            </div>
-        </BaseModal>
+
         <PrintPreviewModal :show="Boolean(printPreviewUrl)" title="Xem trước phiếu sửa chữa" :src="printPreviewUrl" @close="printPreviewUrl = ''" />
     </div>
 </template>

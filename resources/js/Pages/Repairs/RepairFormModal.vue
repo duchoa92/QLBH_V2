@@ -22,14 +22,28 @@ import { imageUrl } from '@/utils/imageUrl';
 import { Barcode, History, KeyRound, Search, ShieldAlert, Smartphone, Trash2, UserRound } from 'lucide-vue-next';
 
 const emit = defineEmits(['close', 'updated']);
-const props = defineProps({ initialRepair: { type: Object, default: null }, startAt: { type: String, default: 'repair' }, onCompleted: Function, onPay: Function, prefillImei: { type: String, default: '' }, tradeAdjustmentId: { type: [Number, String], default: null }, modalId: { type: Number, default: null } });
+const props = defineProps({ initialRepair: { type: Object, default: null }, startAt: { type: String, default: 'repair' }, prefillImei: { type: String, default: '' }, tradeAdjustmentId: { type: [Number, String], default: null }, modalId: { type: Number, default: null } });
 const step = ref(props.initialRepair ? props.startAt : 'intake');
 const createdRepair = ref(props.initialRepair || null);
 const progressModalRef = ref(null);
-// Mở từ trang Sửa chữa thì dùng hộp thanh toán của trang; mở từ nơi khác (nút toàn cục) thì tự mở modal thanh toán.
-const openRepairPayment = (repair) => openModal(RepairPaymentModal, { props: { repair } });
-const handleCompleted = (repair) => (props.onCompleted ? props.onCompleted(repair) : openRepairPayment(repair));
-const handlePay = (repair) => (props.onPay ? props.onPay(repair) : openRepairPayment(repair));
+// Đóng quy trình sửa trước rồi mới mở thanh toán: kho modal chỉ hiển thị cái trên cùng, và cách này
+// chạy giống nhau dù mở từ trang Sửa chữa hay từ nút "Nhận máy sửa" ở bất kỳ trang nào.
+const openRepairPayment = (repair) => {
+    emit('updated');
+    closeRepairModal();
+    openModal(RepairPaymentModal, { props: { repair } });
+};
+const progressRevision = ref(0);
+const onReopened = (repair) => {
+    createdRepair.value = repair;
+    workflowStage.value = 'progress';
+    progressRevision.value += 1; // dựng lại bước sửa để nạp linh kiện đã hoàn kho
+    emit('updated');
+};
+const onHistoryEdited = (repair) => {
+    createdRepair.value = repair;
+    emit('updated');
+};
 
 const closeRepairModal = () => {
     if (props.modalId !== null) {
@@ -1447,6 +1461,8 @@ const onWorkflowStageChange = (stage) => {
 };
 
 const selectWorkflowStep = (status) => {
+    // Đang lưu thì không đổi bước, tránh mất bước mở thanh toán.
+    if (progressModalRef.value?.footerBusy) return;
     if (status === 'pending') {
         if (step.value === 'repair' && progressModalRef.value?.hasUnsavedChanges
             && !window.confirm('Bạn có thay đổi tiến trình chưa lưu. Quay lại và bỏ các thay đổi này?')) return;
@@ -1517,14 +1533,16 @@ const selectWorkflowStep = (status) => {
         <RepairProgressModal
             v-if="step === 'repair' && createdRepair"
             ref="progressModalRef"
-            :key="createdRepair.id"
+            :key="`${createdRepair.id}-${progressRevision}`"
             :repair="createdRepair"
             embedded
             @close="closeRepairModal"
             @updated="onProgressUpdated"
             @stage-change="onWorkflowStageChange"
-            @completed="handleCompleted($event)"
-            @pay="handlePay($event)"
+            @completed="openRepairPayment($event)"
+            @pay="openRepairPayment($event)"
+            @reopened="onReopened"
+            @history-edited="onHistoryEdited"
         />
         <template v-else>
         <div v-if="credentialsLoadFailed && step === 'intake'" class="mb-3 flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
