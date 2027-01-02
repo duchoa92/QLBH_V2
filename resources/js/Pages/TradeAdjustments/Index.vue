@@ -11,6 +11,10 @@ import { formatMoney } from '@/utils/format'
 import ScanPicker from './ScanPicker.vue'
 import BarcodeCameraButton from '@/Components/BarcodeCameraButton.vue'
 import ReturnExchangeModal from './ReturnExchangeModal.vue'
+import LoanCard from './LoanCard.vue'
+import LoanCreateModal from './LoanCreateModal.vue'
+import LoanReturnModal from './LoanReturnModal.vue'
+import { fetchProductOption, isImeiProduct } from './loan'
 import { toast } from 'vue-sonner'
 import HighlightText from '@/Components/UI/HighlightText.vue'
 
@@ -64,6 +68,10 @@ watch(search, () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => 
 onBeforeUnmount(() => { clearTimeout(searchTimer); clearTimeout(deviceTimer) })
 
 const showReturn = ref(false)
+const showLoan = ref(false)
+const loanReturn = ref(null)
+const isLoan = (doc) => ['borrow', 'lend'].includes(doc.kind)
+const loanSaved = () => { showLoan.value = false; loanReturn.value = null; load() }
 const rows = computed(() => props.documents?.data || [])
 const summary = computed(() => ({
     count: props.documents?.total ?? rows.value.length,
@@ -84,7 +92,7 @@ const startActions = computed(() => ({
         { id: 'return', title: 'Trả / đổi hàng', desc: 'Khách trả lại hoặc đổi món đã mua', steps: 'Tìm đơn → Chọn hàng → Hoàn tiền hoặc đổi', icon: Undo2, run: () => { showReturn.value = true } },
     ],
     supplier: [{ id: 'supplier', title: 'Gửi bảo hành / trả hàng NCC', desc: 'Máy hoặc hàng lỗi gửi về nhà cung cấp', steps: 'Tìm máy → Gửi đi → Nhận về hoặc hoàn tiền', icon: Truck, scan: true, run: () => openWizard('supplier') }],
-    interstore: [{ id: 'interstore', title: 'Tạo phiếu mượn / cho mượn', desc: 'Giao nhận hàng với cửa hàng khác', steps: 'Chọn hàng → Theo dõi → Quyết toán', icon: Handshake, run: () => openWizard('interstore') }],
+    interstore: [{ id: 'interstore', title: 'Tạo phiếu vay / cho mượn', desc: 'Nhập hàng vay hoặc xuất hàng cho mượn', steps: 'Chọn hàng, IMEI → Kho cập nhật → Trả bằng tiền hoặc hàng', icon: Handshake, run: () => { showLoan.value = true } }],
 }[activeTab.value] || []))
 
 const expanded = ref({})
@@ -114,7 +122,7 @@ const warrantyOptions = [
 const runOption = (doc, action) => (action === 'repair' ? startRepair(doc) : openDialog(doc, action))
 
 /* ------------------------------------------------------------------ Xử lý hồ sơ */
-const dialog = reactive({ open: false, doc: null, action: '', note: '', supplier_id: '', busy: false, replacement: null, replacement_quantity: 1, to_supplier: false, new_imei: '', new_serial: '', new_cost_price: '', replacement_variant_id: '', replacement_unit_price: '', amount: ''})
+const dialog = reactive({ open: false, doc: null, action: '', note: '', supplier_id: '', busy: false, replacement: null, replacement_quantity: 1, to_supplier: false, new_imei: '', new_serial: '', new_cost_price: '', replacement_variant_id: '', replacement_unit_price: '', amount: '', new_variants: [], new_variant_id: ''})
 // Đổi sang sản phẩm khác thì bỏ biến thể đã chọn trước đó.
 watch(() => dialog.replacement, () => { dialog.replacement_variant_id = '' })
 const actionMeta = {
@@ -127,8 +135,17 @@ const actionMeta = {
     complete: { title: 'Hoàn tất hồ sơ', hint: 'Xác nhận đã xử lý xong và (với bảo hành khách) đã trả máy cho khách.', button: 'Hoàn tất', tone: 'emerald' },
 }
 function openDialog(doc, action) {
-    Object.assign(dialog, { open: true, doc, action, note: '', supplier_id: '', busy: false, replacement: null, replacement_quantity: Number(deviceOf(doc)?.quantity || doc.items?.[0]?.quantity || 1), to_supplier: false, new_imei: '', new_serial: '', new_cost_price: '' , replacement_variant_id: '', replacement_unit_price: '', amount: ''})
+    Object.assign(dialog, { open: true, doc, action, note: '', supplier_id: '', busy: false, replacement: null, replacement_quantity: Number(deviceOf(doc)?.quantity || doc.items?.[0]?.quantity || 1), to_supplier: false, new_imei: '', new_serial: '', new_cost_price: '' , replacement_variant_id: '', replacement_unit_price: '', amount: '', new_variants: [], new_variant_id: ''})
+    if (action === 'supplier_exchange') loadNewVariants(doc)
     if (action === 'exchange_now' || action === 'send_supplier') dialog.supplier_id = defaultSupplierOf(doc)
+}
+// NCC đổi hàng có thể về phiên bản khác (màu, dung lượng…): cho chọn biến thể nhận về.
+async function loadNewVariants(doc) {
+    const item = doc.items?.[0]
+    const option = await fetchProductOption(item?.product)
+    if (dialog.doc?.id !== doc.id || !option?.variants?.length) return
+    dialog.new_variants = option.variants
+    dialog.new_variant_id = item.variant_id || ''
 }
 function submitDialog() {
     const meta = actionMeta[dialog.action]
@@ -153,6 +170,10 @@ function submitDialog() {
     if (dialog.action === 'supplier_exchange') {
         if (first?.product_imei_id && !dialog.new_imei.trim() && !dialog.new_serial.trim()) return toast.error('Nhập hoặc quét IMEI / Serial máy NCC đổi cho.')
         Object.assign(payload, { new_imei: dialog.new_imei.trim() || undefined, new_serial: dialog.new_serial.trim() || undefined, new_cost_price: dialog.new_cost_price === '' ? undefined : Number(dialog.new_cost_price) })
+        if (dialog.new_variants.length) {
+            if (!dialog.new_variant_id) return toast.error('Chọn biến thể nhận về.')
+            payload.new_variant_id = dialog.new_variant_id
+        }
         if (!first?.product_imei_id) payload.replacement_quantity = Number(dialog.replacement_quantity || 1)
     }
     dialog.busy = true
@@ -177,6 +198,7 @@ function pickSettleProduct(doc, option) {
     settlementFor(doc).product_id = option?.product_id || ''
     settlementFor(doc).picked = option || null
     settlementFor(doc).quantity = 1
+    settlementFor(doc).variant_id = option?.matched_variant_id || ''
     if (option) onSettleProduct(doc)
     else imeiOptions.value[doc.id] = []
 }
@@ -194,6 +216,8 @@ async function onSettleProduct(doc) {
 function settle(doc) {
     const { picked, ...payload } = settlement.value[doc.id]
     if (payload.method === 'product' && !payload.product_id) return toast.error('Chọn sản phẩm giao / nhận.')
+    if (payload.method === 'product' && picked?.variants?.length && !payload.variant_id) return toast.error('Chọn biến thể.')
+    if (payload.method !== 'product' || !payload.variant_id) delete payload.variant_id
     router.post(route('trade-adjustments.settle', doc.id), payload, {
         preserveScroll: true,
         onSuccess: () => { toast.success('Đã ghi nhận quyết toán'); delete settlement.value[doc.id] },
@@ -206,11 +230,10 @@ const wizard = reactive({ open: false, step: 1, tab: 'customer', query: '', sear
 let deviceTimer = null
 let deviceSeq = 0
 const wizardKinds = computed(() => kindsFor(wizard.tab))
-const isInterstore = computed(() => wizard.tab === 'interstore')
 
 function openWizard(tab = activeTab.value, query = '') {
-    Object.assign(wizard, { open: true, step: tab === 'interstore' ? 2 : 1, tab, query, results: [], searched: false, device: null, manual: false, kind: kindsFor(tab)[0], resolution: 'refund', reason: '', amount: '', due_date: '', note: '', supplier_id: '', saving: false })
-    wizard.party_type = tab === 'interstore' ? 'store' : tab
+    Object.assign(wizard, { open: true, step: 1, tab, query, results: [], searched: false, device: null, manual: false, kind: kindsFor(tab)[0], resolution: 'refund', reason: '', amount: '', due_date: '', note: '', supplier_id: '', saving: false })
+    wizard.party_type = tab
     wizard.party_id = ''; wizard.party_name = ''
     wizard.items = [{ product_id: '', quantity: 1, unit_amount: 0, imei: '', serial: '' }]
     if (query) searchDevices()
@@ -262,18 +285,17 @@ const warrantyAlert = computed(() => {
 })
 const canSubmit = computed(() => {
     if (wizard.saving) return false
-    if (isInterstore.value) return wizard.items.every(i => i.product_id && i.quantity > 0) && (wizard.party_type !== 'store' ? wizard.party_id : wizard.party_name.trim())
-    if (wizard.manual) return wizard.items.every(i => i.product_id && i.quantity > 0 && (!needsNewImei(i) || i.imei?.trim() || i.serial?.trim())) && (wizard.party_id || wizard.party_name)
+    if (wizard.manual) return wizard.items.every(i => i.product_id && i.quantity > 0 && (!i.picked?.variants?.length || i.variant_id) && (!needsNewImei(i) || i.imei?.trim() || i.serial?.trim())) && (wizard.party_id || wizard.party_name)
     if (!wizard.device || !wizardAllowed.value?.ok) return false
     if (needsReason.value && !wizard.reason.trim()) return false
     if (wizard.kind === 'customer_return' && (Number(wizard.amount) < 0 || Number(wizard.amount) > deviceLinePrice.value)) return false
     return true
 })
 function submitWizard() {
-    const kind = isInterstore.value ? (wizard.kind === 'lend' ? 'lend' : 'borrow') : wizard.kind
+    const kind = wizard.kind
     const payload = { kind, due_date: wizard.due_date || undefined, note: wizard.note || undefined, reason: wizard.reason || undefined }
-    if (isInterstore.value || wizard.manual) {
-        Object.assign(payload, { party_type: wizard.party_type, party_id: wizard.party_id || undefined, party_name: wizard.party_name || undefined, resolution: kind === 'customer_return' ? wizard.resolution : undefined, items: wizard.items.map(i => needsNewImei(i) ? { new_device: { product_id: i.product_id, imei: i.imei?.trim() || undefined, serial: i.serial?.trim() || undefined, cost_price: i.unit_amount === '' ? undefined : Number(i.unit_amount), supplier_id: wizard.party_id || undefined } } : { product_id: i.product_id, quantity: i.quantity, unit_amount: i.unit_amount }) })
+    if (wizard.manual) {
+        Object.assign(payload, { party_type: wizard.party_type, party_id: wizard.party_id || undefined, party_name: wizard.party_name || undefined, resolution: kind === 'customer_return' ? wizard.resolution : undefined, items: wizard.items.map(i => needsNewImei(i) ? { new_device: { product_id: i.product_id, imei: i.imei?.trim() || undefined, serial: i.serial?.trim() || undefined, variant_id: i.variant_id || undefined, cost_price: i.unit_amount === '' ? undefined : Number(i.unit_amount), supplier_id: wizard.party_id || undefined } } : { product_id: i.product_id, variant_id: i.variant_id || undefined, quantity: i.quantity, unit_amount: i.unit_amount }) })
     } else {
         const d = wizard.device
         Object.assign(payload, {
@@ -286,24 +308,24 @@ function submitWizard() {
     wizard.saving = true
     router.post(route('trade-adjustments.store'), payload, {
         preserveScroll: true,
-        onSuccess: () => { toast.success('Đã tạo hồ sơ'); wizard.open = false; activeTab.value = isInterstore.value ? 'interstore' : wizard.tab; stage.value = 'open'; load() },
+        onSuccess: () => { toast.success('Đã tạo hồ sơ'); wizard.open = false; activeTab.value = wizard.tab; stage.value = 'open'; load() },
         onError: (e) => toast.error(Object.values(e)[0] || 'Không thể tạo hồ sơ'),
         onFinish: () => { wizard.saving = false },
     })
 }
-watch(() => wizard.tab, (t) => { if (wizard.open && !wizard.device) { wizard.kind = kindsFor(t)[0]; wizard.party_type = t === 'interstore' ? 'store' : t } })
+watch(() => wizard.tab, (t) => { if (wizard.open && !wizard.device) { wizard.kind = kindsFor(t)[0]; wizard.party_type = t } })
 watch(() => wizard.kind, (k) => {
-    if (isInterstore.value) wizard.party_type = 'store'
-    if (wizard.manual) wizard.party_type = k.startsWith('customer_') ? 'customer' : k.startsWith('supplier_') ? 'supplier' : 'store'
+    if (wizard.manual) wizard.party_type = k.startsWith('customer_') ? 'customer' : k.startsWith('supplier_') ? 'supplier' : wizard.tab
 })
 function addItem() { wizard.items.push({ product_id: '', quantity: 1, unit_amount: 0, imei: '', serial: '' }) }
 // Dòng là thiết bị IMEI chưa có trong dữ liệu (chỉ khi gửi NCC): phải nhập IMEI / Serial, hệ thống tự thêm máy.
-const needsNewImei = (item) => wizard.tab === 'supplier' && !isInterstore.value && !!item.picked?.manage_stock_by_serial
+const needsNewImei = (item) => wizard.tab === 'supplier' && isImeiProduct(item.picked)
 function manualProductChanged(item) { item.unit_amount = Number(productById(item.product_id)?.cost_price || 0) }
 function pickManualProduct(item, option) {
     item.picked = option || null
     item.product_id = option?.product_id || ''
     item.imei = ''; item.serial = ''
+    item.variant_id = option?.matched_variant_id || ''
     if (option?.manage_stock_by_serial && wizard.tab === 'supplier') item.quantity = 1
     if (option) item.unit_amount = Number(option.cost_price || productById(option.product_id)?.cost_price || 0)
     // NCC mặc định: nhà cung cấp của máy / lần nhập gần nhất của sản phẩm.
@@ -382,7 +404,9 @@ const stepIndex = (doc) => {
         </section>
 
         <div class="space-y-3">
-            <article v-for="doc in rows" :key="doc.id" class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            <template v-for="doc in rows" :key="doc.id">
+            <LoanCard v-if="isLoan(doc)" :doc="doc" :party-name="partyName(doc)" :party-phone="partyPhone(doc)" :keyword="search" :can-create="canCreate" @settle="d => (loanReturn = d)" />
+            <article v-else class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                 <div class="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2.5">
                     <span class="rounded-full px-2.5 py-0.5 text-xs font-bold ring-1 ring-inset" :class="stageMeta[doc.stage]?.class">{{ stageMeta[doc.stage]?.label || doc.stage }}</span>
                     <span class="text-sm font-bold text-slate-900">{{ labels[doc.kind] }}</span>
@@ -487,6 +511,7 @@ const stepIndex = (doc) => {
                                 </div>
                                 <div v-if="settlementFor(doc).method === 'product'" class="space-y-2">
                                     <ScanPicker :model-value="settlementFor(doc).picked || null" scope="product" :with-imei-products="!isIncoming(doc)" placeholder="Quét mã hoặc gõ tên sản phẩm…" @select="o => pickSettleProduct(doc, o)" />
+                                    <select v-if="settlementFor(doc).picked?.variants?.length" v-model="settlementFor(doc).variant_id" required class="w-full rounded-md border-slate-300 py-1.5 text-xs"><option value="">Chọn biến thể</option><option v-for="v in settlementFor(doc).picked.variants" :key="v.id" :value="v.id">{{ v.label }} · tồn {{ v.stock }}</option></select>
                                     <label v-if="settlementFor(doc).picked" class="flex items-center gap-2 text-xs text-slate-600">Số lượng<input v-model="settlementFor(doc).quantity" type="number" min="1" required class="w-20 rounded-md border-slate-300 py-1 text-xs"></label>
                                     <select v-if="imeiOptions[doc.id]?.length || productById(settlementFor(doc).product_id)?.manage_stock_by_serial" v-model="settlementFor(doc).product_imei_id" required class="w-full rounded-md border-slate-300 py-1.5 text-xs"><option value="">Chọn IMEI giao cho khách</option><option v-for="i in imeiOptions[doc.id]" :key="i.id" :value="i.id">{{ i.imei || i.serial }}</option></select>
                                 </div>
@@ -499,6 +524,7 @@ const stepIndex = (doc) => {
                     </div>
                 </div>
             </article>
+            </template>
 
             <div v-if="!rows.length" class="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
                 <div class="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-400"><ClipboardList class="h-5 w-5" /></div>
@@ -511,6 +537,8 @@ const stepIndex = (doc) => {
     </main>
 
     <ReturnExchangeModal v-if="showReturn" :suppliers="suppliers" @close="showReturn = false" />
+    <LoanCreateModal v-if="showLoan" :suppliers="suppliers" @close="showLoan = false" @saved="loanSaved" />
+    <LoanReturnModal v-if="loanReturn" :key="loanReturn.id" :doc="loanReturn" :party-name="partyName(loanReturn)" @close="loanReturn = null" @saved="loanSaved" />
 
     <!-- Hộp thoại xử lý hồ sơ -->
     <div v-if="dialog.open" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" @click.self="dialog.open = false">
@@ -549,6 +577,9 @@ const stepIndex = (doc) => {
 
                 <!-- NCC đổi máy mới: IMEI / Serial mới (hoặc số lượng với hàng không IMEI) -->
                 <template v-if="dialog.action === 'supplier_exchange'">
+                    <label v-if="dialog.new_variants.length" class="block text-sm font-medium text-slate-700">Biến thể nhận về
+                        <select v-model="dialog.new_variant_id" class="mt-1 w-full rounded-lg border-slate-300 font-normal"><option value="">Chọn biến thể</option><option v-for="v in dialog.new_variants" :key="v.id" :value="v.id">{{ v.label }} · tồn {{ v.stock }}</option></select>
+                    </label>
                     <template v-if="dialog.doc.items?.[0]?.product_imei_id">
                         <div class="text-sm font-medium text-slate-700">IMEI máy mới <span class="text-rose-500">*</span><div class="mt-1 flex items-center gap-1"><input v-model="dialog.new_imei" autofocus class="min-w-0 flex-1 rounded-lg border-slate-300 font-mono font-normal" placeholder="Quét hoặc nhập IMEI máy NCC đổi" @keydown.enter.prevent><BarcodeCameraButton @scanned="(code) => (dialog.new_imei = code)" /></div></div>
                         <div class="text-sm font-medium text-slate-700">Serial máy mới (nếu có)<div class="mt-1 flex items-center gap-1"><input v-model="dialog.new_serial" class="min-w-0 flex-1 rounded-lg border-slate-300 font-mono font-normal" @keydown.enter.prevent><BarcodeCameraButton @scanned="(code) => (dialog.new_serial = code)" /></div></div>
@@ -574,20 +605,20 @@ const stepIndex = (doc) => {
         <section class="my-4 w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
             <header class="flex items-start justify-between border-b border-slate-200 px-5 py-4">
                 <div>
-                    <h2 class="text-lg font-bold text-slate-900">{{ isInterstore ? 'Tạo phiếu vay / cho vay' : wizard.tab === 'supplier' ? 'Gửi nhà cung cấp' : 'Tiếp nhận từ khách' }}</h2>
-                    <p v-if="!isInterstore" class="mt-1 text-sm text-slate-500">{{ wizard.step === 1 ? 'Tìm theo IMEI, Serial, mã hóa đơn, tên/SĐT khách hoặc tên máy' : 'Hệ thống đã lấy sẵn khách, hóa đơn, giá bán và hạn bảo hành' }}</p>
+                    <h2 class="text-lg font-bold text-slate-900">{{ wizard.tab === 'supplier' ? 'Gửi nhà cung cấp' : 'Tiếp nhận từ khách' }}</h2>
+                    <p class="mt-1 text-sm text-slate-500">{{ wizard.step === 1 ? 'Tìm theo IMEI, Serial, mã hóa đơn, tên/SĐT khách hoặc tên máy' : 'Hệ thống đã lấy sẵn khách, hóa đơn, giá bán và hạn bảo hành' }}</p>
                 </div>
                 <button @click="wizard.open = false" class="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X class="h-5 w-5" /></button>
             </header>
 
-            <ol v-if="!isInterstore" class="flex items-center gap-2 border-b border-slate-100 px-5 py-2.5 text-xs">
+            <ol class="flex items-center gap-2 border-b border-slate-100 px-5 py-2.5 text-xs">
                 <li v-for="(label, i) in ['Tìm máy', 'Chọn nghiệp vụ & xác nhận']" :key="label" class="flex items-center gap-1.5" :class="wizard.step === i + 1 ? 'font-bold text-indigo-700' : wizard.step > i + 1 ? 'text-emerald-600' : 'text-slate-400'">
                     <span class="flex h-5 w-5 items-center justify-center rounded-full text-[11px]" :class="wizard.step === i + 1 ? 'bg-indigo-600 text-white' : wizard.step > i + 1 ? 'bg-emerald-500 text-white' : 'bg-slate-200'"><Check v-if="wizard.step > i + 1" class="h-3 w-3" /><template v-else>{{ i + 1 }}</template></span>{{ label }}
                 </li>
             </ol>
 
             <!-- Bước 1: tìm thiết bị -->
-            <div v-if="wizard.step === 1 && !isInterstore" class="space-y-3 p-5">
+            <div v-if="wizard.step === 1" class="space-y-3 p-5">
                 <div class="inline-flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
                     <button v-for="t in tabs.slice(0, 2)" :key="t.id" type="button" @click="wizard.tab = t.id" class="rounded-md px-3 py-1.5" :class="wizard.tab === t.id ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'">{{ t.title }}</button>
                 </div>
@@ -619,7 +650,7 @@ const stepIndex = (doc) => {
             </div>
 
             <!-- Bước 2 (có thiết bị): nghiệp vụ -->
-            <form v-else-if="wizard.device && !isInterstore" class="space-y-4 p-5" @submit.prevent="submitWizard">
+            <form v-else-if="wizard.device" class="space-y-4 p-5" @submit.prevent="submitWizard">
                 <button type="button" class="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-indigo-600" @click="backToSearch"><ArrowLeft class="h-3.5 w-3.5" />Chọn thiết bị khác</button>
 
                 <div class="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
@@ -691,9 +722,9 @@ const stepIndex = (doc) => {
                 <footer class="flex justify-end gap-2 border-t border-slate-100 pt-4"><button type="button" @click="wizard.open = false" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Hủy</button><button :disabled="!canSubmit" class="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"><Loader2 v-if="wizard.saving" class="h-4 w-4 animate-spin" />Tạo hồ sơ</button></footer>
             </form>
 
-            <!-- Chọn theo sản phẩm (không IMEI) và vay mượn -->
+            <!-- Chọn theo sản phẩm -->
             <form v-else class="space-y-4 p-5" @submit.prevent="submitWizard">
-                <button v-if="!isInterstore" type="button" class="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-indigo-600" @click="backToSearch"><ArrowLeft class="h-3.5 w-3.5" />Quay lại tìm thiết bị</button>
+                <button type="button" class="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-indigo-600" @click="backToSearch"><ArrowLeft class="h-3.5 w-3.5" />Quay lại tìm thiết bị</button>
                 <div class="grid gap-3 sm:grid-cols-2">
                     <label class="text-sm font-medium text-slate-700">Nghiệp vụ<select v-model="wizard.kind" class="mt-1.5 w-full rounded-lg border-slate-300 font-normal"><option v-for="k in wizardKinds" :key="k" :value="k">{{ labels[k] }}</option></select></label>
                     <label v-if="wizard.party_type === 'customer'" class="text-sm font-medium text-slate-700">Khách hàng<select v-model="wizard.party_id" required class="mt-1.5 w-full rounded-lg border-slate-300 font-normal"><option value="">Chọn khách hàng</option><option v-for="c in customers" :key="c.id" :value="c.id">{{ c.full_name }} · {{ c.phone }}</option></select></label>
@@ -707,9 +738,10 @@ const stepIndex = (doc) => {
                     <div class="mb-2 flex items-center justify-between"><h3 class="text-sm font-semibold text-slate-800">Sản phẩm</h3><button type="button" @click="addItem" class="inline-flex items-center gap-1 text-sm font-medium text-indigo-600"><Plus class="h-4 w-4" />Thêm dòng</button></div>
                     <div class="space-y-2">
                         <div v-for="(item, index) in wizard.items" :key="index" class="grid gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-[minmax(0,2fr)_80px_130px]">
-                            <ScanPicker :model-value="item.picked || null" scope="product" :with-imei-products="isInterstore || wizard.tab === 'supplier'" placeholder="Quét mã vạch / SKU hoặc nhập tên sản phẩm…" @select="o => pickManualProduct(item, o)" />
+                            <ScanPicker :model-value="item.picked || null" scope="product" :with-imei-products="wizard.tab === 'supplier'" placeholder="Quét mã vạch / SKU hoặc nhập tên sản phẩm…" @select="o => pickManualProduct(item, o)" />
                             <input v-model.number="item.quantity" type="number" min="1" required class="rounded-lg border-slate-300 text-sm" placeholder="SL">
                             <input v-model.number="item.unit_amount" type="number" min="0" class="rounded-lg border-slate-300 text-sm" :placeholder="needsNewImei(item) ? 'Giá vốn' : 'Đơn giá'">
+                            <select v-if="item.picked?.variants?.length" v-model="item.variant_id" required class="rounded-lg border-slate-300 text-sm sm:col-span-3"><option value="">Chọn biến thể</option><option v-for="v in item.picked.variants" :key="v.id" :value="v.id">{{ v.label }} · tồn {{ v.stock }}</option></select>
                             <div v-if="needsNewImei(item)" class="grid gap-2 sm:col-span-3 sm:grid-cols-2">
                                 <div class="flex items-center gap-1"><input v-model="item.imei" autocomplete="off" class="min-w-0 flex-1 rounded-lg border-slate-300 font-mono text-sm" placeholder="Quét / nhập IMEI máy cần gửi *" @keydown.enter.prevent><BarcodeCameraButton @scanned="(code) => (item.imei = code)" /></div>
                                 <div class="flex items-center gap-1"><input v-model="item.serial" autocomplete="off" class="min-w-0 flex-1 rounded-lg border-slate-300 font-mono text-sm" placeholder="Serial (nếu có)" @keydown.enter.prevent><BarcodeCameraButton @scanned="(code) => (item.serial = code)" /></div>
@@ -717,8 +749,8 @@ const stepIndex = (doc) => {
                             </div>
                         </div>
                     </div>
-                    <p v-if="!isInterstore && wizard.tab !== 'supplier'" class="mt-2 text-xs text-slate-400">Sản phẩm quản lý theo IMEI không hiện ở đây — hãy tìm đúng thiết bị ở bước trước để tồn kho theo IMEI không bị lệch.</p>
-                    <p v-if="wizard.tab === 'supplier' && !isInterstore" class="mt-2 text-xs text-slate-400">Thiết bị đã có trong dữ liệu: quay lại bước tìm và quét IMEI. Chỉ thêm ở đây khi máy chưa có trong hệ thống.</p>
+                    <p v-if="wizard.tab !== 'supplier'" class="mt-2 text-xs text-slate-400">Sản phẩm quản lý theo IMEI không hiện ở đây — hãy tìm đúng thiết bị ở bước trước để tồn kho theo IMEI không bị lệch.</p>
+                    <p v-if="wizard.tab === 'supplier'" class="mt-2 text-xs text-slate-400">Thiết bị đã có trong dữ liệu: quay lại bước tìm và quét IMEI. Chỉ thêm ở đây khi máy chưa có trong hệ thống.</p>
                 </div>
                 <footer class="flex justify-end gap-2 border-t border-slate-100 pt-4"><button type="button" @click="wizard.open = false" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Hủy</button><button :disabled="!canSubmit" class="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"><Loader2 v-if="wizard.saving" class="h-4 w-4 animate-spin" />Lưu phiếu</button></footer>
             </form>

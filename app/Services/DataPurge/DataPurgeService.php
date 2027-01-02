@@ -515,6 +515,13 @@ class DataPurgeService
         $touched = [];
         $newImeis = [];
 
+        // Vay / mượn theo luồng mới tự hoàn kho theo đúng IMEI / lô đã ghi; phần còn lại (phiếu cũ) xử lý như trước.
+        if (in_array($doc->kind, ['borrow', 'lend'], true)) {
+            app(\App\Services\TradeLoanService::class)->reverse($doc);
+            $doc->setRelation('items', $doc->items->whereNull('unit_cost')->values());
+            $doc->setRelation('settlements', $doc->settlements->whereNull('goods_cost')->values());
+        }
+
         $histories = ProductImeiHistory::query()
             ->where('reference_type', TradeAdjustment::class)->where('reference_id', $doc->id)->get()
             ->groupBy('product_imei_id');
@@ -599,7 +606,7 @@ class DataPurgeService
                         $factor = max(1, (int) ($item->saleItem?->conversion_factor ?: 1));
                         $this->adjustStock($productId, $variantId, -($qty * $factor), true);
                     } elseif ($item->return_condition === null) {
-                        $this->adjustStock($productId, null, -$qty, false);
+                        $this->adjustStock($productId, $variantId, -$qty, (bool) $variantId);
                     }
                     break;
                 case 'borrow':
@@ -607,17 +614,17 @@ class DataPurgeService
                     break;
                 case 'supplier_return':
                 case 'lend':
-                    $this->adjustStock($productId, null, $qty, false);
+                    $this->adjustStock($productId, $variantId, $qty, (bool) $variantId);
                     break;
                 case 'supplier_warranty':
                     // Chỉ phiếu gửi trực tiếp hàng trong kho (không liên kết phiếu khác, không biến thể) mới đụng tới tồn.
                     $product = Product::withTrashed()->find($productId);
-                    if ($doc->linked_adjustment_id || ! $product || $product->variants()->where('is_active', true)->exists()) {
+                    if ($doc->linked_adjustment_id || ! $product || (! $variantId && $product->variants()->where('is_active', true)->exists())) {
                         break;
                     }
                     $released = in_array($doc->stage, ['completed', 'rejected'], true) && ! in_array($doc->resolution, ['supplier_refund', 'supplier_exchange'], true);
                     $net = -$qty + ($released ? $qty : 0) + ($doc->resolution === 'supplier_exchange' ? (int) $item->replacement_quantity : 0);
-                    $this->adjustStock($productId, null, -$net, true);
+                    $this->adjustStock($productId, $variantId, -$net, true);
                     break;
             }
 
@@ -649,7 +656,7 @@ class DataPurgeService
             if (! $product || $product->manage_stock_by_serial || $product->product_type === 'imei') {
                 continue; // máy IMEI đã được hoàn ở bước 2 theo lịch sử IMEI của phiếu
             }
-            $this->adjustStock((int) $settlement->product_id, null, $incoming ? -(int) $settlement->quantity : (int) $settlement->quantity, false);
+            $this->adjustStock((int) $settlement->product_id, $settlement->variant_id ? (int) $settlement->variant_id : null, $incoming ? -(int) $settlement->quantity : (int) $settlement->quantity, (bool) $settlement->variant_id);
         }
 
         // 7) Công nợ khách do phiếu tạo ra: đảo số dư rồi xóa dòng sổ.

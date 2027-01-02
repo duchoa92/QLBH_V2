@@ -368,12 +368,14 @@ class WorkShiftController extends Controller
             ->where('trade_adjustment_settlements.method', 'cash')
             ->where('trade_adjustment_settlements.user_id', $shift->user_id)
             ->whereBetween('trade_adjustment_settlements.created_at', [$from, $to])
-            ->selectRaw('trade_adjustment_settlements.amount as amount, trade_adjustments.revenue_delta as delta')
+            ->selectRaw('trade_adjustment_settlements.amount as amount, trade_adjustments.revenue_delta as delta, trade_adjustments.kind as kind')
             ->get();
         $tradeCash = 0.0;
         foreach ($settlements as $row) {
             // Hồ sơ làm giảm doanh thu (hoàn tiền khách) -> chi tiền ra; ngược lại khách trả thêm -> thu vào.
-            $tradeCash += ((float) $row->delta < 0 ? -1 : 1) * (float) $row->amount;
+            // Trả nợ vay hàng -> chi tiền ra; thu tiền hàng cho mượn -> thu vào.
+            $out = $row->kind === 'borrow' || ($row->kind !== 'lend' && (float) $row->delta < 0);
+            $tradeCash += ($out ? -1 : 1) * (float) $row->amount;
         }
 
         return $debtCollected + $tradeCash;

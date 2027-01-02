@@ -53,8 +53,8 @@ class TradeAdjustmentController extends Controller
 
         $docs = TradeAdjustment::query()
             ->with([
-                'items.product:id,name,sku,manage_stock_by_serial', 'items.imei:id,imei,serial,status,supplier_id',
-                'settlements.product:id,name,sku', 'user:id,name',
+                'items.product:id,name,sku,manage_stock_by_serial,product_type', 'items.imei:id,imei,serial,status,supplier_id',
+                'settlements.product:id,name,sku', 'settlements.imei:id,imei,serial', 'settlements.variant:id,attributes,sku', 'items.variant:id,attributes,sku', 'user:id,name',
                 'sale:id,code', 'repair:id,code,status,imei', 'linkedAdjustment:id,code,kind,stage',
                 'replacements.product:id,name,sku', 'gifts.product:id,name',
             ])
@@ -113,7 +113,7 @@ class TradeAdjustmentController extends Controller
     {
         return response()->json(
             ProductImei::query()->where('product_id', $product->id)->where('status', ProductImei::STATUS_IN_STOCK)
-                ->orderBy('imei')->limit(200)->get(['id', 'imei', 'serial', 'sell_price'])
+                ->orderBy('imei')->limit(200)->get(['id', 'imei', 'serial', 'sell_price', 'cost_price', 'variant_id'])
         );
     }
 
@@ -130,16 +130,21 @@ class TradeAdjustmentController extends Controller
             'items.*.product_imei_id' => ['nullable', 'integer', 'exists:product_imeis,id'],
             'items.*.quantity' => ['nullable', 'integer', 'min:1'], 'items.*.unit_amount' => ['nullable', 'numeric', 'min:0'],
             'items.*.serial_number' => ['nullable', 'string', 'max:100'],
+            'items.*.variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
             // Thiết bị chưa có trong dữ liệu (chưa nhập kho / chưa bán) nhưng cần gửi bảo hành hoặc trả NCC.
             'items.*.new_device' => ['nullable', 'array'],
             'items.*.new_device.product_id' => ['required_with:items.*.new_device', 'integer', 'exists:products,id'],
             'items.*.new_device.imei' => ['nullable', 'string', 'max:100'],
             'items.*.new_device.serial' => ['nullable', 'string', 'max:100'],
+            'items.*.new_device.variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
             'items.*.new_device.cost_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.new_device.supplier_id' => ['nullable', 'integer', 'exists:suppliers,id'],
         ]);
 
         $kind = $data['kind'];
+        if (in_array($kind, ['borrow', 'lend'], true)) {
+            throw ValidationException::withMessages(['kind' => 'Vay / mượn hàng được lập ở tab Vay mượn.']);
+        }
         $requiredParty = str_starts_with($kind, 'customer_') ? 'customer' : (str_starts_with($kind, 'supplier_') ? 'supplier' : 'store');
         if ($data['party_type'] !== $requiredParty) {
             throw ValidationException::withMessages(['party_type' => 'Loại đối tượng không khớp với nghiệp vụ đã chọn.']);
@@ -261,6 +266,7 @@ class TradeAdjustmentController extends Controller
             'new_imei' => ['nullable', 'string', 'max:100'],
             'new_serial' => ['nullable', 'string', 'max:100'],
             'new_cost_price' => ['nullable', 'numeric', 'min:0'],
+            'new_variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
         ]);
 
         $redirect = null;
@@ -375,11 +381,15 @@ class TradeAdjustmentController extends Controller
             'method' => ['required', 'in:cash,bank,product,debt'], 'amount' => ['required', 'numeric', 'gt:0'],
             'product_id' => ['required_if:method,product', 'nullable', 'exists:products,id'],
             'product_imei_id' => ['nullable', 'integer', 'exists:product_imeis,id'],
+            'variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
             'quantity' => ['required_if:method,product', 'nullable', 'integer', 'min:1'], 'note' => ['nullable', 'string', 'max:1000'],
         ]);
 
         DB::transaction(function () use ($tradeAdjustment, $data): void {
             $doc = TradeAdjustment::query()->lockForUpdate()->findOrFail($tradeAdjustment->id);
+            if (in_array($doc->kind, ['borrow', 'lend'], true)) {
+                throw ValidationException::withMessages(['amount' => 'Phiếu vay / mượn trả ở tab Vay mượn.']);
+            }
             $amount = round((float) $data['amount'], 2);
             $due = max(0, (float) $doc->total_amount - (float) $doc->settled_amount);
             if ($amount > $due + 0.005) throw ValidationException::withMessages(['amount' => 'Số quyết toán vượt quá số dư còn lại.']);
@@ -404,8 +414,8 @@ class TradeAdjustmentController extends Controller
                     $this->history($imei, 'trade_exchange', $doc, 'Giao đổi theo hồ sơ '.$doc->code);
                     app(ImeiStockSynchronizer::class)->sync($product);
                 } else {
-                    if (! $incoming && (int) $product->stock < $qty) throw ValidationException::withMessages(['quantity' => 'Tồn kho không đủ để giao sản phẩm quyết toán.']);
-                    $incoming ? $product->increment('stock', $qty) : $product->decrement('stock', $qty);
+                    $variantId = ! empty($data['variant_id']) ? (int) $data['variant_id'] : null;
+                    $incoming ? $this->addStock($product, $qty, null, $variantId) : $this->takeStock($product, $qty, $variantId);
                 }
             }
             // Khách: "gạch nợ" khi cửa hàng phải hoàn tiền, "ghi nợ" khi khách phải bù thêm — số dư công nợ đổi thật.
@@ -426,7 +436,7 @@ class TradeAdjustmentController extends Controller
                     $customer->forceFill(['debt_balance' => $after])->save();
                 }
             }
-            TradeAdjustmentSettlement::create(['trade_adjustment_id' => $doc->id, 'method' => $data['method'], 'amount' => $amount, 'product_id' => $data['product_id'] ?? null, 'quantity' => $data['quantity'] ?? null, 'note' => $data['note'] ?? null, 'user_id' => auth()->id()]);
+            TradeAdjustmentSettlement::create(['trade_adjustment_id' => $doc->id, 'method' => $data['method'], 'amount' => $amount, 'product_id' => $data['product_id'] ?? null, 'variant_id' => $data['variant_id'] ?? null, 'quantity' => $data['quantity'] ?? null, 'note' => $data['note'] ?? null, 'user_id' => auth()->id()]);
             $doc->settled_amount = min((float) $doc->total_amount, (float) $doc->settled_amount + $amount);
             $doc->status = $doc->settled_amount + 0.005 >= $doc->total_amount ? 'settled' : 'open';
             $doc->save();
@@ -454,7 +464,7 @@ class TradeAdjustmentController extends Controller
         $unit = (float) $row['unit_amount'];
 
         $item = $doc->items()->create([
-            'product_id' => $row['product_id'], 'product_imei_id' => $imei?->id, 'sale_item_id' => $row['sale_item_id'] ?? null,
+            'product_id' => $row['product_id'], 'variant_id' => $imei ? $imei->variant_id : ($row['variant_id'] ?? null), 'product_imei_id' => $imei?->id, 'sale_item_id' => $row['sale_item_id'] ?? null,
             'quantity' => $qty, 'unit_amount' => $unit, 'line_amount' => $qty * $unit,
             'serial_number' => $row['serial_number'] ?? null, 'imei_status_before' => $imei?->status,
         ]);
@@ -477,15 +487,18 @@ class TradeAdjustmentController extends Controller
         if ($product->manage_stock_by_serial && in_array($kind, self::DEVICE_KINDS, true)) {
             throw ValidationException::withMessages(['items' => "{$product->name} quản lý theo IMEI: hãy chọn đúng thiết bị (tìm theo IMEI/Serial) thay vì chọn sản phẩm."]);
         }
-        if (in_array($kind, ['supplier_return', 'lend'], true) && (int) $product->stock < $qty) {
+        // Tồn kho phải đổi đúng biến thể (không chỉ tồn tổng của sản phẩm).
+        $variant = $this->variantOf($product, $row['variant_id'] ?? null);
+        $holderStock = (int) ($variant?->stock ?? $product->stock);
+        if ($kind === 'supplier_return' && $holderStock < $qty) {
             throw ValidationException::withMessages(['items' => "Tồn kho {$product->name} không đủ để xuất {$qty} sản phẩm."]);
         }
         // Hàng không IMEI còn trong kho (chưa bán) gửi NCC bảo hành: rời kho cho tới khi nhận lại / NCC đổi. Hàng của khách đã bán thì tồn không đổi.
-        if ($kind === 'supplier_warranty' && ! $doc->linked_adjustment_id && $product->variants()->where('is_active', true)->doesntExist()) {
-            $this->takeStock($product, $qty);
+        if ($kind === 'supplier_warranty' && ! $doc->linked_adjustment_id) {
+            $this->takeStock($product, $qty, $variant?->id);
         }
-        if (in_array($kind, ['customer_return', 'borrow'], true)) $product->increment('stock', $qty);
-        if (in_array($kind, ['supplier_return', 'lend'], true)) $product->decrement('stock', $qty);
+        if ($kind === 'customer_return') $this->addStock($product, $qty, null, $variant?->id);
+        if ($kind === 'supplier_return') $this->takeStock($product, $qty, $variant?->id);
     }
 
     /**
@@ -626,6 +639,9 @@ class TradeAdjustmentController extends Controller
                 'imei', 'serial', 'status', 'sold_at', 'sale_id', 'customer_id', 'customer_warranty_expires_at', 'customer_warranty_days',
                 'customer_warranty_voided_at', 'customer_warranty_void_reason', 'warranty_expired_at', 'imported_at', 'created_at', 'updated_at', 'deleted_at',
             ]);
+            if (! empty($data['new_variant_id'])) {
+                $new->variant_id = $this->variantOf(Product::query()->findOrFail($old->product_id), $data['new_variant_id'])->id;
+            }
             $new->forceFill([
                 'imei' => $code !== '' ? $code : null, 'serial' => $serial !== '' ? $serial : null,
                 'status' => ProductImei::STATUS_IN_STOCK, 'imported_at' => now(),
@@ -642,7 +658,8 @@ class TradeAdjustmentController extends Controller
         } else {
             $product = Product::query()->lockForUpdate()->findOrFail($item->product_id);
             $receiveQty = (int) ($data['replacement_quantity'] ?? $item->quantity);
-            $this->addStock($product, $receiveQty, isset($data['new_cost_price']) ? (float) $data['new_cost_price'] : null);
+            $variantId = $data['new_variant_id'] ?? $item->variant_id;
+            $this->addStock($product, $receiveQty, isset($data['new_cost_price']) ? (float) $data['new_cost_price'] : null, $variantId ? (int) $variantId : null);
             $update = ['replacement_product_id' => $product->id, 'replacement_imei_id' => null, 'replacement_quantity' => $receiveQty, 'replacement_serial' => null];
             $label = "{$product->name} × {$receiveQty}";
         }
@@ -695,23 +712,35 @@ class TradeAdjustmentController extends Controller
         return round($cost, 2);
     }
 
-    /** Cộng tồn hàng không theo IMEI (NCC đổi hàng về) kèm một lô mới để bán được ngay. */
-    private function addStock(Product $product, int $qty, ?float $cost = null): void
+    /** Cộng tồn hàng không theo IMEI (đúng biến thể) kèm một lô mới để bán được ngay. */
+    private function addStock(Product $product, int $qty, ?float $cost = null, ?int $variantId = null): void
     {
-        $this->assertSimpleStock($product);
-        app(StockBatchAllocator::class)->ensureCoverage($product->id, null);
+        $variant = $this->variantOf($product, $variantId);
+        app(StockBatchAllocator::class)->ensureCoverage($product->id, $variant?->id);
         ProductStockBatch::create([
-            'product_id' => $product->id, 'variant_id' => null, 'initial_quantity' => $qty, 'remaining_quantity' => $qty,
-            'cost_price' => round($cost ?? (float) $product->cost_price, 2), 'sell_price' => (float) $product->sell_price,
+            'product_id' => $product->id, 'variant_id' => $variant?->id, 'initial_quantity' => $qty, 'remaining_quantity' => $qty,
+            'cost_price' => round($cost ?? (float) ($variant?->cost_price ?? $product->cost_price), 2), 'sell_price' => (float) ($variant?->sell_price ?? $product->sell_price),
             'imported_at' => now()->toDateString(), 'is_opening_balance' => false,
         ]);
+        $variant?->increment('stock', $qty);
         $product->increment('stock', $qty);
+    }
+
+    /** Biến thể bắt buộc khi sản phẩm có biến thể đang bán. */
+    private function variantOf(Product $product, mixed $variantId): ?\App\Models\ProductVariant
+    {
+        if ($variantId) {
+            return \App\Models\ProductVariant::query()->lockForUpdate()->where('product_id', $product->id)->findOrFail((int) $variantId);
+        }
+        $this->assertSimpleStock($product);
+
+        return null;
     }
 
     private function assertSimpleStock(Product $product): void
     {
         if ($product->variants()->where('is_active', true)->exists()) {
-            throw ValidationException::withMessages(['replacement_product_id' => "{$product->name} có biến thể: hãy xử lý đổi qua đơn bán hàng để tồn đúng từng biến thể."]);
+            throw ValidationException::withMessages(['items' => "{$product->name} có biến thể: hãy chọn đúng biến thể."]);
         }
     }
 
@@ -743,7 +772,7 @@ class TradeAdjustmentController extends Controller
 
         $imei = new ProductImei();
         $imei->forceFill([
-            'product_id' => $product->id, 'variant_id' => null, 'supplier_id' => $supplierId,
+            'product_id' => $product->id, 'variant_id' => $this->variantOf($product, $device['variant_id'] ?? null)?->id, 'supplier_id' => $supplierId,
             'imei' => $code !== '' ? $code : null, 'serial' => $serial !== '' ? $serial : null,
             'status' => ProductImei::STATUS_IN_STOCK, 'condition' => 'new', 'is_used' => false,
             'cost_price' => isset($device['cost_price']) ? (float) $device['cost_price'] : (float) ($product->cost_price ?? 0),
@@ -782,8 +811,9 @@ class TradeAdjustmentController extends Controller
                     continue;
                 }
                 $product = Product::query()->lockForUpdate()->find($line->product_id);
-                if ($product && $product->variants()->where('is_active', true)->doesntExist()) {
-                    $this->addStock($product, (int) $line->quantity);
+                // Phiếu cũ không lưu biến thể thì lúc gửi cũng không trừ tồn, nên không cộng lại.
+                if ($product && ($line->variant_id || $product->variants()->where('is_active', true)->doesntExist())) {
+                    $this->addStock($product, (int) $line->quantity, null, $line->variant_id ? (int) $line->variant_id : null);
                 }
             }
         }

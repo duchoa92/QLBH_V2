@@ -449,6 +449,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/trade-adjustments/sales', [TradeReturnController::class, 'sales'])->middleware('permission:stock_imports.view')->name('trade-adjustments.sales');
     Route::post('/trade-adjustments/returns', [TradeReturnController::class, 'store'])->middleware('permission:stock_imports.create')->name('trade-adjustments.returns');
     Route::post('/trade-adjustments/{tradeAdjustment}/transition', [TradeAdjustmentController::class, 'transition'])->middleware('permission:stock_imports.create')->name('trade-adjustments.transition');
+    Route::post('/trade-adjustments/loans', [\App\Http\Controllers\TradeLoanController::class, 'store'])->middleware('permission:stock_imports.create')->name('trade-adjustments.loans.store');
+    Route::post('/trade-adjustments/{tradeAdjustment}/loan-returns', [\App\Http\Controllers\TradeLoanController::class, 'settle'])->middleware('permission:stock_imports.create')->name('trade-adjustments.loans.settle');
+    Route::post('/trade-adjustments/{tradeAdjustment}/loan-imeis', [\App\Http\Controllers\TradeLoanController::class, 'addImeis'])->middleware('permission:stock_imports.create')->name('trade-adjustments.loans.imeis');
     Route::post('/trade-adjustments', [TradeAdjustmentController::class, 'store'])->middleware('permission:stock_imports.create')->name('trade-adjustments.store');
     Route::post('/trade-adjustments/{tradeAdjustment}/settlements', [TradeAdjustmentController::class, 'settle'])->middleware('permission:stock_imports.create')->name('trade-adjustments.settle');
     Route::get('/expenses', [ExpenseController::class, 'index'])->middleware('permission:expenses.view')->name('expenses.index');

@@ -739,7 +739,25 @@ const infoCollapsed = ref(Boolean(props.initialRepair?.customer && props.initial
 watch([selectedCustomer, selectedDevice], ([customer, device]) => {
     infoCollapsed.value = Boolean(customer && !customer.is_new && device && (device.name || device.device_name) && device.source !== 'Thiết bị mới');
 });
-const hideInfoSections = computed(() => infoCollapsed.value && showSelectionSummary.value && !Object.keys(form.errors).length);
+const hideInfoSections = computed(() => !createdRepair.value && infoCollapsed.value && showSelectionSummary.value && !Object.keys(form.errors).length);
+// Đang sửa phiếu đã có thì mở sẵn hai mục khách hàng và thiết bị để sửa được ngay.
+watch(step, (value) => {
+    if (value !== 'intake' || !createdRepair.value) return;
+    customerInfoExpanded.value = true;
+    deviceInfoExpanded.value = true;
+}, { immediate: true });
+// Còn trong quy trình sửa thì sau khi sửa thông tin quay về quy trình, không đóng modal.
+const canReturnToRepair = computed(() => ['pending', 'repairing', 'done'].includes(createdRepair.value?.status));
+const returnToRepair = () => {
+    workflowStage.value = 'progress';
+    step.value = 'repair';
+};
+// Ảnh đã tải lên xong thì bỏ khỏi form, tránh lần lưu sau gửi lại.
+const clearUploadedImages = () => {
+    revokeImagePreviews();
+    form.images = [];
+    form.defaults('images', []);
+};
 
 // Ô tên khách cũng tìm được khách.
 const nameSuggestions = ref([]);
@@ -1385,9 +1403,12 @@ const submit = async () => {
                 };
             }
             toast.success('Đã cập nhật thông tin phiếu');
+            form.customer_id = createdRepair.value.customer?.id || form.customer_id;
+            clearUploadedImages();
             emit('updated');
-            // Sửa thông tin phiếu xong thì tự đóng modal (chỉ phiếu tạo mới mới đi tiếp sang bước sửa chữa).
-            closeRepairModal();
+            // Phiếu còn trong quy trình thì quay lại bước sửa; đã trả khách / đã hủy thì không còn bước nào để làm.
+            if (canReturnToRepair.value) returnToRepair();
+            else closeRepairModal();
             return;
         }
 
@@ -1401,6 +1422,7 @@ const submit = async () => {
         }
         toast.success('Đã tiếp nhận máy sửa chữa');
         createdRepair.value = repair;
+        clearUploadedImages();
         step.value = 'repair';
         emit('updated');
     };
@@ -1451,9 +1473,7 @@ const confirmCustomerPhoneConflict = async (action) => {
 const onProgressUpdated = (repair) => {
     if (repair) createdRepair.value = repair;
     emit('updated');
-    // Waiting tickets leave this workflow after saving. Close by modal id so
-    // the outer modal store cannot miss an event from the embedded component.
-    if (repair?.waiting_for_parts) nextTick(closeRepairModal);
+    // Không tự đóng ở đây: các thao tác lưu cần đóng đã tự phát 'close'.
 };
 
 const onWorkflowStageChange = (stage) => {
@@ -2030,7 +2050,10 @@ const selectWorkflowStep = (status) => {
         </template>
         <template #footer>
             <div v-if="step === 'intake'" class="flex items-center justify-end gap-2">
-                <ActionButton variant="secondary" @click="closeRepairModal">
+                <ActionButton v-if="canReturnToRepair" variant="secondary" @click="returnToRepair">
+                    Quay lại
+                </ActionButton>
+                <ActionButton v-else variant="secondary" @click="closeRepairModal">
                     Hủy bỏ
                 </ActionButton>
 
@@ -2045,7 +2068,8 @@ const selectWorkflowStep = (status) => {
                 </div>
                 <div class="flex min-w-0 items-center justify-end gap-1.5 sm:gap-2">
                     <ActionButton v-if="progressModalRef?.footerShowBack" variant="secondary" class="whitespace-nowrap !px-3 !py-2 !text-xs sm:!px-3.5 sm:!text-sm" @click="progressModalRef.returnToProgress()"><span class="sm:hidden">Tiến trình</span><span class="hidden sm:inline">Quay lại tiến trình</span></ActionButton>
-                    <ActionButton v-if="!progressModalRef?.footerShowBack && ['pending', 'repairing', 'done'].includes(createdRepair?.status)" variant="secondary" class="whitespace-nowrap !px-3 !py-2 !text-xs sm:!px-3.5 sm:!text-sm" @click="step = 'intake'"><span class="sm:hidden">Sửa lại</span><span class="hidden sm:inline">Quay lại để sửa</span></ActionButton>
+                    <ActionButton v-if="!progressModalRef?.footerShowBack && ['pending', 'repairing', 'done'].includes(createdRepair?.status)" variant="secondary" class="whitespace-nowrap !px-3 !py-2 !text-xs sm:!px-3.5 sm:!text-sm" @click="step = 'intake'"><span class="sm:hidden">Sửa TT</span><span class="hidden sm:inline">Sửa thông tin</span></ActionButton>
+                    <ActionButton v-if="createdRepair?.status === 'done'" variant="secondary" class="whitespace-nowrap !px-3 !py-2 !text-xs sm:!px-3.5 sm:!text-sm" @click="progressModalRef?.reopenRepair()"><span class="sm:hidden">Sửa quá trình</span><span class="hidden sm:inline">Sửa quá trình sửa</span></ActionButton>
                     <ActionButton v-if="progressModalRef?.footerShowSave" type="button" class="whitespace-nowrap !px-3.5 !py-2 !text-xs sm:!px-3.5 sm:!text-sm" :disabled="progressModalRef?.footerBusy" @click="progressModalRef.saveProgress()"><span class="sm:hidden">{{ progressModalRef?.footerActionShort }}</span><span class="hidden sm:inline">{{ progressModalRef?.footerActionLabel }}</span></ActionButton>
                 </div>
             </div>
